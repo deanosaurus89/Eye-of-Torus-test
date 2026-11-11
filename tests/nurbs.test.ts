@@ -1,4 +1,4 @@
-import { samplePath } from './samplePath';
+import { sampleExists, samplePath } from './samplePath';
 // B-Spline-Flächenrückführung gegen die bekannte Freiformfläche des Freiform-Demoteils.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -27,7 +27,7 @@ describe('Freiformfläche (B-Spline)', () => {
     const e = vsFormula(f); console.log('synthetisch', f.rms, e);
     expect(f.rms).toBeLessThan(0.01); expect(e.max).toBeLessThan(0.02);
   });
-  it('Scan-Netz des Freiform-Demoteils (Regionenwachstum ab Flächenmitte)', () => {
+  it.skipIf(!sampleExists('freiform.stl.gz'))('Scan-Netz des Freiform-Demoteils (Regionenwachstum ab Flächenmitte)', () => {
     const buf = readFileSync(samplePath('freiform.stl.gz'));
     const mesh = parseByName('freiform.stl.gz', buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
     const topo = new MeshTopology(mesh);

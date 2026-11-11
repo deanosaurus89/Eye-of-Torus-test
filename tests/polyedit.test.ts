@@ -1,4 +1,4 @@
-import { samplePath } from './samplePath';
+import { sampleExists, samplePath } from './samplePath';
 // Polygonbearbeitung: Toleranz der Reduktion/Unterteilung/Glättung, geschlossene Füllung des magischen Radierers.
 import { appendFileSync, readFileSync } from 'node:fs';
 const log = (s: string) => { try { appendFileSync('/tmp/pe-numbers.txt', s + '\n'); } catch { /* */ } };
@@ -12,10 +12,19 @@ function load(key: string) {
   const m = parseByName(nom.file, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
   return { positions: m.positions, indices: m.indices };
 }
+function hasSample(key: string): boolean {
+  try {
+    if (!sampleExists(`${key}.json`)) return false;
+    const nom = JSON.parse(readFileSync(samplePath(`${key}.json`), 'utf8'));
+    return sampleExists(nom.file);
+  } catch { return false; }
+}
 const maxAbs = (d: Float32Array) => d.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
 
 for (const key of ['pruefplatte', 'flansch', 'freiform']) {
-  describe(`Polygonbearbeitung ${key}`, () => {
+  const ok = hasSample(key);
+  describe.skipIf(!ok)(`Polygonbearbeitung ${key}`, () => {
+    if (!ok) return;
     const orig = load(key);
     for (const tol of [0.01, 0.05]) {
       it(`Reduktion tol=${tol} mm: max. Abweichung ≤ tol`, () => {
@@ -43,7 +52,9 @@ for (const key of ['pruefplatte', 'flansch', 'freiform']) {
   });
 }
 
-describe('Unterteilung / Glättung / Radierer (Prüfplatte)', () => {
+const hasPruefplatte = hasSample('pruefplatte');
+describe.skipIf(!hasPruefplatte)('Unterteilung / Glättung / Radierer (Prüfplatte)', () => {
+  if (!hasPruefplatte) return;
   const orig = load('pruefplatte');
   it('Unterteilung: 4× Dreiecke, Abweichung ≤ tol', () => {
     const small = decimate(orig, { tol: 0.05 }); // kleiner, schneller

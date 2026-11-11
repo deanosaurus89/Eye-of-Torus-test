@@ -56,6 +56,6 @@ Each release has one topic, and there is at most one release per day. A cleanup 
 | `csysui.ts` | Coordinate systems |
 | `constructui.ts` | Constructed features, including angles |
 
-`src/core/` is the DOM-free geometry kernel and is what vitest covers. `src/viewer.ts` is the three.js scene. In-app help images are `public/docs/`. Sample parts the app loads are `public/samples/`. Scans used only by tests are `tests/fixtures/samples/`.
+`src/core/` is the DOM-free geometry kernel and is what vitest covers. `src/viewer.ts` is the three.js scene. In-app help images are `public/docs/`. Sample parts the app loads are `public/samples/`. Scans used only by tests live under `tests/fixtures/samples/`; the large `*.stl.gz` files there are gitignored (Cursor publish size) and regenerated with `python3 scripts/make_scan_parts.py tests/fixtures/samples pruefplatte freiform`. Vitest skips those cases when the meshes are absent.
 
 Screenshots written by Playwright (`docs/*.png`, `docs/*.jpg`) are local output and are gitignored. Do not commit them.

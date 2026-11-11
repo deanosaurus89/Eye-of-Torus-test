@@ -13,8 +13,5 @@ docs/*.jpeg
 tests/fixtures/real/
 private-testdata/
 tmp-nurbs/
-
-# Cursor app publish packs exclude CI-only trees (files stay tracked until removed from index).
-# Publish tooling skips gitignored paths; keep tests/e2e out of the upload.
-/tests/
-/e2e/
+# Regenerable via scripts/make_scan_parts.py; omitted from Cursor publish packs
+tests/fixtures/samples/*.stl.gz

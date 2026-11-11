@@ -1,4 +1,2 @@
-# Keep Cursor app publish packs under the size limit.
-# App runtime does not need vitest/Playwright trees.
-/tests/
-/e2e/
+# Large regenerable test scans (see scripts/make_scan_parts.py)
+tests/fixtures/samples/*.stl.gz
