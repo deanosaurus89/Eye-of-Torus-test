@@ -1,0 +1,4 @@
+# Keep Cursor app publish packs under the size limit.
+# App runtime does not need vitest/Playwright trees.
+/tests/
+/e2e/
