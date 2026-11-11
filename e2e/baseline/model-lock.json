@@ -1,0 +1,2654 @@
+{
+ "desktop": {
+  "activeCs": 1,
+  "controls": [
+   {
+    "c": {
+     "featureIds": [
+      4
+     ],
+     "id": 1,
+     "kind": "Durchmesser",
+     "nominal": 12,
+     "tolLo": -0.05,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": 0.07926793164,
+     "measured": 12.07926793,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      1
+     ],
+     "id": 2,
+     "kind": "Form",
+     "nominal": null,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": 0.05903857497,
+     "measured": 0.05903857497,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      4
+     ],
+     "id": 3,
+     "kind": "Form",
+     "nominal": null,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": 0.05474354117,
+     "measured": 0.05474354117,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      1
+     ],
+     "id": 4,
+     "kind": "Std.-Abw.",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": 0.007976877452,
+     "measured": 0.007976877452,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "basic": [
+      null,
+      null,
+      null
+     ],
+     "datumIds": [
+      1,
+      2,
+      3
+     ],
+     "featureIds": [
+      4
+     ],
+     "id": 5,
+     "kind": "Position",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.1
+    },
+    "res": {
+     "detail": "TED suggested from the actual part, not confirmed: [X] 20.023, [Y] 20.025 – confirm ✓ or enter the drawing values. derived median line (40 sections) in Ø zone around the nominal ∥ Z (DRF A|B|C)",
+     "deviation": 0.0100234207,
+     "flag": "Nominal unconfirmed",
+     "measured": 0.0100234207,
+     "members": [
+      {
+       "bonus": 0,
+       "dia": 0.0100234207,
+       "dirW": [
+        -0.000004422248787,
+        -0.00003472187006,
+        0.9999999994
+       ],
+       "fid": 4,
+       "margin": 0.0899765793,
+       "name": "Cylinder 1",
+       "nomW": [
+        19.99883692,
+        19.99995478,
+        10.01736561
+       ],
+       "tol": 0.1
+      }
+     ],
+     "status": "IO",
+     "worst": 0
+    }
+   },
+   {
+    "c": {
+     "datumIds": [
+      1
+     ],
+     "featureIds": [
+      4
+     ],
+     "id": 6,
+     "kind": "Rechtwinkligkeit",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "detail": "derived median line (40 sections) in floating Ø zone",
+     "deviation": 0.008447399996,
+     "measured": 0.008447399996,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "datumIds": [
+      1
+     ],
+     "featureIds": [
+      1
+     ],
+     "id": 7,
+     "kind": "Parallelität",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": null,
+     "flag": "feature is its own datum",
+     "measured": null,
+     "status": "—"
+    }
+   },
+   {
+    "c": {
+     "datumIds": [
+      1
+     ],
+     "featureIds": [
+      2
+     ],
+     "id": 8,
+     "kind": "Rechtwinkligkeit",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "detail": "Zone ⟂ 0.000 -1.000 -0.000",
+     "deviation": 0.0616177069,
+     "measured": 0.0616177069,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      5
+     ],
+     "id": 9,
+     "kind": "Durchmesser",
+     "nominal": 16,
+     "tolLo": -0.05,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": -0.002070378437,
+     "measured": 15.99792962,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "basic": [
+      null,
+      null,
+      null
+     ],
+     "datumIds": [
+      1,
+      2,
+      3
+     ],
+     "featureIds": [
+      5
+     ],
+     "id": 10,
+     "kind": "Position",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.2
+    },
+    "res": {
+     "detail": "TED suggested from the actual part, not confirmed: [X] 55.075, [Y] 30.024 – confirm ✓ or enter the drawing values. derived median line (35 sections) in Ø zone around the nominal ∥ Z (DRF A|B|C)",
+     "deviation": 0.01020931206,
+     "flag": "Nominal unconfirmed",
+     "measured": 0.01020931206,
+     "members": [
+      {
+       "bonus": 0,
+       "dia": 0.01020931206,
+       "dirW": [
+        -0.000004422248787,
+        -0.00003472187006,
+        0.9999999994
+       ],
+       "fid": 5,
+       "margin": 0.1897906879,
+       "name": "Cylinder 2",
+       "nomW": [
+        55.05058767,
+        29.99902706,
+        25.97554499
+       ],
+       "tol": 0.2
+      }
+     ],
+     "status": "IO",
+     "worst": 0
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      6
+     ],
+     "id": 11,
+     "kind": "Durchmesser",
+     "nominal": 12.08,
+     "tolLo": -0.02,
+     "tolUp": 0.02
+    },
+    "res": {
+     "deviation": -0.0008467376998,
+     "measured": 12.07915326,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      7
+     ],
+     "id": 12,
+     "kind": "Länge",
+     "nominal": 30,
+     "tolLo": -0.1,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": -0.003022943385,
+     "measured": 29.99697706,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      7
+     ],
+     "id": 13,
+     "kind": "Breite",
+     "nominal": 10,
+     "tolLo": -0.1,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": 0.0000737782095,
+     "measured": 10.00007378,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      8
+     ],
+     "id": 14,
+     "kind": "Kegelwinkel",
+     "nominal": null,
+     "tolLo": -0.5,
+     "tolUp": 0.5
+    },
+    "res": {
+     "deviation": null,
+     "measured": 61.921458,
+     "status": "—"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      9
+     ],
+     "id": 15,
+     "kind": "Radius",
+     "nominal": 7,
+     "tolLo": -0.02,
+     "tolUp": 0.02
+    },
+    "res": {
+     "deviation": 0.002303883662,
+     "measured": 7.002303884,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      10
+     ],
+     "id": 16,
+     "kind": "Rohrdurchmesser",
+     "nominal": 4,
+     "tolLo": -0.05,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": -0.003655647368,
+     "measured": 3.996344353,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      4
+     ],
+     "id": 17,
+     "kind": "X",
+     "nominal": 20,
+     "tolLo": -0.1,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": -40.00015003,
+     "measured": -20.00015003,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      9
+     ],
+     "id": 18,
+     "kind": "Z",
+     "nominal": 17,
+     "tolLo": -0.1,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": -20.00406452,
+     "measured": -3.004064521,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "datumIds": [
+      4
+     ],
+     "featureIds": [
+      5
+     ],
+     "id": 19,
+     "kind": "Koaxialität",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": null,
+     "flag": "Bezug entfernt",
+     "measured": null,
+     "status": "—"
+    }
+   }
+  ],
+  "csys": [
+   {
+    "c": {
+     "id": 1,
+     "name": "Coordinate System 1",
+     "origin": {
+      "X": {
+       "auto": "secondary plane fixes the X translation",
+       "fid": 2,
+       "off": 0
+      },
+      "Y": {
+       "auto": "tertiary plane fixes the Y translation",
+       "fid": 3,
+       "off": 0
+      },
+      "Z": {
+       "auto": "primary plane fixes the Z translation",
+       "fid": 1,
+       "off": 0
+      }
+     },
+     "primary": {
+      "axis": "Z",
+      "fid": 1,
+      "flip": false,
+      "inv": false
+     },
+     "secondary": {
+      "axis": "X",
+      "fid": 2,
+      "flip": false,
+      "inv": false
+     },
+     "tertiary": {
+      "axis": "Y",
+      "fid": 3,
+      "flip": false
+     },
+     "visible": true
+    },
+    "res": {
+     "dof": 6,
+     "frame": {
+      "R": [
+       [
+        0.000007501852511,
+        -0.9999999999,
+        -0.000007939170453
+       ],
+       [
+        1,
+        0.000007501847104,
+        6.810069841e-7
+       ],
+       [
+        -6.809474256e-7,
+        -0.000007939175562,
+        1
+       ]
+      ],
+      "o": [
+       0.00000178783635,
+       -0.000389577901,
+       19.99975118
+      ]
+     },
+     "warnings": []
+    }
+   }
+  ],
+  "features": [
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": "A",
+    "fit": {
+     "center": [
+      49.66049036,
+      30.61957284,
+      20.0000281
+     ],
+     "form": 0.05903857497,
+     "maxNeg": -0.02967808525,
+     "maxPos": 0.02936048972,
+     "n": 18997,
+     "nfRemoved": 0,
+     "normal": [
+      -6.809474256e-7,
+      -0.000007939175562,
+      1
+     ],
+     "rms": 0.007976877452,
+     "type": "Ebene"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "fill": {
+      "band": 0,
+      "exRaised": false,
+      "isl": [],
+      "islands": true,
+      "on": false
+     },
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 1,
+    "idx": [
+     18997,
+     1392562058
+    ],
+    "method": "Klick",
+    "name": "Plane 1",
+    "pointCount": 18997,
+    "reex": null,
+    "refs": null,
+    "src": [
+     18997,
+     1392562058
+    ],
+    "type": "Ebene"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": "B",
+    "fit": {
+     "center": [
+      49.66469623,
+      0.00006194514549,
+      10.05591206
+     ],
+     "form": 0.06282645468,
+     "maxNeg": -0.03069302175,
+     "maxPos": 0.03213343293,
+     "n": 7526,
+     "nfRemoved": 0,
+     "normal": [
+      0.00000750180865,
+      -0.9999999984,
+      0.00005644934159
+     ],
+     "rms": 0.008057685122,
+     "type": "Ebene"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "fill": {
+      "band": 0,
+      "exRaised": false,
+      "isl": [],
+      "islands": true,
+      "on": false
+     },
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 2,
+    "idx": [
+     7526,
+     2186941354
+    ],
+    "method": "Klick",
+    "name": "Plane 2",
+    "pointCount": 7526,
+    "reex": null,
+    "refs": null,
+    "src": [
+     7526,
+     2186941354
+    ],
+    "type": "Ebene"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": "C",
+    "fit": {
+     "center": [
+      -0.0002155910416,
+      29.8842322,
+      9.998406789
+     ],
+     "form": 0.05353527661,
+     "maxNeg": -0.02632944705,
+     "maxPos": 0.02720582956,
+     "n": 4418,
+     "nfRemoved": 0,
+     "normal": [
+      -0.9999999983,
+      0.00002004409057,
+      -0.00005528420259
+     ],
+     "rms": 0.007916754685,
+     "type": "Ebene"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "fill": {
+      "band": 0,
+      "exRaised": false,
+      "isl": [],
+      "islands": true,
+      "on": false
+     },
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 3,
+    "idx": [
+     4418,
+     2694124198
+    ],
+    "method": "Klick",
+    "name": "Plane 3",
+    "pointCount": 4418,
+    "reex": null,
+    "refs": null,
+    "src": [
+     4418,
+     2694124198
+    ],
+    "type": "Ebene"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      19.9991294,
+      19.99998974,
+      10.01736561
+     ],
+     "diameter": 12.07926793,
+     "form": 0.05474354117,
+     "length": 18.04159831,
+     "maxNeg": -0.02775081796,
+     "maxPos": 0.02699272321,
+     "n": 3180,
+     "normal": [
+      -4.860156126e-7,
+      -0.00005157507602,
+      0.9999999987
+     ],
+     "radius": 6.039633966,
+     "rms": 0.007931474838,
+     "type": "Zylinder"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     },
+     "zoneBand": 1,
+     "zoneSrc": "geom"
+    },
+    "id": 4,
+    "idx": [
+     3180,
+     986020064
+    ],
+    "method": "Klick",
+    "name": "Cylinder 1",
+    "pointCount": 3180,
+    "reex": null,
+    "refs": null,
+    "src": [
+     3035,
+     1645297027
+    ],
+    "type": "Zylinder"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      55.050513,
+      29.99947349,
+      25.975545
+     ],
+     "diameter": 15.99792962,
+     "form": 0.05423720674,
+     "length": 10.11397915,
+     "maxNeg": -0.02895437413,
+     "maxPos": 0.02528283261,
+     "n": 2144,
+     "normal": [
+      -0.00006816398203,
+      -0.0001024850598,
+      0.9999999924
+     ],
+     "radius": 7.998964811,
+     "rms": 0.008116143129,
+     "type": "Zylinder"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     },
+     "zoneBand": 1,
+     "zoneSrc": "geom"
+    },
+    "id": 5,
+    "idx": [
+     2144,
+     2560265811
+    ],
+    "method": "Klick",
+    "name": "Cylinder 2",
+    "pointCount": 2144,
+    "reex": null,
+    "refs": null,
+    "src": [
+     2137,
+     1009708343
+    ],
+    "type": "Zylinder"
+   },
+   {
+    "aux": {
+     "plane": {
+      "center": [
+       50.44989122,
+       30.64028321,
+       19.99998978
+      ],
+      "form": 0.0590257623,
+      "maxNeg": -0.02963370286,
+      "maxPos": 0.02939205944,
+      "n": 17613,
+      "normal": [
+       -8.844623464e-7,
+       -0.000007409564752,
+       1
+      ],
+      "outliers": 0,
+      "rms": 0.007981758421,
+      "type": "Ebene"
+     },
+     "pointCount": 17613,
+     "source": "automatic (adjacent face)"
+    },
+    "auxIdx": [
+     17613,
+     762080111
+    ],
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      19.99931191,
+      19.99990262,
+      19.99988401
+     ],
+     "diameter": 12.07915326,
+     "form": 0.05492268286,
+     "maxNeg": -0.02761207778,
+     "maxPos": 0.02731060509,
+     "n": 3440,
+     "normal": [
+      -8.844623464e-7,
+      -0.000007409564752,
+      1
+     ],
+     "outliers": 0,
+     "radius": 6.039576631,
+     "rms": 0.007962099564,
+     "type": "Kreis"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 3,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 10,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 6,
+    "idx": [
+     3440,
+     60587271
+    ],
+    "method": "Klick",
+    "name": "Circle 1",
+    "pointCount": 3440,
+    "reex": null,
+    "refs": null,
+    "src": [
+     3440,
+     60587271
+    ],
+    "type": "Kreis"
+   },
+   {
+    "aux": {
+     "plane": {
+      "center": [
+       50.34299439,
+       30.68243327,
+       19.99998094
+      ],
+      "form": 0.05901783871,
+      "maxNeg": -0.02961815359,
+      "maxPos": 0.02939968512,
+      "n": 17510,
+      "normal": [
+       -4.162963466e-7,
+       -0.00000728405681,
+       1
+      ],
+      "outliers": 0,
+      "rms": 0.007985261175,
+      "type": "Ebene"
+     },
+     "pointCount": 17510,
+     "source": "automatic (adjacent face)"
+    },
+    "auxIdx": [
+     17510,
+     1908493725
+    ],
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      19.99966104,
+      44.99960729,
+      20.00007259
+     ],
+     "direction": [
+      0.9999999997,
+      0.00002590892475,
+      4.164850685e-7
+     ],
+     "form": 0.06226339388,
+     "length": 29.99697706,
+     "maxNeg": -0.03177781279,
+     "maxPos": 0.03048558109,
+     "n": 6257,
+     "normal": [
+      -4.162963466e-7,
+      -0.00000728405681,
+      1
+     ],
+     "outliers": 0,
+     "radius": 5.000036889,
+     "rms": 0.007851585789,
+     "type": "Langloch",
+     "width": 10.00007378
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 3,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 10,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 7,
+    "idx": [
+     6257,
+     2411555661
+    ],
+    "method": "Klick",
+    "name": "Slot 1",
+    "pointCount": 6257,
+    "reex": null,
+    "refs": null,
+    "src": [
+     6257,
+     2411555661
+    ],
+    "type": "Langloch"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "apex": [
+      82.00184032,
+      38.0055569,
+      36.66565937
+     ],
+     "center": [
+      81.99990343,
+      38.00220427,
+      24.95295845
+     ],
+     "diameter": 14.05355851,
+     "form": 0.05835394617,
+     "halfAngle": 0.5403666598,
+     "length": 8.712100601,
+     "maxNeg": -0.026391493,
+     "maxPos": 0.03196245317,
+     "n": 1977,
+     "normal": [
+      -0.0001653670505,
+      -0.0002862390851,
+      -0.9999999454
+     ],
+     "radius": 7.026779257,
+     "rms": 0.007996639172,
+     "type": "Kegel"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     },
+     "zoneBand": 1,
+     "zoneSrc": "geom"
+    },
+    "id": 8,
+    "idx": [
+     1977,
+     2632978905
+    ],
+    "method": "Klick",
+    "name": "Cone 1",
+    "pointCount": 1977,
+    "reex": null,
+    "refs": null,
+    "src": [
+     1963,
+     225024829
+    ],
+    "type": "Kegel"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      59.9998805,
+      8.002794559,
+      16.99579106
+     ],
+     "diameter": 14.00460777,
+     "form": 0.04750341641,
+     "maxNeg": -0.02638778682,
+     "maxPos": 0.02111562959,
+     "n": 648,
+     "nfRemoved": 0,
+     "normal": [
+      0.001203228623,
+      0.01420343539,
+      0.9998984022
+     ],
+     "radius": 7.002303884,
+     "rms": 0.008032177196,
+     "type": "Kugel"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 9,
+    "idx": [
+     648,
+     115989713
+    ],
+    "method": "Klick",
+    "name": "Sphere 1",
+    "pointCount": 648,
+    "reex": null,
+    "refs": null,
+    "src": [
+     648,
+     115989713
+    ],
+    "type": "Kugel"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      39.99932379,
+      10.00016564,
+      20.80091046
+     ],
+     "diameter": 12.00071011,
+     "form": 0.05985839953,
+     "length": 3.996344353,
+     "maxNeg": -0.02689741951,
+     "maxPos": 0.03296098002,
+     "minorRadius": 1.998172176,
+     "n": 1007,
+     "nfRemoved": 0,
+     "normal": [
+      0.00020368974,
+      -0.0001070590794,
+      0.9999999735
+     ],
+     "radius": 6.000355054,
+     "rms": 0.007876043685,
+     "type": "Torus"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 10,
+    "idx": [
+     1007,
+     1057187312
+    ],
+    "method": "Klick",
+    "name": "Torus 1",
+    "pointCount": 1007,
+    "reex": null,
+    "refs": null,
+    "src": [
+     1007,
+     1057187312
+    ],
+    "type": "Torus"
+   },
+   {
+    "aux": {
+     "plane": {
+      "center": [
+       50.46385932,
+       30.62004287,
+       19.99999221
+      ],
+      "form": 0.05901609662,
+      "maxNeg": -0.02963266872,
+      "maxPos": 0.0293834279,
+      "n": 17684,
+      "normal": [
+       -0.000001124564341,
+       -0.000006980593165,
+       1
+      ],
+      "outliers": 0,
+      "rms": 0.007985196663,
+      "type": "Ebene"
+     },
+     "pointCount": 17684,
+     "source": "automatic (adjacent face)"
+    },
+    "auxIdx": [
+     17684,
+     3410036972
+    ],
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      84.99960558,
+      10.00041195,
+      19.99988711
+     ],
+     "diameter": 5.998360687,
+     "form": 0.06151772175,
+     "maxNeg": -0.03569152698,
+     "maxPos": 0.02582619477,
+     "n": 1629,
+     "normal": [
+      -0.000001124564341,
+      -0.000006980593165,
+      1
+     ],
+     "outliers": 0,
+     "radius": 2.999180344,
+     "rms": 0.008151062883,
+     "type": "Kreis"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 3,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 10,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 11,
+    "idx": [
+     1629,
+     865615770
+    ],
+    "method": "Klick",
+    "name": "Circle 2",
+    "pointCount": 1629,
+    "reex": null,
+    "refs": null,
+    "src": [
+     1629,
+     865615770
+    ],
+    "type": "Kreis"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": {
+     "key": "pt-3planes",
+     "params": {},
+     "refs": [
+      1,
+      2,
+      3
+     ]
+    },
+    "datum": null,
+    "fit": {
+     "center": [
+      -0.001367504625,
+      0.0002506830106,
+      19.99975119
+     ],
+     "form": 0,
+     "maxNeg": 0,
+     "maxPos": 0,
+     "n": 1,
+     "normal": [
+      0,
+      0,
+      1
+     ],
+     "rms": 0,
+     "type": "Punkt"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 3,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 10,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 12,
+    "idx": [
+     0,
+     0
+    ],
+    "method": "Konstruiert",
+    "name": "Point 1",
+    "pointCount": 0,
+    "reex": null,
+    "refs": [
+     1,
+     2,
+     3
+    ],
+    "src": [
+     0,
+     0
+    ],
+    "type": "Punkt"
+   }
+  ],
+  "labelOffsets": [
+   [
+    "f4",
+    [
+     5,
+     6
+    ]
+   ]
+  ],
+  "nextCtrl": 20,
+  "nextId": 13,
+  "reports": [],
+  "typeCount": {
+   "Ebene": 3,
+   "Kegel": 1,
+   "Kreis": 2,
+   "Kugel": 1,
+   "Langloch": 1,
+   "Punkt": 1,
+   "Torus": 1,
+   "Zylinder": 2
+  }
+ },
+ "iphone": {
+  "activeCs": 1,
+  "controls": [
+   {
+    "c": {
+     "featureIds": [
+      4
+     ],
+     "id": 1,
+     "kind": "Durchmesser",
+     "nominal": 12,
+     "tolLo": -0.05,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": 0.07926793164,
+     "measured": 12.07926793,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      1
+     ],
+     "id": 2,
+     "kind": "Form",
+     "nominal": null,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": 0.05903857497,
+     "measured": 0.05903857497,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      4
+     ],
+     "id": 3,
+     "kind": "Form",
+     "nominal": null,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": 0.05474354117,
+     "measured": 0.05474354117,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      1
+     ],
+     "id": 4,
+     "kind": "Std.-Abw.",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": 0.007976877452,
+     "measured": 0.007976877452,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "basic": [
+      null,
+      null,
+      null
+     ],
+     "datumIds": [
+      1,
+      2,
+      3
+     ],
+     "featureIds": [
+      4
+     ],
+     "id": 5,
+     "kind": "Position",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.1
+    },
+    "res": {
+     "detail": "TED suggested from the actual part, not confirmed: [X] 20.023, [Y] 20.025 – confirm ✓ or enter the drawing values. derived median line (40 sections) in Ø zone around the nominal ∥ Z (DRF A|B|C)",
+     "deviation": 0.0100234207,
+     "flag": "Nominal unconfirmed",
+     "measured": 0.0100234207,
+     "members": [
+      {
+       "bonus": 0,
+       "dia": 0.0100234207,
+       "dirW": [
+        -0.000004422248787,
+        -0.00003472187006,
+        0.9999999994
+       ],
+       "fid": 4,
+       "margin": 0.0899765793,
+       "name": "Cylinder 1",
+       "nomW": [
+        19.99883692,
+        19.99995478,
+        10.01736561
+       ],
+       "tol": 0.1
+      }
+     ],
+     "status": "IO",
+     "worst": 0
+    }
+   },
+   {
+    "c": {
+     "datumIds": [
+      1
+     ],
+     "featureIds": [
+      4
+     ],
+     "id": 6,
+     "kind": "Rechtwinkligkeit",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "detail": "derived median line (40 sections) in floating Ø zone",
+     "deviation": 0.008447399996,
+     "measured": 0.008447399996,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "datumIds": [
+      1
+     ],
+     "featureIds": [
+      1
+     ],
+     "id": 7,
+     "kind": "Parallelität",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": null,
+     "flag": "feature is its own datum",
+     "measured": null,
+     "status": "—"
+    }
+   },
+   {
+    "c": {
+     "datumIds": [
+      1
+     ],
+     "featureIds": [
+      2
+     ],
+     "id": 8,
+     "kind": "Rechtwinkligkeit",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.05
+    },
+    "res": {
+     "detail": "Zone ⟂ 0.000 -1.000 -0.000",
+     "deviation": 0.0616177069,
+     "measured": 0.0616177069,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      5
+     ],
+     "id": 9,
+     "kind": "Durchmesser",
+     "nominal": 16,
+     "tolLo": -0.05,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": -0.002070378437,
+     "measured": 15.99792962,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "basic": [
+      null,
+      null,
+      null
+     ],
+     "datumIds": [
+      1,
+      2,
+      3
+     ],
+     "featureIds": [
+      5
+     ],
+     "id": 10,
+     "kind": "Position",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.2
+    },
+    "res": {
+     "detail": "TED suggested from the actual part, not confirmed: [X] 55.075, [Y] 30.024 – confirm ✓ or enter the drawing values. derived median line (35 sections) in Ø zone around the nominal ∥ Z (DRF A|B|C)",
+     "deviation": 0.01020931206,
+     "flag": "Nominal unconfirmed",
+     "measured": 0.01020931206,
+     "members": [
+      {
+       "bonus": 0,
+       "dia": 0.01020931206,
+       "dirW": [
+        -0.000004422248787,
+        -0.00003472187006,
+        0.9999999994
+       ],
+       "fid": 5,
+       "margin": 0.1897906879,
+       "name": "Cylinder 2",
+       "nomW": [
+        55.05058767,
+        29.99902706,
+        25.97554499
+       ],
+       "tol": 0.2
+      }
+     ],
+     "status": "IO",
+     "worst": 0
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      6
+     ],
+     "id": 11,
+     "kind": "Durchmesser",
+     "nominal": 12.08,
+     "tolLo": -0.02,
+     "tolUp": 0.02
+    },
+    "res": {
+     "deviation": -0.0008467376998,
+     "measured": 12.07915326,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      7
+     ],
+     "id": 12,
+     "kind": "Länge",
+     "nominal": 30,
+     "tolLo": -0.1,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": -0.003022943385,
+     "measured": 29.99697706,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      7
+     ],
+     "id": 13,
+     "kind": "Breite",
+     "nominal": 10,
+     "tolLo": -0.1,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": 0.0000737782095,
+     "measured": 10.00007378,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      8
+     ],
+     "id": 14,
+     "kind": "Kegelwinkel",
+     "nominal": null,
+     "tolLo": -0.5,
+     "tolUp": 0.5
+    },
+    "res": {
+     "deviation": null,
+     "measured": 61.921458,
+     "status": "—"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      9
+     ],
+     "id": 15,
+     "kind": "Radius",
+     "nominal": 7,
+     "tolLo": -0.02,
+     "tolUp": 0.02
+    },
+    "res": {
+     "deviation": 0.002303883662,
+     "measured": 7.002303884,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      10
+     ],
+     "id": 16,
+     "kind": "Rohrdurchmesser",
+     "nominal": 4,
+     "tolLo": -0.05,
+     "tolUp": 0.05
+    },
+    "res": {
+     "deviation": -0.003655647368,
+     "measured": 3.996344353,
+     "status": "IO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      4
+     ],
+     "id": 17,
+     "kind": "X",
+     "nominal": 20,
+     "tolLo": -0.1,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": -40.00015003,
+     "measured": -20.00015003,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "featureIds": [
+      9
+     ],
+     "id": 18,
+     "kind": "Z",
+     "nominal": 17,
+     "tolLo": -0.1,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": -20.00406452,
+     "measured": -3.004064521,
+     "status": "NIO"
+    }
+   },
+   {
+    "c": {
+     "datumIds": [
+      4
+     ],
+     "featureIds": [
+      5
+     ],
+     "id": 19,
+     "kind": "Koaxialität",
+     "nominal": 0,
+     "tolLo": 0,
+     "tolUp": 0.1
+    },
+    "res": {
+     "deviation": null,
+     "flag": "Bezug entfernt",
+     "measured": null,
+     "status": "—"
+    }
+   }
+  ],
+  "csys": [
+   {
+    "c": {
+     "id": 1,
+     "name": "Coordinate System 1",
+     "origin": {
+      "X": {
+       "auto": "secondary plane fixes the X translation",
+       "fid": 2,
+       "off": 0
+      },
+      "Y": {
+       "auto": "tertiary plane fixes the Y translation",
+       "fid": 3,
+       "off": 0
+      },
+      "Z": {
+       "auto": "primary plane fixes the Z translation",
+       "fid": 1,
+       "off": 0
+      }
+     },
+     "primary": {
+      "axis": "Z",
+      "fid": 1,
+      "flip": false,
+      "inv": false
+     },
+     "secondary": {
+      "axis": "X",
+      "fid": 2,
+      "flip": false,
+      "inv": false
+     },
+     "tertiary": {
+      "axis": "Y",
+      "fid": 3,
+      "flip": false
+     },
+     "visible": true
+    },
+    "res": {
+     "dof": 6,
+     "frame": {
+      "R": [
+       [
+        0.000007501852511,
+        -0.9999999999,
+        -0.000007939170453
+       ],
+       [
+        1,
+        0.000007501847104,
+        6.810069841e-7
+       ],
+       [
+        -6.809474256e-7,
+        -0.000007939175562,
+        1
+       ]
+      ],
+      "o": [
+       0.00000178783635,
+       -0.000389577901,
+       19.99975118
+      ]
+     },
+     "warnings": []
+    }
+   }
+  ],
+  "features": [
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": "A",
+    "fit": {
+     "center": [
+      49.66049036,
+      30.61957284,
+      20.0000281
+     ],
+     "form": 0.05903857497,
+     "maxNeg": -0.02967808525,
+     "maxPos": 0.02936048972,
+     "n": 18997,
+     "nfRemoved": 0,
+     "normal": [
+      -6.809474256e-7,
+      -0.000007939175562,
+      1
+     ],
+     "rms": 0.007976877452,
+     "type": "Ebene"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "fill": {
+      "band": 0,
+      "exRaised": false,
+      "isl": [],
+      "islands": true,
+      "on": false
+     },
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 1,
+    "idx": [
+     18997,
+     1392562058
+    ],
+    "method": "Klick",
+    "name": "Plane 1",
+    "pointCount": 18997,
+    "reex": null,
+    "refs": null,
+    "src": [
+     18997,
+     1392562058
+    ],
+    "type": "Ebene"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": "B",
+    "fit": {
+     "center": [
+      49.66469623,
+      0.00006194514549,
+      10.05591206
+     ],
+     "form": 0.06282645468,
+     "maxNeg": -0.03069302175,
+     "maxPos": 0.03213343293,
+     "n": 7526,
+     "nfRemoved": 0,
+     "normal": [
+      0.00000750180865,
+      -0.9999999984,
+      0.00005644934159
+     ],
+     "rms": 0.008057685122,
+     "type": "Ebene"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "fill": {
+      "band": 0,
+      "exRaised": false,
+      "isl": [],
+      "islands": true,
+      "on": false
+     },
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 2,
+    "idx": [
+     7526,
+     2186941354
+    ],
+    "method": "Klick",
+    "name": "Plane 2",
+    "pointCount": 7526,
+    "reex": null,
+    "refs": null,
+    "src": [
+     7526,
+     2186941354
+    ],
+    "type": "Ebene"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": "C",
+    "fit": {
+     "center": [
+      -0.0002155910416,
+      29.8842322,
+      9.998406789
+     ],
+     "form": 0.05353527661,
+     "maxNeg": -0.02632944705,
+     "maxPos": 0.02720582956,
+     "n": 4418,
+     "nfRemoved": 0,
+     "normal": [
+      -0.9999999983,
+      0.00002004409057,
+      -0.00005528420259
+     ],
+     "rms": 0.007916754685,
+     "type": "Ebene"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "fill": {
+      "band": 0,
+      "exRaised": false,
+      "isl": [],
+      "islands": true,
+      "on": false
+     },
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 3,
+    "idx": [
+     4418,
+     2694124198
+    ],
+    "method": "Klick",
+    "name": "Plane 3",
+    "pointCount": 4418,
+    "reex": null,
+    "refs": null,
+    "src": [
+     4418,
+     2694124198
+    ],
+    "type": "Ebene"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      19.9991294,
+      19.99998974,
+      10.01736561
+     ],
+     "diameter": 12.07926793,
+     "form": 0.05474354117,
+     "length": 18.04159831,
+     "maxNeg": -0.02775081796,
+     "maxPos": 0.02699272321,
+     "n": 3180,
+     "normal": [
+      -4.860156126e-7,
+      -0.00005157507602,
+      0.9999999987
+     ],
+     "radius": 6.039633966,
+     "rms": 0.007931474838,
+     "type": "Zylinder"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     },
+     "zoneBand": 1,
+     "zoneSrc": "geom"
+    },
+    "id": 4,
+    "idx": [
+     3180,
+     986020064
+    ],
+    "method": "Klick",
+    "name": "Cylinder 1",
+    "pointCount": 3180,
+    "reex": null,
+    "refs": null,
+    "src": [
+     3035,
+     1645297027
+    ],
+    "type": "Zylinder"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      55.050513,
+      29.99947349,
+      25.975545
+     ],
+     "diameter": 15.99792962,
+     "form": 0.05423720674,
+     "length": 10.11397915,
+     "maxNeg": -0.02895437413,
+     "maxPos": 0.02528283261,
+     "n": 2144,
+     "normal": [
+      -0.00006816398203,
+      -0.0001024850598,
+      0.9999999924
+     ],
+     "radius": 7.998964811,
+     "rms": 0.008116143129,
+     "type": "Zylinder"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     },
+     "zoneBand": 1,
+     "zoneSrc": "geom"
+    },
+    "id": 5,
+    "idx": [
+     2144,
+     2560265811
+    ],
+    "method": "Klick",
+    "name": "Cylinder 2",
+    "pointCount": 2144,
+    "reex": null,
+    "refs": null,
+    "src": [
+     2137,
+     1009708343
+    ],
+    "type": "Zylinder"
+   },
+   {
+    "aux": {
+     "plane": {
+      "center": [
+       50.44989122,
+       30.64028321,
+       19.99998978
+      ],
+      "form": 0.0590257623,
+      "maxNeg": -0.02963370286,
+      "maxPos": 0.02939205944,
+      "n": 17613,
+      "normal": [
+       -8.844623464e-7,
+       -0.000007409564752,
+       1
+      ],
+      "outliers": 0,
+      "rms": 0.007981758421,
+      "type": "Ebene"
+     },
+     "pointCount": 17613,
+     "source": "automatic (adjacent face)"
+    },
+    "auxIdx": [
+     17613,
+     762080111
+    ],
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      19.99931191,
+      19.99990262,
+      19.99988401
+     ],
+     "diameter": 12.07915326,
+     "form": 0.05492268286,
+     "maxNeg": -0.02761207778,
+     "maxPos": 0.02731060509,
+     "n": 3440,
+     "normal": [
+      -8.844623464e-7,
+      -0.000007409564752,
+      1
+     ],
+     "outliers": 0,
+     "radius": 6.039576631,
+     "rms": 0.007962099564,
+     "type": "Kreis"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 3,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 10,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 6,
+    "idx": [
+     3440,
+     60587271
+    ],
+    "method": "Klick",
+    "name": "Circle 1",
+    "pointCount": 3440,
+    "reex": null,
+    "refs": null,
+    "src": [
+     3440,
+     60587271
+    ],
+    "type": "Kreis"
+   },
+   {
+    "aux": {
+     "plane": {
+      "center": [
+       50.34299439,
+       30.68243327,
+       19.99998094
+      ],
+      "form": 0.05901783871,
+      "maxNeg": -0.02961815359,
+      "maxPos": 0.02939968512,
+      "n": 17510,
+      "normal": [
+       -4.162963466e-7,
+       -0.00000728405681,
+       1
+      ],
+      "outliers": 0,
+      "rms": 0.007985261175,
+      "type": "Ebene"
+     },
+     "pointCount": 17510,
+     "source": "automatic (adjacent face)"
+    },
+    "auxIdx": [
+     17510,
+     1908493725
+    ],
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      19.99966104,
+      44.99960729,
+      20.00007259
+     ],
+     "direction": [
+      0.9999999997,
+      0.00002590892475,
+      4.164850685e-7
+     ],
+     "form": 0.06226339388,
+     "length": 29.99697706,
+     "maxNeg": -0.03177781279,
+     "maxPos": 0.03048558109,
+     "n": 6257,
+     "normal": [
+      -4.162963466e-7,
+      -0.00000728405681,
+      1
+     ],
+     "outliers": 0,
+     "radius": 5.000036889,
+     "rms": 0.007851585789,
+     "type": "Langloch",
+     "width": 10.00007378
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 3,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 10,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 7,
+    "idx": [
+     6257,
+     2411555661
+    ],
+    "method": "Klick",
+    "name": "Slot 1",
+    "pointCount": 6257,
+    "reex": null,
+    "refs": null,
+    "src": [
+     6257,
+     2411555661
+    ],
+    "type": "Langloch"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "apex": [
+      82.00184032,
+      38.0055569,
+      36.66565937
+     ],
+     "center": [
+      81.99990343,
+      38.00220427,
+      24.95295845
+     ],
+     "diameter": 14.05355851,
+     "form": 0.05835394617,
+     "halfAngle": 0.5403666598,
+     "length": 8.712100601,
+     "maxNeg": -0.026391493,
+     "maxPos": 0.03196245317,
+     "n": 1977,
+     "normal": [
+      -0.0001653670505,
+      -0.0002862390851,
+      -0.9999999454
+     ],
+     "radius": 7.026779257,
+     "rms": 0.007996639172,
+     "type": "Kegel"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "inset": 0,
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     },
+     "zoneBand": 1,
+     "zoneSrc": "geom"
+    },
+    "id": 8,
+    "idx": [
+     1977,
+     2632978905
+    ],
+    "method": "Klick",
+    "name": "Cone 1",
+    "pointCount": 1977,
+    "reex": null,
+    "refs": null,
+    "src": [
+     1963,
+     225024829
+    ],
+    "type": "Kegel"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      59.9998805,
+      8.002794559,
+      16.99579106
+     ],
+     "diameter": 14.00460777,
+     "form": 0.04750341641,
+     "maxNeg": -0.02638778682,
+     "maxPos": 0.02111562959,
+     "n": 648,
+     "nfRemoved": 0,
+     "normal": [
+      0.001203228623,
+      0.01420343539,
+      0.9998984022
+     ],
+     "radius": 7.002303884,
+     "rms": 0.008032177196,
+     "type": "Kugel"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 9,
+    "idx": [
+     648,
+     115989713
+    ],
+    "method": "Klick",
+    "name": "Sphere 1",
+    "pointCount": 648,
+    "reex": null,
+    "refs": null,
+    "src": [
+     648,
+     115989713
+    ],
+    "type": "Kugel"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      39.99932379,
+      10.00016564,
+      20.80091046
+     ],
+     "diameter": 12.00071011,
+     "form": 0.05985839953,
+     "length": 3.996344353,
+     "maxNeg": -0.02689741951,
+     "maxPos": 0.03296098002,
+     "minorRadius": 1.998172176,
+     "n": 1007,
+     "nfRemoved": 0,
+     "normal": [
+      0.00020368974,
+      -0.0001070590794,
+      0.9999999735
+     ],
+     "radius": 6.000355054,
+     "rms": 0.007876043685,
+     "type": "Torus"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 0,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 100,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 10,
+    "idx": [
+     1007,
+     1057187312
+    ],
+    "method": "Klick",
+    "name": "Torus 1",
+    "pointCount": 1007,
+    "reex": null,
+    "refs": null,
+    "src": [
+     1007,
+     1057187312
+    ],
+    "type": "Torus"
+   },
+   {
+    "aux": {
+     "plane": {
+      "center": [
+       50.46385932,
+       30.62004287,
+       19.99999221
+      ],
+      "form": 0.05901609662,
+      "maxNeg": -0.02963266872,
+      "maxPos": 0.0293834279,
+      "n": 17684,
+      "normal": [
+       -0.000001124564341,
+       -0.000006980593165,
+       1
+      ],
+      "outliers": 0,
+      "rms": 0.007985196663,
+      "type": "Ebene"
+     },
+     "pointCount": 17684,
+     "source": "automatic (adjacent face)"
+    },
+    "auxIdx": [
+     17684,
+     3410036972
+    ],
+    "cons": null,
+    "datum": null,
+    "fit": {
+     "center": [
+      84.99960558,
+      10.00041195,
+      19.99988711
+     ],
+     "diameter": 5.998360687,
+     "form": 0.06151772175,
+     "maxNeg": -0.03569152698,
+     "maxPos": 0.02582619477,
+     "n": 1629,
+     "normal": [
+      -0.000001124564341,
+      -0.000006980593165,
+      1
+     ],
+     "outliers": 0,
+     "radius": 2.999180344,
+     "rms": 0.008151062883,
+     "type": "Kreis"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 3,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 10,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 11,
+    "idx": [
+     1629,
+     865615770
+    ],
+    "method": "Klick",
+    "name": "Circle 2",
+    "pointCount": 1629,
+    "reex": null,
+    "refs": null,
+    "src": [
+     1629,
+     865615770
+    ],
+    "type": "Kreis"
+   },
+   {
+    "aux": null,
+    "auxIdx": null,
+    "cons": {
+     "key": "pt-3planes",
+     "params": {},
+     "refs": [
+      1,
+      2,
+      3
+     ]
+    },
+    "datum": null,
+    "fit": {
+     "center": [
+      -0.001367504625,
+      0.0002506830106,
+      19.99975119
+     ],
+     "form": 0,
+     "maxNeg": 0,
+     "maxPos": 0,
+     "n": 1,
+     "normal": [
+      0,
+      0,
+      1
+     ],
+     "rms": 0,
+     "type": "Punkt"
+    },
+    "fp": {
+     "aux": "auto",
+     "crit": "lsq",
+     "k": 3,
+     "maxAngleDeg": 20,
+     "nf": {
+      "angleDeg": 30,
+      "maxPct": 10,
+      "on": false
+     },
+     "radius": 0,
+     "ring": {
+      "gap": 0.5,
+      "width": 3
+     }
+    },
+    "id": 12,
+    "idx": [
+     0,
+     0
+    ],
+    "method": "Konstruiert",
+    "name": "Point 1",
+    "pointCount": 0,
+    "reex": null,
+    "refs": [
+     1,
+     2,
+     3
+    ],
+    "src": [
+     0,
+     0
+    ],
+    "type": "Punkt"
+   }
+  ],
+  "labelOffsets": [
+   [
+    "f4",
+    [
+     5,
+     6
+    ]
+   ]
+  ],
+  "nextCtrl": 20,
+  "nextId": 13,
+  "reports": [],
+  "typeCount": {
+   "Ebene": 3,
+   "Kegel": 1,
+   "Kreis": 2,
+   "Kugel": 1,
+   "Langloch": 1,
+   "Punkt": 1,
+   "Torus": 1,
+   "Zylinder": 2
+  }
+ }
+}

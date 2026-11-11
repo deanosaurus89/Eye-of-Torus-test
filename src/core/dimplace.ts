@@ -1,0 +1,260 @@
+// Free CAD-style placement of a distance or an angle (2026.0.60).
+// The measured number stays in computeDistance / the angle construction.
+// This module only decides where the picture sits: which of the four wedges,
+// how far the arc or the dimension line is pulled, and how far a witness,
+// a leg or the anchor moves. Nothing here reads the camera, and nothing
+// clamps the pull-out to the size of the part.
+import { add, cross, dot, norm, scale, sub, unit, type Vec3 } from './linalg';
+import type { AngleVariant } from './anglevar';
+
+const TAU = Math.PI * 2;
+const wrap = (a: number) => {
+  let x = a % TAU;
+  if (x < 0) x += TAU;
+  return x;
+};
+
+export type SectorIndex = 0 | 1 | 2 | 3;
+
+export interface RaySector {
+  /** 0..3 around the arc normal, starting at the first leg and going CCW. */
+  index: SectorIndex;
+  start: Vec3;
+  end: Vec3;
+  /** Positive sweep from `start` to `end`, CCW around the arc normal. */
+  sweep: number;
+  /** Acute wedges (including the opposite vertical angle) or the adjacent 180−x wedges. */
+  variant: 'acute' | 'supplement';
+  /** The opposite wedge of the same variant. The vertical angle is acute with flip set. */
+  flip: boolean;
+}
+
+export function rotateAround(v: Vec3, axis: Vec3, ang: number): Vec3 {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const k = unit(norm(axis) > 1e-12 ? axis : [0, 0, 1]);
+  return add(add(scale(v, c), scale(cross(k, v), s)), scale(k, dot(k, v) * (1 - c)));
+}
+
+/** Smallest radius that still reads as an arc. There is no upper bound. */
+export function minArcRadius(scene: number): number {
+  const span = Math.max(Number.isFinite(scene) ? scene : 0, 10);
+  return Math.max(0.35, span * 0.003);
+}
+
+/** Radius follows the pointer. A far pull stays far; only a vanishing arc is lifted to the minimum. */
+export function freeArcRadius(r: number, scene: number): number {
+  const min = minArcRadius(scene);
+  if (!Number.isFinite(r)) return min;
+  return Math.max(min, r);
+}
+
+function basis(legA: Vec3, normal: Vec3): { N: Vec3; A: Vec3; S: Vec3 } {
+  const N = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  let A = sub(legA, scale(N, dot(legA, N)));
+  if (norm(A) < 1e-8) {
+    const alt: Vec3 = Math.abs(N[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    A = cross(N, alt);
+  }
+  A = unit(A);
+  const S = unit(cross(N, A));
+  return { N, A, S };
+}
+
+export function dirAngle(d: Vec3, legA: Vec3, normal: Vec3): number {
+  const { N, A, S } = basis(legA, normal);
+  const p = sub(d, scale(N, dot(d, N)));
+  if (norm(p) < 1e-10) return 0;
+  const u = unit(p);
+  return wrap(Math.atan2(dot(u, S), dot(u, A)));
+}
+
+/**
+ * The two legs are lines through the vertex, so each runs both ways.
+ * They cut the plane into four wedges: the measured angle, its opposite
+ * (vertical) angle, and the two adjacent 180−x wedges.
+ */
+export function angleSectors(legA: Vec3, legB: Vec3, normal: Vec3): RaySector[] {
+  const { N, A, S } = basis(legA, normal);
+  const rawB = sub(legB, scale(N, dot(legB, N)));
+  const B = norm(rawB) > 1e-8 ? unit(rawB) : S;
+  const theta = Math.acos(Math.min(1, Math.max(-1, dot(A, B))));
+  const rays: Vec3[] = [A, B, scale(A, -1), scale(B, -1)];
+  const angs = rays.map((r) => dirAngle(r, A, N));
+  const order = [0, 1, 2, 3].sort((i, j) => angs[i] - angs[j] || i - j);
+  const sectors: RaySector[] = [];
+  for (let k = 0; k < 4; k++) {
+    const i0 = order[k];
+    const i1 = order[(k + 1) % 4];
+    let sweep = k === 3 ? wrap(angs[order[0]] + TAU - angs[i0]) : angs[i1] - angs[i0];
+    if (sweep < 1e-4) sweep = 1e-4;
+    const toAcute = Math.abs(sweep - theta);
+    const toSupp = Math.abs(sweep - (Math.PI - theta));
+    const variant: 'acute' | 'supplement' = Math.abs(theta - Math.PI / 2) < 1e-3
+      ? 'acute'
+      : (toAcute <= toSupp ? 'acute' : 'supplement');
+    sectors.push({ index: k as SectorIndex, start: rays[i0], end: rays[i1], sweep, variant, flip: false });
+  }
+  const right = Math.abs(theta - Math.PI / 2) < 1e-3;
+  if (right) {
+    const acuteMid = unit(add(A, B));
+    for (const s of sectors) {
+      const mid = rotateAround(s.start, N, s.sweep / 2);
+      if (dot(mid, acuteMid) > 0.5) { s.variant = 'acute'; s.flip = false; }
+      else if (dot(mid, scale(acuteMid, -1)) > 0.5) { s.variant = 'acute'; s.flip = true; }
+      else {
+        s.variant = 'supplement';
+        s.flip = dot(cross(acuteMid, mid), N) < 0;
+      }
+    }
+    return sectors;
+  }
+  for (const variant of ['acute', 'supplement'] as const) {
+    const group = sectors.filter((s) => s.variant === variant);
+    let best = 0;
+    let bestScore = -Infinity;
+    group.forEach((s, i) => {
+      const mid = rotateAround(s.start, N, s.sweep / 2);
+      const score = dot(mid, A) + dot(mid, B);
+      if (score > bestScore) { bestScore = score; best = i; }
+    });
+    group.forEach((s, i) => { s.flip = i !== best; });
+  }
+  return sectors;
+}
+
+export function sectorByIndex(sectors: RaySector[], index: number | null | undefined): RaySector {
+  if (index == null) return sectors[0];
+  return sectors.find((s) => s.index === index) ?? sectors[0];
+}
+
+export function sectorMatching(sectors: RaySector[], variant: 'acute' | 'supplement', flip: boolean): RaySector {
+  return sectors.find((s) => s.variant === variant && s.flip === flip)
+    ?? sectors.find((s) => s.variant === variant)
+    ?? sectors[0];
+}
+
+/** Wedge that contains `dir` (a vector from the vertex). On a leg, the wedge that starts on that leg wins. */
+export function sectorContaining(sectors: RaySector[], dir: Vec3, normal: Vec3, legA: Vec3): RaySector {
+  if (!sectors.length) {
+    const A = unit(norm(legA) > 1e-12 ? legA : [1, 0, 0]);
+    return { index: 0, start: A, end: A, sweep: 1e-3, variant: 'acute', flip: false };
+  }
+  const a = dirAngle(dir, legA, normal);
+  for (const s of sectors) {
+    const a0 = dirAngle(s.start, legA, normal);
+    const rel = wrap(a - a0);
+    if (rel <= s.sweep + 1e-3) return s;
+  }
+  return sectors[0];
+}
+
+export function sectorPoint(vertex: Vec3, sector: RaySector, normal: Vec3, radius: number, t: number): Vec3 {
+  const dir = rotateAround(sector.start, normal, sector.sweep * Math.min(1, Math.max(0, t)));
+  return add(vertex, scale(unit(dir), Math.max(0, radius)));
+}
+
+export interface AnglePlacement {
+  radius: number;
+  along: number;
+  variant: AngleVariant;
+  supplement: boolean;
+  flip: boolean;
+  sector: SectorIndex | null;
+}
+
+/**
+ * One-shot placement from a hit in the arc plane. The radius is the distance
+ * from the vertex (no upper bound). The wedge is the one the hit sits in.
+ * Alt or a locked 360−x keeps the explement and does not pick a wedge.
+ */
+export function anglePlacementFromHit(
+  vertex: Vec3, legA: Vec3, legB: Vec3, normal: Vec3, hit: Vec3, scene: number,
+  opts: { alt?: boolean; expLock?: boolean; along?: number },
+): AnglePlacement {
+  const along = opts.along ?? 0.5;
+  const radius = freeArcRadius(norm(sub(hit, vertex)), scene);
+  if (opts.alt || opts.expLock) return { radius, along, variant: 'explement', supplement: false, flip: false, sector: null };
+  const sectors = angleSectors(legA, legB, normal);
+  const sec = sectorContaining(sectors, sub(hit, vertex), normal, legA);
+  return { radius, along, variant: sec.variant, supplement: sec.variant === 'supplement', flip: sec.flip, sector: sec.index };
+}
+
+/**
+ * Radius change during a drag. `hit0` is the pointer at the start, so the
+ * first sample does not jump and a later sample cannot explode: the radius
+ * changes only by how much the pointer's distance from the vertex changed.
+ */
+export function moveArc(radius0: number, hit0: Vec3, hit: Vec3, vertex: Vec3, scene: number): number {
+  const r0 = norm(sub(hit0, vertex));
+  const r1 = norm(sub(hit, vertex));
+  return freeArcRadius(radius0 + (r1 - r0), scene);
+}
+
+export function moveWitness(ext0: number, delta: Vec3, outward: Vec3): number {
+  return Math.max(0, (Number.isFinite(ext0) ? ext0 : 0) + dot(delta, outward));
+}
+
+export interface LineGesture {
+  height0: number;
+  extStart0: number;
+  extEnd0: number;
+  side: Vec3;
+  u: Vec3;
+  /** 0 at the first foot, 1 at the second. Outside that, the grab is on an extension. */
+  grabT: number;
+}
+
+/** Perpendicular moves the dimension line with no limit. A grab near an end also lengthens that end. */
+export function moveLine(g: LineGesture, delta: Vec3): { height: number; extStart: number; extEnd: number } {
+  const height = g.height0 + dot(delta, g.side);
+  const along = dot(delta, g.u);
+  let extStart = Math.max(0, g.extStart0);
+  let extEnd = Math.max(0, g.extEnd0);
+  if (g.grabT >= 0.72 || g.grabT > 1) extEnd = Math.max(0, g.extEnd0 + along);
+  else if (g.grabT <= 0.28 || g.grabT < 0) extStart = Math.max(0, g.extStart0 - along);
+  return { height, extStart, extEnd };
+}
+
+/** Anchor fraction along the dimension line. It may ride onto an extension past either foot. */
+export function moveAnchor(along0: number, delta: Vec3, u: Vec3, span: number): number {
+  const s = Math.max(Math.abs(span), 1e-6);
+  const t = along0 + dot(delta, u) / s;
+  return Math.max(-0.65, Math.min(1.65, t));
+}
+
+/** Anchor fraction along an arc, from the change in angle about the vertex. */
+export function moveArcAnchor(along0: number, hit0: Vec3, hit: Vec3, vertex: Vec3, legA: Vec3, normal: Vec3, sweep: number): number {
+  const a0 = dirAngle(sub(hit0, vertex), legA, normal);
+  const a1 = dirAngle(sub(hit, vertex), legA, normal);
+  let d = a1 - a0;
+  if (d > Math.PI) d -= TAU;
+  if (d < -Math.PI) d += TAU;
+  const t = along0 + d / Math.max(sweep, 0.2);
+  return Math.max(0.02, Math.min(0.98, t));
+}
+
+/** Push the far end of a witness further along its own direction. */
+export function extendPastEnd(seg: [Vec3, Vec3], extra: number): [Vec3, Vec3] {
+  if (!(extra > 0)) return seg;
+  const d = sub(seg[1], seg[0]);
+  const L = norm(d);
+  if (L < 1e-9) return seg;
+  return [seg[0], add(seg[1], scale(d, extra / L))];
+}
+
+/** Lengthen the dimension line past the feet. The feet themselves stay put. */
+export function extendLineEnds(d1: Vec3, d2: Vec3, extStart: number, extEnd: number): [Vec3, Vec3] {
+  const d = sub(d2, d1);
+  const L = norm(d);
+  if (L < 1e-9) return [d1, d2];
+  const u = scale(d, 1 / L);
+  const a = extStart > 0 ? extStart : 0;
+  const b = extEnd > 0 ? extEnd : 0;
+  return [add(d1, scale(u, -a)), add(d2, scale(u, b))];
+}
+
+/** Extra length at each end when the measured span is too short to carry the value. */
+export function autoLinePad(span: number): number {
+  if (!(span < 8)) return 0;
+  return (8 - Math.max(0, span)) / 2;
+}

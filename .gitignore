@@ -1,0 +1,15 @@
+node_modules
+dist/
+*.log
+.DS_Store
+.vite/
+test-results/
+playwright-report/
+tests/fixtures/cad/
+docs/cad-*
+docs/*.png
+docs/*.jpg
+docs/*.jpeg
+tests/fixtures/real/
+private-testdata/
+tmp-nurbs/
