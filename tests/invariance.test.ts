@@ -23,17 +23,19 @@ function transformSTL(buf: Uint8Array, R: number[][], T: number[]): ArrayBuffer 
       for (let k = 0; k < 3; k++) dv.setFloat32(a + 4 * k, R[k][0] * v[0] + R[k][1] * v[1] + R[k][2] * v[2] + (j ? T[k] : 0), true); } }
   return out;
 }
-const files: [string, string | null][] = [
-  ['beispielteil', trySamplePath('beispielteil.stl')],
-  ['pruefplatte', trySamplePath('pruefplatte.stl.gz')],
-  ['flansch', trySamplePath('flansch.stl.gz')],
-  ['scan1', 'tests/fixtures/real/scan1.stl'],
-  ['scan2', 'tests/fixtures/real/scan2.stl'],
-  ['scan3', 'tests/fixtures/real/scan3.stl'],
-];
+const files: [string, string][] = (
+  [
+    ['beispielteil', trySamplePath('beispielteil.stl')],
+    ['pruefplatte', trySamplePath('pruefplatte.stl.gz')],
+    ['flansch', trySamplePath('flansch.stl.gz')],
+    ['scan1', 'tests/fixtures/real/scan1.stl'],
+    ['scan2', 'tests/fixtures/real/scan2.stl'],
+    ['scan3', 'tests/fixtures/real/scan3.stl'],
+  ] as [string, string | null][]
+).filter((x): x is [string, string] => !!x[1]);
 for (const [name, path] of files) {
-  const url = !path ? null : path.startsWith('/') ? path : new URL('../' + path, import.meta.url);
-  describe.skipIf(!path || !existsSync(url!))(`Invarianz ${name}`, () => {
+  const url = path.startsWith('/') ? path : new URL('../' + path, import.meta.url);
+  describe.skipIf(!existsSync(url))(`Invarianz ${name}`, () => {
     it('gedreht + verschoben -> identische Regionen und Fits', () => {
       let raw = new Uint8Array(readFileSync(url)); if (path.endsWith('.gz')) raw = new Uint8Array(gunzipSync(raw));
       const m0 = parseSTL(raw.slice().buffer, name); const t0 = new MeshTopology(m0);
