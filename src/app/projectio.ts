@@ -84,7 +84,7 @@ import { treeMenuIds, type TreeTarget } from '../core/treemenu';
 
 import {
   Control, ControlKind, Feature, availableControls, computeDistance, controlLabel, controlsCSV,
-  defaultTolerance, evaluate, featureCSV, DEG, FORM_NAME, AuxPlane, controlCatalog,
+  defaultTolerance, evaluate, featureCSV, DEG, FORM_NAME, AuxPlane, controlCatalog, keepFirstDistanceControls,
 } from '../core/features';
 
 import { Report, buildReport, reportCSV, reportHTML, reportTablesHTML } from '../core/report';
@@ -175,6 +175,18 @@ MW.saveProject = async function saveProject() {
   MW.markClean(); MW.toast(`✔ Projekt gespeichert: ${name} (${(bin.length / 1048576).toFixed(1)} MB)`);
 }
 
+/** Existing projects may have several distance controls ticked. Keep the first and show that component. */
+MW.migrateDistanceControls = function migrateDistanceControls() {
+  const migrated = keepFirstDistanceControls(MW.state.controls);
+  MW.state.controls = migrated.controls;
+  for (const f of MW.state.features) {
+    if (f.type !== 'Abstand') continue;
+    const comp = migrated.byFeature.get(f.id);
+    if (!comp) continue;
+    if ((f.dim?.comp ?? '3D') !== comp) MW.showDistanceComp(f, comp);
+  }
+};
+
 MW.applyProject = async function applyProject(json: any, mesh: { positions: Float32Array; indices: Uint32Array }, idx: { offsets: any; data: Uint32Array }) {
   MW.restoring = true;
   try {
@@ -186,7 +198,7 @@ MW.applyProject = async function applyProject(json: any, mesh: { positions: Floa
     MW.state.features = migrateFeatures(st.features, json.featureModel).map((f: any) => { if (f.reex) f.reex = normReex(f.reex);
       f.indices = unpackIndex(idx, 'f' + f.id) ?? new Uint32Array(0); f.auxIndices = unpackIndex(idx, 'a' + f.id); f.src = unpackIndex(idx, 's' + f.id); f.frozenIdx = unpackIndex(idx, 'z' + f.id);
       f.dev = ((d) => (d ? new Float32Array(d.slice().buffer) : undefined))(unpackIndex(idx, 'd' + f.id)); return f; });
-    MW.state.controls = st.controls; MW.state.typeCount = st.typeCount; MW.state.nextId = st.nextId; MW.state.nextCtrl = st.nextCtrl; MW.state.nextReport = st.nextReport;
+    MW.state.controls = st.controls; MW.migrateDistanceControls(); MW.state.typeCount = st.typeCount; MW.state.nextId = st.nextId; MW.state.nextCtrl = st.nextCtrl; MW.state.nextReport = st.nextReport;
     MW.state.reports = st.reports ?? []; MW.state.hidden = new Set(st.hidden ?? []); MW.state.modelVisible = st.modelVisible ?? true;
     MW.state.labelOffsets = new Map(st.labelOffsets ?? []); MW.state.showLabels = st.showLabels ?? true; MW.state.showPrims = st.showPrims ?? true; MW.state.colorPts = st.colorPts ?? true;
     if (st.opts) { Object.assign(MW.state.opts, st.opts); MW.state.opts.ex.outlierOn = false; MW.state.opts.fill.on = true; MW.state.opts.radius = 0; } (MW.state.opts.ex as any).raw30 = 1; MW.syncGenTolUI(); // ≤ 0.29 projects: outlier filter on by default → off (raw fit at creation)

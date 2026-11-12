@@ -11,7 +11,8 @@ import { nominalArcLocal } from './core/trim';
 import { dimLineOpacity } from './core/dim';
 import { angleLegLength, buildAngleGeom } from './core/dimplane';
 import { angleOfVariant, angleVariantOf } from './core/anglevar';
-import { angleSectors, arrowSense, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
+import { angleSectors, arcEnds, arrowSense, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
+import { snapAxisView } from './core/viewsnap';
 import { Labels, ViewCube } from './overlay';
 
 (THREE.BufferGeometry.prototype as any).computeBoundsTree = computeBoundsTree;
@@ -41,6 +42,8 @@ export class Viewer {
   dimHits: DimHit[] = [];
   radius = 100;
   center = new THREE.Vector3();
+  /** Active coordinate-system axes in world coordinates. The navigation cube snaps to these. */
+  csAxes: [Vec3, Vec3, Vec3] | null = null;
   cube!: ViewCube;
   labels!: Labels;
 
@@ -424,11 +427,11 @@ export class Viewer {
 
   /** Ansicht aus beliebiger Richtung (ViewCube: Flächen, Kanten, Ecken); Zielpunkt und Abstand bleiben erhalten. */
   viewDir(v: [number, number, number]) {
-    const d = new THREE.Vector3(...v).normalize();
-    const dist = this.camera.position.distanceTo(this.controls.target);
-    // Z bleibt "oben" (OrbitControls); Draufsicht minimal nach −Y geneigt -> X rechts, Y oben (XY-Ebene)
-    if (Math.abs(d.z) > 0.999) d.set(0, -1e-4, Math.sign(d.z)).normalize();
-    this.camera.up.set(0, 0, 1);
+    const from = this.camera.position.clone().sub(this.controls.target);
+    const dist = Math.max(from.length(), 1e-3);
+    const snap = snapAxisView(v, [from.x, from.y, from.z], [this.camera.up.x, this.camera.up.y, this.camera.up.z], this.csAxes);
+    const d = new THREE.Vector3(...snap.dir);
+    this.camera.up.set(snap.up[0], snap.up[1], snap.up[2]);
     this.camera.position.copy(this.controls.target).addScaledVector(d, dist);
     this.camera.lookAt(this.controls.target);
     this.controls.update();
@@ -833,7 +836,7 @@ export class Viewer {
         ? sectorByIndex(sectors, opt.sector)
         : sectorMatching(sectors, variant === 'supplement' ? 'supplement' : 'acute', !!opt?.flip);
       const along = opt?.along ?? 0.5;
-      const t0 = Math.min(0, along), t1 = Math.max(1, along);
+      const [t0, t1] = arcEnds(along);
       const steps = Math.max(16, Math.ceil((sec.sweep * Math.max(0.2, t1 - t0) * 180 / Math.PI) / 3));
       arcPts = Array.from({ length: steps + 1 }, (_, i) => { const p = sectorPoint(vertex, sec, plane, radius, t0 + (t1 - t0) * (i / steps)); return new THREE.Vector3(p[0], p[1], p[2]); });
       anchor = sectorPoint(vertex, sec, plane, radius, Math.max(0.02, Math.min(0.98, along)));

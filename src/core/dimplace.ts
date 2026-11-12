@@ -250,6 +250,11 @@ export function moveValueAlong(along0: number, delta: Vec3, u: Vec3, span: numbe
 }
 
 /** How far the dimension line must run past each foot so it still carries a value at `along`. */
+/** Arc parameter range. Inside the legs this is 0..1; past a leg it grows, and it shrinks again when the value comes back. */
+export function arcEnds(along: number): [number, number] {
+  return [Math.min(0, along), Math.max(1, along)];
+}
+
 export function extensionsForValue(along: number, span: number): { extStart: number; extEnd: number } {
   const s = Math.max(0, Math.abs(span));
   return {

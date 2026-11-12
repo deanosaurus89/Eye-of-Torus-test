@@ -28,7 +28,7 @@ import { TRIM_TYPES, trimmedSurface, analyticShell, analyticSphere, CURVE_TRIM_T
 
 import { smoothedBoundary, loopSegments, rawLoops, dropSealedLoops, openingFans, selectionHoles, type SealMark } from '../core/boundary';
 
-import { zoneLoops } from '../core/auxzone';
+import { lineBandLoop, zoneLoops } from '../core/auxzone';
 
 import type { Island, IslandChoice } from '../core/fillplane';
 
@@ -484,8 +484,8 @@ MW.renderFitDialog = function renderFitDialog(d: HTMLElement) {
     : `<p class="note">${tt('A click first creates a preview (points + geometry + values). Only ✓ creates the feature.')}</p>`}`;
   const bind = (id: string, key: 'maxAngleDeg' | 'radius' | 'brush') => { const el = d.querySelector<HTMLInputElement>(id); if (el) el.onchange = () => { const x = Number(el.value.replace(',', '.')); if (isFinite(x)) { MW.state.opts[key] = x; MW.renderModeBar(); } }; };
   bind('#d-ang', 'maxAngleDeg');
-  for (const [id, k] of [['#d-rg', 'gap'], ['#d-rw', 'width']] as const) { const el = d.querySelector<HTMLInputElement>(id); if (el) el.onchange = () => { const x = Number(el.value.replace(',', '.')); if (isFinite(x) && x >= 0) MW.state.opts.ring[k] = k === 'width' ? Math.max(0.2, x) : x; }; }
-  d.querySelector<HTMLSelectElement>('#d-band')?.addEventListener('change', (e) => { MW.state.opts.ring.side = (e.target as HTMLSelectElement).value as 'auto' | 'out' | 'in'; if (MW.state.preview?.hit) MW.refitPreview(MW.state.preview.fit.type); });
+  for (const [id, k] of [['#d-rg', 'gap'], ['#d-rw', 'width']] as const) { const el = d.querySelector<HTMLInputElement>(id); if (el) el.onchange = () => { const x = Number(el.value.replace(',', '.')); if (isFinite(x) && x >= 0) { MW.state.opts.ring[k] = k === 'width' ? Math.max(0.2, x) : x; if (MW.state.preview?.hit) MW.refitPreview(MW.state.preview.fit.type); else MW.renderAll(); } }; }
+  d.querySelector<HTMLSelectElement>('#d-band')?.addEventListener('change', (e) => { MW.state.opts.ring.side = (e.target as HTMLSelectElement).value as 'auto' | 'out' | 'in'; if (MW.state.preview?.hit) MW.refitPreview(MW.state.preview.fit.type); else MW.renderAll(); });
   MW.bindMethodSeg(d, m.type);
   d.querySelector<HTMLSelectElement>('#d-aux')?.addEventListener('change', (e) => {
     const v = (e.target as HTMLSelectElement).value; MW.state.opts.aux = v === 'auto' || v === 'none' || v === 'ring' ? v : +v;
@@ -543,13 +543,17 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
       const id = (e.target as HTMLSelectElement).value as PlaneId;
       const comp = f.dim?.comp ?? '3D';
       const allow = MW.dimComps(undefined, id);
-      f.dim = { ...(f.dim ?? { comp }), comp: allow.includes(comp) ? comp : '3D', planeId: id, plane: planeNormal(MW.dimFrame(), id) };
+      const next = allow.includes(comp) ? comp : '3D';
+      f.dim = { ...(f.dim ?? { comp: next }), comp: next, planeId: id, plane: planeNormal(MW.dimFrame(), id) };
+      if (next !== comp) { f.dim.along = 0.5; f.dim.extStart = 0; f.dim.extEnd = 0; }
+      MW.syncDistanceControl(f, next);
       MW.renderAll(); MW.scheduleAutosave();
     };
     d.querySelectorAll<HTMLButtonElement>('[data-comp]').forEach((b) => (b.onclick = () => {
       const comp = b.dataset.comp as DimComp;
       if (b.hidden) return;
-      f.dim = { ...(f.dim ?? { comp }), comp };
+      MW.showDistanceComp(f, comp);
+      MW.syncDistanceControl(f, comp);
       MW.renderAll(); MW.scheduleAutosave();
     }));
   }
@@ -1119,6 +1123,7 @@ MW.renderScene = function renderScene() {
   }
   if (!MW.state.data) { MW.viewer.clearPointMarks(); document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove(); }
   MW.ovm().sync();
+  { const fr = MW.dimFrame(); MW.viewer.csAxes = [fr.X, fr.Y, fr.Z]; }
   const vis = (f: FeatureView) => !MW.state.hidden.has(f.id);
   const present = new Set(MW.state.features.map((g) => g.id));
   const shown = (f: FeatureView) => dimensionVisible(MW.state.hidden, f, present);
@@ -1214,7 +1219,11 @@ MW.renderScene = function renderScene() {
     }
     else MW.viewer.addPrimitive(p.fit, MW.PREVIEW_COLOR, true);
     if (p.aux && p.role !== 'soll') MW.viewer.addPrimitive({ ...p.aux.plane, center: p.fit.center }, MW.AUX_COLOR, false);
-    if (p.aux && MW.state.opts.aux === 'ring' && (p.fit.type === 'Kreis' || p.fit.type === 'Langloch')) { const side = (MW.state.opts.ring.side && MW.state.opts.ring.side !== 'auto' ? MW.state.opts.ring.side : p.aux.bandSide) ?? 'out'; for (const L of zoneLoops(p.fit, p.aux.plane, MW.state.opts.ring.gap, MW.state.opts.ring.width, 120, side)) MW.viewer.addContour(L, MW.AUX_COLOR); }
+    if (p.aux && MW.state.opts.aux === 'ring' && (p.fit.type === 'Kreis' || p.fit.type === 'Langloch' || p.fit.type === 'Linie')) {
+      const side = (MW.state.opts.ring.side && MW.state.opts.ring.side !== 'auto' ? MW.state.opts.ring.side : p.aux.bandSide) ?? 'out';
+      const loops = p.fit.type === 'Linie' ? [lineBandLoop(p.fit, p.aux.plane, MW.state.opts.ring.gap, MW.state.opts.ring.width, side)] : zoneLoops(p.fit, p.aux.plane, MW.state.opts.ring.gap, MW.state.opts.ring.width, 120, side);
+      for (const L of loops) MW.viewer.addContour(L, MW.AUX_COLOR);
+    }
     // Selected island only: straight mesh loop, not a smoothed tube. Dismissed islands are filled, not outlined.
     (p.islands ?? []).forEach((I, i) => { if (i !== MW.islSel || I.drop) return; for (const L of I.loops) MW.viewer.addLoop(L, 0xff2bd6); });
   } else if (MW.hoverNominal?.fit && MW.hoverNominal.fit.type !== 'Freiformfläche') {
