@@ -272,6 +272,36 @@ export function arrowSense(along: number, span: number, minInside = 8): ArrowSen
   return 'outward';
 }
 
+/** One arrowhead, in millimetres. The outside tail is exactly this long and does not grow with the overhang. */
+export const DIM_ARROW = 2.5;
+
+/**
+ * How far the dimension line runs past each witness intersection.
+ * The arrow tips themselves stay on the intersections. Inside, with room, there is no overhang.
+ * Outside, or a short span, the line reaches the value on that side and keeps one arrow length on the other.
+ */
+export function dimensionLine(along: number, span: number, arrow = DIM_ARROW): { sense: ArrowSense; extStart: number; extEnd: number } {
+  const s = Math.max(0, Math.abs(span));
+  const sense = arrowSense(along, s);
+  if (sense === 'outward') return { sense, extStart: 0, extEnd: 0 };
+  const toStart = along < 0 ? -along * s : 0;
+  const toEnd = along > 1 ? (along - 1) * s : 0;
+  return { sense, extStart: Math.max(arrow, toStart), extEnd: Math.max(arrow, toEnd) };
+}
+
+/** Arrow tips are the witness intersections, never the free ends of an overhang. */
+export function arrowTips(d1: Vec3, d2: Vec3): [Vec3, Vec3] {
+  return [[d1[0], d1[1], d1[2]], [d2[0], d2[1], d2[2]]];
+}
+
+/** Arc parameter range. 0 and 1 stay the legs (where the arrowheads sit). A tail is one arrow length of arc. */
+export function arcDrawRange(along: number, sweep: number, radius: number, arrow = DIM_ARROW): [number, number] {
+  const span = Math.abs(radius * sweep);
+  const lay = dimensionLine(along, span, arrow);
+  const s = Math.max(span, 1e-6);
+  return [-lay.extStart / s, 1 + lay.extEnd / s];
+}
+
 /** Push the far end of a witness further along its own direction. */
 export function extendPastEnd(seg: [Vec3, Vec3], extra: number): [Vec3, Vec3] {
   if (!(extra > 0)) return seg;

@@ -122,7 +122,7 @@ import {
   type PlaneId, type AngleGeom,
 } from '../core/dimplane';
 import {
-  anglePlacementFromHit, angleSectors, autoLinePad, extendLineEnds, extensionsForValue, moveAnchor, moveArc, moveArcAnchor, moveArcValue, moveLine, moveValueAlong,
+  anglePlacementFromHit, angleSectors, dimensionLine, extendLineEnds, moveAnchor, moveArc, moveArcAnchor, moveArcValue, moveLine, moveValueAlong,
   sectorByIndex, sectorMatching,
   type SectorIndex,
 } from '../core/dimplace';
@@ -277,9 +277,8 @@ MW.dimGeometry = function dimGeometry(fit: FitResult, comp: DimComp, place?: { h
   // Witnesses follow the dimension line. They are not lengthened on their own.
   const w1 = g.w1, w2 = g.w2;
   const span = Math.hypot(g.d2[0] - g.d1[0], g.d2[1] - g.d1[1], g.d2[2] - g.d1[2]);
-  const auto = autoLinePad(span);
-  const cover = extensionsForValue(along, span);
-  const [draw1, draw2] = extendLineEnds(g.d1, g.d2, Math.max(0, place?.extStart ?? 0, cover.extStart) + auto, Math.max(0, place?.extEnd ?? 0, cover.extEnd) + auto);
+  const cover = dimensionLine(along, span);
+  const [draw1, draw2] = extendLineEnds(g.d1, g.d2, Math.max(0, place?.extStart ?? 0, cover.extStart), Math.max(0, place?.extEnd ?? 0, cover.extEnd));
   const valueAt: Vec3 = [
     g.d1[0] + (g.d2[0] - g.d1[0]) * along,
     g.d1[1] + (g.d2[1] - g.d1[1]) * along,
@@ -504,7 +503,7 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
   } else if (g.kind === 'value' && !t.ang) {
     t.place.height = g.height0 + dot(delta, g.side);
     t.place.along = moveValueAlong(g.along0, delta, g.u, g.span);
-    const cover = extensionsForValue(t.place.along, g.span);
+    const cover = dimensionLine(t.place.along, g.span);
     t.place.extStart = cover.extStart;
     t.place.extEnd = cover.extEnd;
   } else if (g.kind === 'value') {
