@@ -1,4 +1,4 @@
-import { samplePath } from './samplePath';
+import { sampleExists, samplePath } from './samplePath';
 // Kurvennetz: Erkennung scharfer Kanten und Tangentenlinien, B-Spline auf dem Netz, Graph/Patch-Aufteilung.
 import { readFileSync, appendFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -7,6 +7,13 @@ import { computeNormals, weld } from '../src/core/mesh';
 import { EdgeGraph, detectCurves, layout, pathThrough, makeCurve, curveFromCtrl, splitCurve, joinCurves } from '../src/core/curves';
 import { buildBVH } from '../src/core/polyedit';
 const log = (s: string) => { try { appendFileSync('/tmp/pe-numbers.txt', s + '\n'); } catch { /* */ } };
+function hasSample(key: string): boolean {
+  try {
+    if (!sampleExists(`${key}.json`)) return false;
+    const nom = JSON.parse(readFileSync(samplePath(`${key}.json`), 'utf8'));
+    return sampleExists(nom.file);
+  } catch { return false; }
+}
 
 function gridMesh(fn: (u: number, v: number) => [number, number, number], nu: number, nv: number) {
   const pos: number[] = [], idx: number[] = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pos.push(...fn(i / nu, j / nv));
@@ -73,7 +80,7 @@ describe('Kurvennetz', () => {
     expect(Math.abs(sp[0].length + sp[1].length - c.length)).toBeLessThan(2);
     const j = joinCurves(g, bvh, sp[0], sp[1]); expect(Math.abs(j.length - c.length)).toBeLessThan(2);
   });
-  it('Prüfplatte: Erkennung, T-Stöße, Patch-Aufteilung, Benutzerkurve', () => {
+  it.skipIf(!hasSample('pruefplatte'))('Prüfplatte: Erkennung, T-Stöße, Patch-Aufteilung, Benutzerkurve', () => {
     const nom = JSON.parse(readFileSync(samplePath('pruefplatte.json'), 'utf8'));
     const buf = readFileSync(samplePath(`${nom.file}`));
     const m = parseByName(nom.file, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
@@ -90,7 +97,7 @@ describe('Kurvennetz', () => {
 });
 
 describe('Kurvennetz Demoteile (Statistik)', () => {
-  for (const key of ['pruefplatte', 'flansch', 'freiform']) it(key, () => {
+  for (const key of ['pruefplatte', 'flansch', 'freiform']) it.skipIf(!hasSample(key))(key, () => {
     const nom = JSON.parse(readFileSync(samplePath(`${key}.json`), 'utf8'));
     const buf = readFileSync(samplePath(`${nom.file}`));
     const m = parseByName(nom.file, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);

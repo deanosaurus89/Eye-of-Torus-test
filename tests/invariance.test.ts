@@ -1,4 +1,4 @@
-import { samplePath } from './samplePath';
+import { trySamplePath } from './samplePath';
 // Rotations-/Translationsinvarianz des Regionenwachstums: gleiche Saat-Dreiecke im gedrehten/verschobenen Netz
 // müssen dieselbe Dreiecksmenge und dieselbe Geometrie (Typ, RMS, Durchmesser) liefern.
 import { existsSync, readFileSync } from 'node:fs';
@@ -23,8 +23,16 @@ function transformSTL(buf: Uint8Array, R: number[][], T: number[]): ArrayBuffer 
       for (let k = 0; k < 3; k++) dv.setFloat32(a + 4 * k, R[k][0] * v[0] + R[k][1] * v[1] + R[k][2] * v[2] + (j ? T[k] : 0), true); } }
   return out;
 }
-const files: [string, string][] = [['beispielteil', samplePath('beispielteil.stl')], ['pruefplatte', samplePath('pruefplatte.stl.gz')], ['flansch', samplePath('flansch.stl.gz')],
-  ['scan1', 'tests/fixtures/real/scan1.stl'], ['scan2', 'tests/fixtures/real/scan2.stl'], ['scan3', 'tests/fixtures/real/scan3.stl']];
+const files: [string, string][] = (
+  [
+    ['beispielteil', trySamplePath('beispielteil.stl')],
+    ['pruefplatte', trySamplePath('pruefplatte.stl.gz')],
+    ['flansch', trySamplePath('flansch.stl.gz')],
+    ['scan1', 'tests/fixtures/real/scan1.stl'],
+    ['scan2', 'tests/fixtures/real/scan2.stl'],
+    ['scan3', 'tests/fixtures/real/scan3.stl'],
+  ] as [string, string | null][]
+).filter((x): x is [string, string] => !!x[1]);
 for (const [name, path] of files) {
   const url = path.startsWith('/') ? path : new URL('../' + path, import.meta.url);
   describe.skipIf(!existsSync(url))(`Invarianz ${name}`, () => {

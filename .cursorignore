@@ -1,0 +1,2 @@
+# In git, but omitted from the Cursor app publish pack (upload size).
+tests/fixtures/samples/*.stl.gz

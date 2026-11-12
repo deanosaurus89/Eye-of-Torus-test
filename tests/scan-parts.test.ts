@@ -1,4 +1,4 @@
-import { samplePath } from './samplePath';
+import { sampleExists, samplePath } from './samplePath';
 // Scan-ähnliche Demo-Teile: automatische Extraktion an den Prüfpunkten (probe) gegen die dokumentierte Soll-Geometrie (samples/*.json).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -13,6 +13,13 @@ function load(key: string) {
   const mesh = parseByName(nom.file, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
   return { nom, mesh, topo: new MeshTopology(mesh) };
 }
+function hasSample(key: string): boolean {
+  try {
+    if (!sampleExists(`${key}.json`)) return false;
+    const nom = JSON.parse(readFileSync(samplePath(`${key}.json`), 'utf8'));
+    return sampleExists(nom.file);
+  } catch { return false; }
+}
 function nearestTri(mesh: any, pt: Vec3) {
   const p = mesh.positions, f = mesh.indices; let best = -1, bd = Infinity;
   for (let t = 0; t < f.length / 3; t++) {
@@ -26,7 +33,10 @@ const ACCEPT: Record<string, string[]> = { Zylinder: ['Zylinder', 'Kreis'], Lang
 const ang = (a: number[], b: number[]) => Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * 180 / Math.PI;
 
 for (const key of ['pruefplatte', 'flansch', 'freiform']) {
-  describe(`Scan-Demoteil ${key}`, () => {
+  const ok = hasSample(key);
+  describe.skipIf(!ok)(`Scan-Demoteil ${key}`, () => {
+    // skipIf still evaluates the suite body while collecting tests
+    if (!ok) return;
     const { nom, mesh, topo } = load(key);
     const diag = Math.hypot(...[0, 1, 2].map((k) => { let lo = Infinity, hi = -Infinity; for (let i = k; i < mesh.positions.length; i += 3) { lo = Math.min(lo, mesh.positions[i]); hi = Math.max(hi, mesh.positions[i]); } return hi - lo; }));
     it('Netz: dicht, isotrop, ohne Splitter', () => {
