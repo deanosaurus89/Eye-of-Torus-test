@@ -51,8 +51,21 @@ export function zoneLoops(fit: FitResult, plane: FitResult, gap: number, width: 
     }
     return P;
   };
-  const s = side === 'in' ? -1 : 1;
-  const inner = Math.max(0.05, r0 + s * gap);
-  const outer = Math.max(inner + 0.05, r0 + s * (gap + width));
-  return side === 'in' ? [loop(outer), loop(inner)] : [loop(inner), loop(outer)];
+  const sign = side === 'in' ? -1 : 1;
+  const near = Math.max(0.05, r0 + sign * gap);
+  const far = Math.max(0.05, r0 + sign * (gap + width));
+  return [loop(near), loop(far)];
+}
+
+/** Closed strip along a line, on one side, from offset to offset+width. */
+export function lineBandLoop(fit: FitResult, plane: FitResult, gap: number, width: number, side: BandSide = 'out'): Vec3[] {
+  const nrm = unit(plane.normal);
+  const d = unit(fit.direction && Math.hypot(fit.direction[0], fit.direction[1], fit.direction[2]) > 1e-8 ? fit.direction : [1, 0, 0]);
+  const sideDir = unit(cross(nrm, d));
+  const half = Math.max((fit.length || 0) / 2, width);
+  const c = projOnPlane(plane, fit.center);
+  const sign = side === 'in' ? -1 : 1;
+  const at = (along: number, off: number) => add(add(c, scale(d, along)), scale(sideDir, off));
+  const a = sign * gap, b = sign * (gap + width);
+  return [at(-half, a), at(half, a), at(half, b), at(-half, b)];
 }

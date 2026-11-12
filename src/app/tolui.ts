@@ -191,9 +191,15 @@ MW.fitInput = function fitInput(c: Control): HTMLInputElement {
   return i;
 }
 
-/** Katalog-Haken: Prüfmerkmal hinzufügen bzw. entfernen. */
+/** Katalog-Haken: Prüfmerkmal hinzufügen bzw. entfernen. A distance has exactly one ticked component. */
 MW.toggleControl = function toggleControl(kind: ControlKind, id: number, on: boolean) {
-  if (on) { if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id); }
+  const dist = kind === 'Abstand 3D' || kind === 'Abstand X' || kind === 'Abstand Y' || kind === 'Abstand Z';
+  if (on && dist) {
+    MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === id && (c.kind === 'Abstand 3D' || c.kind === 'Abstand X' || c.kind === 'Abstand Y' || c.kind === 'Abstand Z') && c.kind !== kind));
+    if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id);
+    const f = MW.state.features.find((x) => x.id === id);
+    if (f?.type === 'Abstand') MW.showDistanceComp(f, kind === 'Abstand 3D' ? '3D' : kind.slice(8) as DimComp);
+  } else if (on) { if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id); }
   else MW.state.controls = MW.state.controls.filter((c) => !(c.kind === kind && c.featureIds[0] === id));
   MW.renderAll();
 }

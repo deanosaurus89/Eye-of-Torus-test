@@ -314,6 +314,26 @@ MW.nudgeDim = function nudgeDim(fit: FitResult, comp: DimComp, place: { height?:
   return { height, along };
 }
 
+const DIST_KIND: Record<string, DimComp> = { 'Abstand 3D': '3D', 'Abstand X': 'X', 'Abstand Y': 'Y', 'Abstand Z': 'Z' };
+
+/** Show this axis. The line starts between the witnesses again; the user can pull it back out. */
+MW.showDistanceComp = function showDistanceComp(f: FeatureView, comp: DimComp) {
+  let planeId = f.dim?.planeId ?? 'XY';
+  if (comp !== '3D' && !compsForPlane(planeId).includes(comp)) {
+    const hold = (['XY', 'XZ', 'YZ'] as PlaneId[]).filter((p) => compsForPlane(p).includes(comp));
+    const view = MW.cameraViewDir(), frame = MW.dimFrame();
+    planeId = hold.slice().sort((a, b) => planeScore(view, planeNormal(frame, b)) - planeScore(view, planeNormal(frame, a)))[0];
+  }
+  f.dim = { ...(f.dim ?? { comp }), comp, planeId, plane: planeNormal(MW.dimFrame(), planeId), along: 0.5, extStart: 0, extEnd: 0 };
+};
+
+/** Exactly one distance control, matching the displayed component. */
+MW.syncDistanceControl = function syncDistanceControl(f: FeatureView, comp: DimComp) {
+  const kind = (comp === '3D' ? 'Abstand 3D' : `Abstand ${comp}`) as ControlKind;
+  MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === f.id && DIST_KIND[c.kind] && c.kind !== kind));
+  if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === f.id)) MW.addControl(kind, f.id);
+};
+
 MW.setDistComp = function setDistComp(c: DimComp) {
   const m = MW.state.mode as DistMode;
   m.comp = c;
@@ -485,11 +505,12 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
     t.place.height = g.height0 + dot(delta, g.side);
     t.place.along = moveValueAlong(g.along0, delta, g.u, g.span);
     const cover = extensionsForValue(t.place.along, g.span);
-    t.place.extStart = Math.max(g.extStart0, cover.extStart);
-    t.place.extEnd = Math.max(g.extEnd0, cover.extEnd);
+    t.place.extStart = cover.extStart;
+    t.place.extEnd = cover.extEnd;
   } else if (g.kind === 'value') {
     t.place.radius = moveArc(g.radius0, g.hit0, hit, g.vertex, scene);
     t.place.along = moveArcValue(g.along0, g.hit0, hit, g.vertex, g.legA, g.normal, g.sweep);
+    if (t.place.along >= 0 && t.place.along <= 1) t.place.leg = undefined;
   } else if (g.kind === 'anchor' && !t.ang) {
     t.place.along = moveAnchor(g.along0, delta, g.u, g.span);
   } else if (g.kind === 'anchor') {
