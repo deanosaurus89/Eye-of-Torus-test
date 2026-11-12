@@ -122,8 +122,8 @@ import {
   type PlaneId, type AngleGeom,
 } from '../core/dimplane';
 import {
-  anglePlacementFromHit, angleSectors, autoLinePad, extendLineEnds, extendPastEnd, moveAnchor, moveArc, moveArcAnchor, moveLine, moveWitness,
-  sectorByIndex, sectorContaining, sectorMatching,
+  anglePlacementFromHit, angleSectors, autoLinePad, extendLineEnds, extensionsForValue, moveAnchor, moveArc, moveArcAnchor, moveArcValue, moveLine, moveValueAlong,
+  sectorByIndex, sectorMatching,
   type SectorIndex,
 } from '../core/dimplace';
 import { angleOfVariant, angleVariantOf } from '../core/anglevar';
@@ -274,13 +274,18 @@ MW.dimGeometry = function dimGeometry(fit: FitResult, comp: DimComp, place?: { h
   const ref1 = parents ? referencePoint(parents[0], parents[1]) : p1;
   const ref2 = parents ? referencePoint(parents[1], parents[0]) : p2;
   const g = buildProjectedDim(ref1, ref2, p1, p2, u, L, n, height, along, gap, overshoot);
-  const w1 = extendPastEnd(g.w1, Math.max(0, place?.ext1 ?? 0));
-  const w2 = extendPastEnd(g.w2, Math.max(0, place?.ext2 ?? 0));
+  // Witnesses follow the dimension line. They are not lengthened on their own.
+  const w1 = g.w1, w2 = g.w2;
   const span = Math.hypot(g.d2[0] - g.d1[0], g.d2[1] - g.d1[1], g.d2[2] - g.d1[2]);
   const auto = autoLinePad(span);
-  const [draw1, draw2] = extendLineEnds(g.d1, g.d2, Math.max(0, place?.extStart ?? 0) + auto, Math.max(0, place?.extEnd ?? 0) + auto);
-  const valueAt: Vec3 = [(g.d1[0] + g.d2[0]) / 2, (g.d1[1] + g.d2[1]) / 2, (g.d1[2] + g.d2[2]) / 2];
-  return { ...g, w1, w2, draw1, draw2, valueAt };
+  const cover = extensionsForValue(along, span);
+  const [draw1, draw2] = extendLineEnds(g.d1, g.d2, Math.max(0, place?.extStart ?? 0, cover.extStart) + auto, Math.max(0, place?.extEnd ?? 0, cover.extEnd) + auto);
+  const valueAt: Vec3 = [
+    g.d1[0] + (g.d2[0] - g.d1[0]) * along,
+    g.d1[1] + (g.d2[1] - g.d1[1]) * along,
+    g.d1[2] + (g.d2[2] - g.d1[2]) * along,
+  ];
+  return { ...g, w1, w2, draw1, draw2, valueAt, along };
 }
 
 MW.dimComps = function dimComps(plane: Vec3 | undefined, planeId?: PlaneId | null): DimComp[] {
@@ -380,7 +385,7 @@ MW.dimValueId = (id: number) => DIM_VALUE_BASE + id;
 MW.isDimValue = (id: number) => id === -1 || id === -2 || id >= DIM_VALUE_BASE;
 MW.dimIdOfValue = (id: number) => (id === -1 || id === -2 ? id : id - DIM_VALUE_BASE);
 
-type DimKind = 'witness' | 'leg' | 'line' | 'arc' | 'anchor';
+type DimKind = 'witness' | 'leg' | 'line' | 'arc' | 'anchor' | 'value';
 interface DimGesture {
   kind: DimKind; id: number; which: 0 | 1; hit0: Vec3;
   height0: number; radius0: number; along0: number;
@@ -459,12 +464,6 @@ MW.beginDimGesture = function beginDimGesture(kind: DimKind, id: number, x: numb
     ext10: t.place.ext1 ?? 0, ext20: t.place.ext2 ?? 0, extStart0: t.place.extStart ?? 0, extEnd0: t.place.extEnd ?? 0,
     leg0: t.place.leg ?? 0, grabT, side, u, normal, outward, vertex, legA, legB, sweep, span, origin, controls,
   };
-  if (kind === 'arc' && !t.place.expLock) {
-    const b = angleBits(t.fit, t.place, t.parents);
-    const sec = sectorContaining(b.sectors, sub(hit, b.vertex), b.normal, b.legA);
-    t.place.sector = sec.index; t.place.variant = sec.variant; t.place.flip = sec.flip; t.place.supplement = sec.variant === 'supplement';
-    MW.renderScene();
-  }
   return true;
 };
 
@@ -480,20 +479,25 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
     const m = moveLine({ height0: g.height0, extStart0: g.extStart0, extEnd0: g.extEnd0, side: g.side, u: g.u, grabT: g.grabT }, delta);
     t.place.height = m.height; t.place.extStart = m.extStart; t.place.extEnd = m.extEnd;
   } else if (g.kind === 'witness') {
-    const ext = moveWitness(g.which ? g.ext20 : g.ext10, delta, g.outward);
-    if (g.which) t.place.ext2 = ext; else t.place.ext1 = ext;
+    // A witness is not a separate handle. Pulling it moves the dimension line; the witness follows.
+    t.place.height = g.height0 + dot(delta, g.side);
+  } else if (g.kind === 'value' && !t.ang) {
+    t.place.height = g.height0 + dot(delta, g.side);
+    t.place.along = moveValueAlong(g.along0, delta, g.u, g.span);
+    const cover = extensionsForValue(t.place.along, g.span);
+    t.place.extStart = Math.max(g.extStart0, cover.extStart);
+    t.place.extEnd = Math.max(g.extEnd0, cover.extEnd);
+  } else if (g.kind === 'value') {
+    t.place.radius = moveArc(g.radius0, g.hit0, hit, g.vertex, scene);
+    t.place.along = moveArcValue(g.along0, g.hit0, hit, g.vertex, g.legA, g.normal, g.sweep);
   } else if (g.kind === 'anchor' && !t.ang) {
     t.place.along = moveAnchor(g.along0, delta, g.u, g.span);
   } else if (g.kind === 'anchor') {
     t.place.along = moveArcAnchor(g.along0, g.hit0, hit, g.vertex, g.legA, g.normal, g.sweep);
   } else if (g.kind === 'arc') {
+    // Radius only. The wedge (acute, opposite, 180−x) stays what the dialog stored.
     t.place.radius = moveArc(g.radius0, g.hit0, hit, g.vertex, scene);
-    if (alt || t.place.expLock) { t.place.variant = 'explement'; t.place.supplement = false; t.place.sector = undefined; }
-    else {
-      const b = angleBits(t.fit, t.place, t.parents);
-      const sec = sectorContaining(b.sectors, sub(hit, g.vertex), g.normal, g.legA);
-      t.place.sector = sec.index; t.place.variant = sec.variant; t.place.flip = sec.flip; t.place.supplement = sec.variant === 'supplement';
-    }
+    void alt;
   } else if (g.kind === 'leg') {
     const base = angleLegLength(t.place.radius ?? MW.defaultArcRadius(), scene);
     const start = Math.max(base, g.leg0 || 0);
@@ -523,7 +527,7 @@ MW.distSpec = function distSpec(m: DistMode): CtxSpec {
   return {
     title: `${ICON['Abstand 3D']} ${tt('Distance')}`,
     controls: `${chip(0, m.a)}${chip(1, m.b)}${seg}`,
-    stats: p ? `<span class="cp-kv"><small>${tt('Distance')} ${m.comp}</small><b>${MW.fmt(MW.distValue(p.fit, m.comp), 3)} mm</b></span><span class="cp-hint">${tt('Drag across the dimension line to set its height. Drag along it to slide the value between the arrows. The dimension stays in its plane when you orbit. A skew or tilted pair is a short connector, without long witness lines.')}</span>`
+    stats: p ? `<span class="cp-kv"><small>${tt('Distance')} ${m.comp}</small><b>${MW.fmt(MW.distValue(p.fit, m.comp), 3)} mm</b></span><span class="cp-hint">${tt('Drag the number to move the dimension, including past the witness lines. Witness lines follow the line and are not separate handles. The value is the selected axis in the active coordinate system.')}</span>`
       : `<span class="cp-hint">${m.a == null ? tt('Pick the first feature') : tt('Pick the second feature')}</span>`,
     bind: (el) => {
       el.querySelectorAll<HTMLButtonElement>('[data-comp]').forEach((b) => (b.onclick = () => MW.setDistComp(b.dataset.comp as DimComp)));

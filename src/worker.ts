@@ -220,7 +220,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
         : extractAtRim(mesh!, topo, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR }, req.type, bounds(mesh!).diag, req.ring);
       const af = auxFill(r, req);
       if (af) r = { ...extractWithAuxPlane(mesh!, topo, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0 }, req.type, af.plane, Infinity), plane: af.plane, planeIdx: af.indices };
-      result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: r.plane, indices: r.planeIdx, raised: af?.raised, contour: af?.contour, filled: af?.added } };
+      result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: r.plane, indices: r.planeIdx, bandSide: r.bandSide, raised: af?.raised, contour: af?.contour, filled: af?.added } };
     } else if (req.op === 'auxMerge') {
       const r = mergeAuxWall(mesh!, topo!, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR }, req.type, req.plane, req.indices);
       result = { indices: r.wallIdx, fit: r.fit, candidates: [] };
@@ -236,7 +236,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       let r = extractLine(mesh!, topo, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0 }, req.side, req.plane, req.ring);
       const af = auxFill(r, req);
       if (af) r = { ...extractLine(mesh!, topo, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0 }, req.side, af.plane), plane: af.plane, planeIdx: af.indices };
-      result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: r.plane, indices: r.planeIdx, raised: af?.raised, contour: af?.contour, filled: af?.added }, faces: r.faces };
+      result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: r.plane, indices: r.planeIdx, bandSide: r.bandSide, raised: af?.raised, contour: af?.contour, filled: af?.added }, faces: r.faces };
     } else if (req.op === 'brush') {
       result = { indices: brushSelect(mesh!, req.center, req.radius, req.facing) };
     } else if (req.op === 'nurbs') {

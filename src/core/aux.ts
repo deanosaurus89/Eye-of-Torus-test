@@ -3,11 +3,11 @@
 // senkrecht in diese Ebene projizieren, Kreis bzw. Stadion-Kontur in der Ebene fitten; Mittelpunkt liegt in der Ebene,
 // Orientierung = Ebenennormale.
 import { FitResult, autoFit, axisFromNormals, fitCircle3D, fitLine, fitPlane, fitSlot, fitType, signedDistance } from './fit';
-import { Vec3, dot, norm, scale, sub, unit } from './linalg';
+import { Vec3, cross, dot, norm, scale, sub, unit } from './linalg';
 import { MeshData } from './mesh';
 import { GrowOptions, MeshTopology, gather } from './region';
 
-import { inZone } from './auxzone';
+import { chooseBandSide, contourOffset, inZone, type BandChoice, type BandSide } from './auxzone';
 const projOnPlane = (pl: FitResult, q: Vec3): Vec3 => sub(q, scale(pl.normal, dot(sub(q, pl.center), pl.normal)));
 
 /** Kreis/Langloch in einer gegebenen Ebene fitten (robust, 3σ-Ausreißer iterativ). */
@@ -30,13 +30,15 @@ export function fitInPlane(type: 'Kreis' | 'Langloch', p: Vec3[], plane: FitResu
   return r;
 }
 
-/** Local aux plane: annulus/stadium band starting `gap` mm outside the contour, `width` mm wide. */
-export interface AuxRing { gap: number; width: number }
+/** Local aux plane: a band `gap` mm from the contour, `width` mm wide, on the side that has the face. */
+export interface AuxRing { gap: number; width: number; side?: BandChoice }
 export interface AuxResult {
   fit: FitResult;              // Kreis/Langloch in der Hilfsebene
   plane: FitResult;            // Hilfsebene
   wallIdx: Uint32Array;        // Knoten der Wand (Merkmalspunkte)
   planeIdx: Uint32Array;       // Knoten der Hilfsebene (leer bei vorhandener Ebene)
+  /** Which side of the contour the band used. */
+  bandSide?: BandSide;
 }
 
 interface Region { tris: Uint32Array; verts: Uint32Array; p: Vec3[]; n: Vec3[] }
@@ -362,18 +364,28 @@ export function tryExtractWithAuxPlane(mesh: MeshData, topo: MeshTopology, seedT
   // Plausibilität (relativ zur Netzauflösung): Wand passt nicht zu Kreis/Langloch -> keine Hilfsebenen-Lösung
   if (!(fit.rms < Math.max(0.05, 0.5 * topo.localEdge(seedTri)))) { if (isFinite(maxDist)) return null; throw new Error(`Wall does not match ${type === 'auto' ? 'circle/slot' : type === 'Kreis' ? 'circle' : 'slot'} (RMS ${fit.rms.toFixed(2)} mm)`); }
   let planeIdx = planeReg ? planeReg.verts : new Uint32Array(0);
-  // Local ring: only the plane points in an annulus (circle) / stadium band (slot) around the contour, after a safety gap
+  let bandSide: BandSide | undefined;
+  // Band: only the plane points in the strip on the side that actually has the face (inside a counterbore, outside a slot).
   if (ring && planeReg && !givenPlane) {
-    const Pp = mesh.positions, Nn = mesh.vertexNormals, keep: number[] = [];
-    for (const v of planeReg.verts) if (inZone(fit, plane, [Pp[3 * v], Pp[3 * v + 1], Pp[3 * v + 2]], ring.gap, ring.width)) keep.push(v); // core/auxzone.ts (same function as the display)
+    const Pp = mesh.positions, Nn = mesh.vertexNormals;
+    const xyz = (v: number): Vec3 => [Pp[3 * v], Pp[3 * v + 1], Pp[3 * v + 2]];
+    const offs = Array.from(planeReg.verts, (v) => contourOffset(fit, plane, xyz(v)));
+    let chosen = chooseBandSide(offs, ring.gap, ring.width, ring.side ?? 'auto');
+    let keep = planeReg.verts.filter((v) => inZone(fit, plane, xyz(v), ring.gap, ring.width, chosen.side));
+    if (keep.length < 20 && (ring.side ?? 'auto') === 'auto') {
+      const other: BandSide = chosen.side === 'out' ? 'in' : 'out';
+      const alt = planeReg.verts.filter((v) => inZone(fit, plane, xyz(v), ring.gap, ring.width, other));
+      if (alt.length > keep.length) { keep = alt; chosen = { ...chosen, side: other }; }
+    }
     if (keep.length < 20) throw new Error(`Local ring: only ${keep.length} plane points – increase the ring width or reduce the gap`);
-    const pts = keep.map((v) => [Pp[3 * v], Pp[3 * v + 1], Pp[3 * v + 2]] as Vec3), nrm = Nn ? keep.map((v) => [Nn[3 * v], Nn[3 * v + 1], Nn[3 * v + 2]] as Vec3) : pts.map(() => plane.normal);
+    const pts = Array.from(keep, xyz), nrm = Nn ? Array.from(keep, (v) => [Nn[3 * v], Nn[3 * v + 1], Nn[3 * v + 2]] as Vec3) : pts.map(() => plane.normal);
     let pl = fitType('Ebene', pts, nrm); if (dot(pl.normal, plane.normal) < 0) pl = { ...pl, normal: scale(pl.normal, -1) };
     plane = pl; const f2 = fitInPlane(fit.type === 'Langloch' ? 'Langloch' : 'Kreis', wall.p, plane); f2.n = wall.verts.length; fit = f2;
     planeIdx = Uint32Array.from(keep);
+    bandSide = chosen.side;
   }
   delete fit.residuals; delete plane.residuals;
-  return { fit, plane, wallIdx: wall.verts, planeIdx };
+  return { fit, plane, wallIdx: wall.verts, planeIdx, bandSide };
 }
 
 /** Automatik-Modus: Region wachsen + Typ erkennen; liegt der Klick nahe am Übergang Ebene/Bohrung bzw. auf einer
@@ -484,6 +496,7 @@ export interface LineResult {
   wallIdx: Uint32Array; planeIdx: Uint32Array;
   /** beide angrenzenden Flächen (0 = angeklickte, 1 = Nachbar) für die Vorschau/Auswahl der Hilfsebene */
   faces: [Uint32Array, Uint32Array];
+  bandSide?: BandSide;
 }
 
 /** Linie mit Hilfsebene an einer Kante: angeklickte Fläche + nächstgelegene Nachbarfläche. auxSide wählt, welche der beiden
@@ -537,10 +550,22 @@ export function extractLine(mesh: MeshData, topo: MeshTopology, seedTri: number,
   // local band (item 7 for lines): only aux-plane points at in-plane distance gap … gap+width from the line,
   // within the line's extent; refit the plane, then the line in the new plane
   let planeIdx = auxR ? auxR.verts : new Uint32Array(0);
+  let lineSide: BandSide | undefined;
   if (ring && auxR) {
     const d = unit(fit.direction!), c = fit.center, half = (fit.length || 0) / 2 + ring.width;
-    const keepI: number[] = [], keepP: Vec3[] = [], keepN: Vec3[] = [];
-    auxR.p.forEach((q, i) => { const w = sub(q, c), t = dot(w, d), r = norm(sub(w, scale(d, t))); if (Math.abs(t) <= half && r >= ring.gap && r <= ring.gap + ring.width) { keepI.push(i); keepP.push(q); keepN.push(auxR.n[i]); } });
+    const sideDir = unit(cross(plane.normal, d));
+    const signed = auxR.p.map((q) => { const w = sub(q, c), t = dot(w, d); return { t, s: dot(sub(w, scale(d, t)), sideDir) }; });
+    const offs = signed.map((v) => v.s);
+    let chosen = chooseBandSide(offs, ring.gap, ring.width, ring.side ?? 'auto');
+    const take = (side: BandSide) => signed.map((v, i) => ({ i, ...v })).filter((v) => Math.abs(v.t) <= half && (side === 'in' ? v.s <= -ring.gap && v.s >= -(ring.gap + ring.width) : v.s >= ring.gap && v.s <= ring.gap + ring.width));
+    let rows = take(chosen.side);
+    if (rows.length < 20 && (ring.side ?? 'auto') === 'auto') {
+      const other: BandSide = chosen.side === 'out' ? 'in' : 'out';
+      const alt = take(other);
+      if (alt.length > rows.length) { rows = alt; chosen = { ...chosen, side: other }; }
+    }
+    const keepI = rows.map((v) => v.i), keepP = keepI.map((i) => auxR.p[i]), keepN = keepI.map((i) => auxR.n[i]);
+    lineSide = chosen.side;
     if (keepP.length < 20) throw new Error('Local band: fewer than 20 plane points – increase the width or reduce the gap');
     let pl = fitType('Ebene', keepP, keepN); if (dot(pl.normal, plane.normal) < 0) pl = { ...pl, normal: scale(pl.normal, -1) };
     plane = pl; fit = fitLine(pts, plane);
@@ -548,7 +573,7 @@ export function extractLine(mesh: MeshData, topo: MeshTopology, seedTri: number,
   }
   fit.outliers = wallR.p.length - pts.length; fit.n = wallR.verts.length;
   delete fit.residuals; delete plane.residuals;
-  return { fit, plane, wallIdx: wallR.verts, planeIdx, faces: [r1.verts, r2 ? r2.verts : new Uint32Array(0)] };
+  return { fit, plane, wallIdx: wallR.verts, planeIdx, bandSide: lineSide, faces: [r1.verts, r2 ? r2.verts : new Uint32Array(0)] };
 }
 
 /** 0.39 Add Region für Kreis/Langloch: Wand an der neuen Klickstelle (in der bestehenden Hilfsebene) bestimmen, mit der

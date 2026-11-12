@@ -6,12 +6,12 @@ import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-
 import type { FitResult } from './core/fit';
 import { AxisAnalysis, axisColorScale, displayPoint, nominalFoot } from './core/axisan';
 import type { SearchRegion } from './core/reextract';
-import { dot, norm, scale, sub, unit, type Vec3 } from './core/linalg';
+import { cross, dot, norm, scale, sub, unit, type Vec3 } from './core/linalg';
 import { nominalArcLocal } from './core/trim';
 import { dimLineOpacity } from './core/dim';
 import { angleLegLength, buildAngleGeom } from './core/dimplane';
 import { angleOfVariant, angleVariantOf } from './core/anglevar';
-import { angleSectors, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
+import { angleSectors, arrowSense, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
 import { Labels, ViewCube } from './overlay';
 
 (THREE.BufferGeometry.prototype as any).computeBoundsTree = computeBoundsTree;
@@ -682,7 +682,7 @@ export class Viewer {
   }
   /** Abstand. Ohne dim: Linie p1→p2 mit gestrichelten X/Y/Z-Komponenten. Mit dim: Maßlinie in der gespeicherten Ebene,
    *  Maßhilfslinien von den Bezugspunkten (Abstand + Überstand). Der Anteil, der nur die Projektion in die Ebene ist, ist gestrichelt. */
-  addDistance(p1: number[], p2: number[], color: number, selected: boolean, dim?: { d1: number[]; d2: number[]; draw1?: number[]; draw2?: number[]; w1?: number[][]; w2?: number[][]; dash1?: number[][] | null; dash2?: number[][] | null; normal?: number[]; connector?: boolean; anchor?: number[]; refs?: number[][]; pickId?: number }) {
+  addDistance(p1: number[], p2: number[], color: number, selected: boolean, dim?: { d1: number[]; d2: number[]; draw1?: number[]; draw2?: number[]; w1?: number[][]; w2?: number[][]; dash1?: number[][] | null; dash2?: number[][] | null; normal?: number[]; connector?: boolean; anchor?: number[]; refs?: number[][]; pickId?: number; along?: number }) {
     const a = new THREE.Vector3(...p1), b = new THREE.Vector3(...p2);
     const tube = (u: THREE.Vector3, v: THREE.Vector3, w: number) => {
       const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(u, v), 1, w, 6), new THREE.MeshBasicMaterial({ color, depthTest: false })); m.renderOrder = 7; this.prims.add(m); };
@@ -709,11 +709,20 @@ export class Viewer {
         dash(dim.dash1); dash(dim.dash2);
       }
       this.ink([D1, D2], color, op, pick == null ? undefined : { kind: 'line', id: pick });
-      const L = D1.distanceTo(D2);
-      if (L > 1e-6) { const u = D2.clone().sub(D1).normalize(), h = Math.min(this.radius / 40, L / 3), rr = h / 3;
-        for (const [p, s] of [[D1, -1], [D2, 1]] as [THREE.Vector3, number][]) {
+      const span = d1.distanceTo(d2);
+      if (span > 1e-6) {
+        const u = d2.clone().sub(d1).normalize();
+        const sense = arrowSense(dim.along ?? 0.5, span);
+        const h = Math.min(this.radius / 40, Math.max(span, 1) / 3), rr = h / 3;
+        // +1 at d2 is "away from the span". Inward arrows sit outside the witnesses and point back in.
+        for (const [at, away] of [[d1, -1], [d2, 1]] as [THREE.Vector3, number][]) {
+          const pointing = u.clone().multiplyScalar(sense === 'outward' ? away : -away);
           const cone = new THREE.Mesh(new THREE.ConeGeometry(rr, h, 12), new THREE.MeshBasicMaterial({ color, transparent: op < 0.999, opacity: op, depthTest: false, depthWrite: false }));
-          cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), u.clone().multiplyScalar(s)); cone.position.copy(p).addScaledVector(u, -s * h / 2); cone.renderOrder = 8; cone.raycast = () => {}; this.prims.add(cone); } }
+          cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pointing);
+          cone.position.copy(at).addScaledVector(pointing, -h / 2);
+          cone.renderOrder = 8; cone.raycast = () => {}; this.prims.add(cone);
+        }
+      }
       const marks = dim.refs?.length ? dim.refs : [p1, p2];
       for (const p of marks) this.dotAt(p, color, 150, 'measure');
       if (dim.anchor) this.dotAt(dim.anchor, color, 78, 'anchor', pick == null ? undefined : { kind: 'anchor', id: pick });
@@ -797,6 +806,7 @@ export class Viewer {
     const vertex = f.center as Vec3;
     const sectors = angleSectors(u, v, plane);
     const explement = variant === 'explement';
+    const op = Math.max(0.8, this.planeOpacity(plane));
     let arcPts: THREE.Vector3[];
     let anchor: Vec3;
     let valueAt: Vec3;
@@ -822,13 +832,30 @@ export class Viewer {
       const sec = opt?.sector != null
         ? sectorByIndex(sectors, opt.sector)
         : sectorMatching(sectors, variant === 'supplement' ? 'supplement' : 'acute', !!opt?.flip);
-      const steps = Math.max(16, Math.ceil((sec.sweep * 180 / Math.PI) / 3));
-      arcPts = Array.from({ length: steps + 1 }, (_, i) => { const p = sectorPoint(vertex, sec, plane, radius, i / steps); return new THREE.Vector3(p[0], p[1], p[2]); });
-      const along = Math.max(0.02, Math.min(0.98, opt?.along ?? 0.5));
-      anchor = sectorPoint(vertex, sec, plane, radius, along);
-      valueAt = sectorPoint(vertex, sec, plane, radius, 0.5);
+      const along = opt?.along ?? 0.5;
+      const t0 = Math.min(0, along), t1 = Math.max(1, along);
+      const steps = Math.max(16, Math.ceil((sec.sweep * Math.max(0.2, t1 - t0) * 180 / Math.PI) / 3));
+      arcPts = Array.from({ length: steps + 1 }, (_, i) => { const p = sectorPoint(vertex, sec, plane, radius, t0 + (t1 - t0) * (i / steps)); return new THREE.Vector3(p[0], p[1], p[2]); });
+      anchor = sectorPoint(vertex, sec, plane, radius, Math.max(0.02, Math.min(0.98, along)));
+      valueAt = sectorPoint(vertex, sec, plane, radius, along);
+      const sense = arrowSense(along, radius * sec.sweep);
+      const coneAt = (t: number, away: number) => {
+        const p = sectorPoint(vertex, sec, plane, radius, t);
+        const radial = sub(p, vertex);
+        const tang = cross(plane, norm(radial) > 1e-8 ? unit(radial) : [1, 0, 0]);
+        if (norm(tang) < 1e-8) return;
+        const pointing = scale(unit(tang), sense === 'outward' ? away : -away);
+        const h = Math.min(this.radius / 40, Math.max(radius * 0.25, 0.6));
+        const tip = new THREE.Vector3(p[0], p[1], p[2]);
+        const dir = new THREE.Vector3(pointing[0], pointing[1], pointing[2]);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(h / 3, h, 12), new THREE.MeshBasicMaterial({ color, transparent: op < 0.999, opacity: op, depthTest: false, depthWrite: false }));
+        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        cone.position.copy(tip).addScaledVector(dir, -h / 2);
+        cone.renderOrder = 8; cone.raycast = () => {}; this.prims.add(cone);
+      };
+      coneAt(0, -1);
+      coneAt(1, 1);
     }
-    const op = Math.max(0.8, this.planeOpacity(plane));
     const legLen = Math.max(angleLegLength(radius, scene), opt?.leg ?? 0);
     const C = new THREE.Vector3(...drawVertex);
     const inPlane = (d: Vec3): Vec3 => {

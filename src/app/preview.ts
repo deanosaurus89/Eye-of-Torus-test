@@ -151,7 +151,7 @@ MW.previewWithAux = async function previewWithAux(h: Hit, type: 'Kreis' | 'Langl
   const fill = false as boolean ? { band: MW.state.opts.fill.band ?? 0, excludeRaised: MW.state.opts.fill.exRaised } : null;
   const r = await MW.busy(MW.auxCall(h.tri, h.point, MW.state.opts.maxAngleDeg, type, ref, MW.state.opts.aux === 'ring' ? MW.state.opts.ring : undefined, fill));
   MW.state.preview = { fit: r.fit, indices: r.indices, candidates: [], method: 'Klick', hit: h, raised: fill ? r.aux.raised : undefined, contour: fill ? r.aux.contour : undefined, auxFill: !!fill,
-    aux: { plane: r.aux.plane, indices: r.aux.indices, source: (ref ? ref.name : MW.state.opts.aux === 'ring' ? tt(type === 'Kreis' ? 'ring zone (offset {0} mm, width {1} mm)' : 'band zone (offset {0} mm, width {1} mm)', MW.state.opts.ring.gap, MW.state.opts.ring.width) : tt('automatic (adjacent face)')) + (fill ? ' · ' + tt('all inside boundary') : ''), refId: ref?.id } };
+    aux: { plane: r.aux.plane, indices: r.aux.indices, bandSide: r.aux.bandSide, source: (ref ? ref.name : MW.state.opts.aux === 'ring' ? tt(type === 'Kreis' ? 'ring zone (offset {0} mm, width {1} mm)' : 'band zone (offset {0} mm, width {1} mm)', MW.state.opts.ring.gap, MW.state.opts.ring.width) + (r.aux.bandSide ? ' · ' + tt(r.aux.bandSide === 'in' ? 'Inside' : 'Outside') : '') : tt('automatic (adjacent face)')) + (fill ? ' · ' + tt('all inside boundary') : ''), refId: ref?.id } };
   MW.status(tt('Preview: {0} in auxiliary plane – {1} wall points (orange), {2} ({3} ms).', typeName(type), r.indices.length, ref ? tt('plane') + ' ' + ref.name : r.aux.indices.length + ' ' + tt('plane points (blue)'), r.ms.toFixed(0)));
 }
 
