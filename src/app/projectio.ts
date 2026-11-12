@@ -78,13 +78,14 @@ import { applyComputedNominal, controlsSeededOnCreate, editNominal, nominalIsMod
 
 import { importTarget } from '../core/importpath';
 
+import { angleVariantOf } from '../core/anglevar';
 import { resolveTess, type TessTol } from '../cad/tesspolicy';
 
 import { treeMenuIds, type TreeTarget } from '../core/treemenu';
 
 import {
   Control, ControlKind, Feature, availableControls, computeDistance, controlLabel, controlsCSV,
-  defaultTolerance, evaluate, featureCSV, DEG, FORM_NAME, AuxPlane, controlCatalog, keepFirstDistanceControls,
+  defaultTolerance, evaluate, featureCSV, DEG, FORM_NAME, AuxPlane, controlCatalog, keepFirstDistanceControls, keepFirstAngleControls,
 } from '../core/features';
 
 import { Report, buildReport, reportCSV, reportHTML, reportTablesHTML } from '../core/report';
@@ -175,15 +176,20 @@ MW.saveProject = async function saveProject() {
   MW.markClean(); MW.toast(`✔ Projekt gespeichert: ${name} (${(bin.length / 1048576).toFixed(1)} MB)`);
 }
 
-/** Existing projects may have several distance controls ticked. Keep the first and show that component. */
+/** Existing projects may have several distance or angle controls ticked. Keep the first and show it. */
 MW.migrateDistanceControls = function migrateDistanceControls() {
   const migrated = keepFirstDistanceControls(MW.state.controls);
   MW.state.controls = migrated.controls;
+  const angles = keepFirstAngleControls(MW.state.controls);
+  MW.state.controls = angles.controls;
   for (const f of MW.state.features) {
-    if (f.type !== 'Abstand') continue;
-    const comp = migrated.byFeature.get(f.id);
-    if (!comp) continue;
-    if ((f.dim?.comp ?? '3D') !== comp) MW.showDistanceComp(f, comp);
+    if (f.type === 'Abstand') {
+      const comp = migrated.byFeature.get(f.id);
+      if (comp && (f.dim?.comp ?? '3D') !== comp) MW.showDistanceComp(f, comp);
+    } else if (f.type === 'Winkel') {
+      const variant = angles.byFeature.get(f.id);
+      if (variant && angleVariantOf(f.ang) !== variant) MW.showAngleVariant(f, variant);
+    }
   }
 };
 

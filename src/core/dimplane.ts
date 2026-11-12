@@ -51,6 +51,21 @@ export function proposePrincipalPlane(viewDir: Vec3, frame: AxisFrame, current: 
   return current;
 }
 
+/**
+ * Plane a distance drag uses. A plane the user picked in the dialog wins.
+ * Until then, creation follows the plane the view faces.
+ */
+export function planeOnDrag(chosen: PlaneId | null, view: PlaneId, userChose: boolean): PlaneId {
+  if (userChose && chosen) return chosen;
+  return view;
+}
+
+/** Changing the dimension plane drops the offset that belonged to the previous plane. */
+export function placementAfterPlaneChange<T extends { planeId?: PlaneId | null; height?: number; along?: number; extStart?: number; extEnd?: number }>(prev: T, next: PlaneId): T {
+  if (prev.planeId === next) return { ...prev, planeId: next };
+  return { ...prev, planeId: next, height: undefined, along: 0.5, extStart: 0, extEnd: 0 };
+}
+
 /** 3D plus the two axes that lie in the plane. The axis along the normal is absent. */
 export function compsForPlane(id: PlaneId): DimComp[] {
   if (id === 'XY') return ['3D', 'X', 'Y'];

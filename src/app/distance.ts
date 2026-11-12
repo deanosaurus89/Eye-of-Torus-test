@@ -118,15 +118,15 @@ import { Tour, TourStep } from '../training';
 import { type Vec3, dot, norm, scale, sub, unit } from '../core/linalg';
 import {
   PLANE_DOMINANCE, WORLD_FRAME, angleLegLength, applyAngleFrame, buildAngleGeom, buildProjectedDim, compsForNormal, compsForPlane,
-  frameFromR, planeNormal, planeScore, proposePrincipalPlane, referencePoint,
+  frameFromR, planeNormal, planeOnDrag, planeScore, placementAfterPlaneChange, proposePrincipalPlane, referencePoint,
   type PlaneId, type AngleGeom,
 } from '../core/dimplane';
 import {
-  anglePlacementFromHit, angleSectors, dimensionLine, extendLineEnds, moveAnchor, moveArc, moveArcAnchor, moveArcValue, moveLine, moveValueAlong,
+  anglePlacementFromHit, angleSectors, dimensionLine, extendLineEnds, freeArcRadius, moveAnchor, moveArc, moveArcAnchor, moveArcValue, moveLine, moveValueAlong, stableSector,
   sectorByIndex, sectorMatching,
   type SectorIndex,
 } from '../core/dimplace';
-import { angleOfVariant, angleVariantOf } from '../core/anglevar';
+import { angleControlOf, angleOfVariant, angleVariantOf, angleVariantOfControl } from '../core/anglevar';
 import { applyDimView, dimViewName, planesForView, viewsForFeature, type CameraPose, type DimView } from '../core/dimview';
 
 import type { LabelSpec } from '../overlay';
@@ -239,9 +239,15 @@ MW.proposeDimPlane = function proposeDimPlane(allowSwitch: boolean) {
 MW.setDimPlaneId = function setDimPlaneId(id: PlaneId) {
   const m = MW.state.mode;
   if (!m || m.kind !== 'dist') return;
-  m.planeId = id;
+  const next = placementAfterPlaneChange(m, id);
+  m.planeUser = true;
+  m.planeId = next.planeId;
+  m.height = next.height;
+  m.along = next.along;
+  m.extStart = next.extStart;
+  m.extEnd = next.extEnd;
   m.plane = planeNormal(MW.dimFrame(), id);
-  if (m.kind === 'dist' && !compsForPlane(id).includes(m.comp)) m.comp = '3D';
+  if (!compsForPlane(id).includes(m.comp)) m.comp = '3D';
   MW.renderAll();
 }
 
@@ -326,6 +332,17 @@ MW.showDistanceComp = function showDistanceComp(f: FeatureView, comp: DimComp) {
   f.dim = { ...(f.dim ?? { comp }), comp, planeId, plane: planeNormal(MW.dimFrame(), planeId), along: 0.5, extStart: 0, extEnd: 0 };
 };
 
+/** Exactly one angle control, and the arc shows that wedge. */
+MW.showAngleVariant = function showAngleVariant(f: FeatureView, variant: import('../core/anglevar').AngleVariant) {
+  f.ang = { ...(f.ang ?? {}), variant, supplement: variant === 'supplement', sector: undefined };
+};
+
+MW.syncAngleControl = function syncAngleControl(f: FeatureView, variant: import('../core/anglevar').AngleVariant) {
+  const kind = angleControlOf(variant) as ControlKind;
+  MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === f.id && angleVariantOfControl(c.kind) && c.kind !== kind));
+  if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === f.id)) MW.addControl(kind, f.id);
+};
+
 /** Exactly one distance control, matching the displayed component. */
 MW.syncDistanceControl = function syncDistanceControl(f: FeatureView, comp: DimComp) {
   const kind = (comp === '3D' ? 'Abstand 3D' : `Abstand ${comp}`) as ControlKind;
@@ -380,7 +397,7 @@ MW.angleGeom = function angleGeom(fit: FitResult, place?: { variant?: import('..
  * (no upper bound). The wedge is the one the pointer sits in, including the
  * opposite vertical angle. Alt keeps 360−x. The vertex and the plane stay put.
  */
-MW.dragAngle = function dragAngle(fit: FitResult, place: { variant?: import('../core/anglevar').AngleVariant; supplement?: boolean; flip?: boolean; along?: number; radius?: number; plane?: Vec3 } | null | undefined, off: V3, expLock = false, pointer?: { x: number; y: number; alt?: boolean } | null, parents?: [FitResult, FitResult] | null) {
+MW.dragAngle = function dragAngle(fit: FitResult, place: { variant?: import('../core/anglevar').AngleVariant; supplement?: boolean; flip?: boolean; along?: number; radius?: number; plane?: Vec3; sector?: SectorIndex } | null | undefined, off: V3, expLock = false, pointer?: { x: number; y: number; alt?: boolean } | null, parents?: [FitResult, FitResult] | null) {
   const ps = parents === undefined ? MW.angleParents() : parents;
   const framed = ps ? applyAngleFrame(fit, ps[0], ps[1]) : fit;
   const g = MW.angleGeom(fit, place, parents);
@@ -392,9 +409,15 @@ MW.dragAngle = function dragAngle(fit: FitResult, place: { variant?: import('../
     const raw: Vec3 = [g.label[0] + off[0], g.label[1] + off[1], g.label[2] + off[2]];
     hit = sub(raw, scale(normal, dot(sub(raw, framed.center), normal)));
   }
+  if (pointer && MW.viewer) {
+    const view = MW.cameraViewDir();
+    const onView = MW.viewer.pointOnPlane(pointer.x, pointer.y, framed.center, view) as Vec3 | null;
+    if (onView) hit = onView;
+  }
   const step = anglePlacementFromHit(framed.center, legA, legB, normal, hit, MW.viewer?.radius || 80, {
-    along: place?.along ?? g.along, expLock, alt: !!pointer?.alt,
+    along: place?.along ?? g.along, expLock, alt: !!pointer?.alt, current: place?.sector,
   });
+  if (pointer && hit) step.radius = freeArcRadius(Math.hypot(hit[0] - framed.center[0], hit[1] - framed.center[1], hit[2] - framed.center[2]), MW.viewer?.radius || 80);
   return { radius: step.radius, along: step.along, variant: step.variant, supplement: step.supplement, flip: step.flip, sector: step.sector };
 }
 
@@ -457,6 +480,12 @@ MW.beginDimGesture = function beginDimGesture(kind: DimKind, id: number, x: numb
     sweep = b.sec?.sweep ?? Math.PI * 1.5;
     outward = unit(norm(legA) > 1e-8 ? legA : [1, 0, 0]);
   } else {
+    const frame = MW.dimFrame();
+    const view = proposePrincipalPlane(MW.cameraViewDir(), frame, null);
+    const chosen = (t.place.planeId ?? null) as PlaneId | null;
+    const seated = planeOnDrag(chosen, view, t.place.planeUser === true || id >= 0);
+    t.place.planeId = seated;
+    t.place.plane = planeNormal(frame, seated);
     const comp = (t.place.comp ?? '3D') as DimComp;
     const g = MW.dimGeometry(t.fit, comp, t.place, t.parents);
     origin = g.d1; normal = g.normal; side = g.side; u = g.u; vertex = g.d1;
@@ -465,7 +494,8 @@ MW.beginDimGesture = function beginDimGesture(kind: DimKind, id: number, x: numb
     const wd = sub(w[1], w[0]);
     outward = norm(wd) > 1e-8 ? unit(wd) : g.side;
   }
-  const hit = MW.viewer.pointOnPlane(x, y, origin, normal) as Vec3 | null;
+  let hit = MW.viewer.pointOnPlane(x, y, origin, normal) as Vec3 | null;
+  if (!hit) hit = MW.viewer.pointOnPlane(x, y, origin, MW.cameraViewDir()) as Vec3 | null;
   if (!hit) return false;
   if (!t.ang) {
     const comp = (t.place.comp ?? '3D') as DimComp;
@@ -490,7 +520,8 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
   const g = MW.dimGesture;
   const t = g ? dimTarget(g.id) : null;
   if (!g || !t || !MW.viewer) return;
-  const hit = MW.viewer.pointOnPlane(x, y, g.origin, g.normal) as Vec3 | null;
+  let hit = MW.viewer.pointOnPlane(x, y, g.origin, g.normal) as Vec3 | null;
+  if (!hit) hit = MW.viewer.pointOnPlane(x, y, g.origin, MW.cameraViewDir()) as Vec3 | null;
   if (!hit) return;
   const delta = sub(hit, g.hit0);
   const scene = MW.viewer.radius || 80;
@@ -530,6 +561,7 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
 MW.endDimGesture = function endDimGesture() {
   const g = MW.dimGesture;
   MW.dimGesture = null;
+  MW.dimGestureEndedAt = performance.now();
   if (g && MW.viewer) MW.viewer.controls.enabled = g.controls;
   if (g) MW.renderDialog();
 };

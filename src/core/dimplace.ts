@@ -133,6 +133,25 @@ export function sectorMatching(sectors: RaySector[], variant: 'acute' | 'supplem
     ?? sectors[0];
 }
 
+/** Radians. Inside this band past a leg the current wedge stays, so the preview does not flicker on the boundary. */
+export const SECTOR_DEAD = 8 * Math.PI / 180;
+
+/**
+ * Wedge under the pointer, with a dead zone around the legs.
+ * `current` is kept until the pointer is clearly inside another wedge.
+ */
+export function stableSector(sectors: RaySector[], dir: Vec3, normal: Vec3, legA: Vec3, current?: number | null, dead = SECTOR_DEAD): RaySector {
+  const raw = sectorContaining(sectors, dir, normal, legA);
+  if (current == null || raw.index === current) return raw;
+  const cur = sectors.find((s) => s.index === current);
+  if (!cur) return raw;
+  const rel = wrap(dirAngle(dir, legA, normal) - dirAngle(cur.start, legA, normal));
+  const pastEnd = rel - cur.sweep;
+  const beforeStart = TAU - rel;
+  if (pastEnd < dead || beforeStart < dead) return cur;
+  return raw;
+}
+
 /** Wedge that contains `dir` (a vector from the vertex). On a leg, the wedge that starts on that leg wins. */
 export function sectorContaining(sectors: RaySector[], dir: Vec3, normal: Vec3, legA: Vec3): RaySector {
   if (!sectors.length) {
@@ -170,13 +189,13 @@ export interface AnglePlacement {
  */
 export function anglePlacementFromHit(
   vertex: Vec3, legA: Vec3, legB: Vec3, normal: Vec3, hit: Vec3, scene: number,
-  opts: { alt?: boolean; expLock?: boolean; along?: number },
+  opts: { alt?: boolean; expLock?: boolean; along?: number; current?: number | null },
 ): AnglePlacement {
   const along = opts.along ?? 0.5;
   const radius = freeArcRadius(norm(sub(hit, vertex)), scene);
   if (opts.alt || opts.expLock) return { radius, along, variant: 'explement', supplement: false, flip: false, sector: null };
   const sectors = angleSectors(legA, legB, normal);
-  const sec = sectorContaining(sectors, sub(hit, vertex), normal, legA);
+  const sec = stableSector(sectors, sub(hit, vertex), normal, legA, opts.current);
   return { radius, along, variant: sec.variant, supplement: sec.variant === 'supplement', flip: sec.flip, sector: sec.index };
 }
 

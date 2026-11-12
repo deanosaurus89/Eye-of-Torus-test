@@ -6,7 +6,7 @@ import { Vec3, add, norm, scale, sub, unit } from './linalg';
 import { toLocal, dirLocal } from './csys';
 import { DATUM_CONTROLS, DatumKindCtl, EvalCtx, datumKind, evalDatumControl, isDatumControl } from './datum';
 import { medianLine, straightnessMZ } from './median';
-import { angleOfVariant } from './anglevar';
+import { angleOfVariant, angleVariantOfControl, type AngleVariant } from './anglevar';
 import { measurePair } from './dimpair';
 import { distanceComponent } from './dim';
 export type { EvalCtx } from './datum';
@@ -193,6 +193,37 @@ export function distanceCompOf(kind: string): DistanceComp | null {
   if (kind === 'Abstand Y') return 'Y';
   if (kind === 'Abstand Z') return 'Z';
   return null;
+}
+
+export function angleCompOf(kind: string): AngleVariant | null {
+  return angleVariantOfControl(kind);
+}
+
+/** The distance component the annotation must show: the ticked control, otherwise the dimension's own component. */
+export function selectedDistanceComp(kinds: string[], dimComp: DistanceComp = '3D'): DistanceComp {
+  for (const k of kinds) { const c = distanceCompOf(k); if (c) return c; }
+  return dimComp;
+}
+
+/** The angle wedge the annotation must show: the ticked control, otherwise the arc's own variant. */
+export function selectedAngleVariant(kinds: string[], shown: AngleVariant = 'acute'): AngleVariant {
+  for (const k of kinds) { const v = angleCompOf(k); if (v) return v; }
+  return shown;
+}
+
+/** Drop every angle control after the first one on each feature. The first stays. */
+export function keepFirstAngleControls<T extends { id: number; kind: string; featureIds: number[] }>(controls: T[]): { controls: T[]; byFeature: Map<number, AngleVariant> } {
+  const seen = new Set<number>();
+  const drop = new Set<number>();
+  const byFeature = new Map<number, AngleVariant>();
+  for (const c of controls) {
+    const variant = angleCompOf(c.kind);
+    if (variant == null) continue;
+    const fid = c.featureIds[0];
+    if (!seen.has(fid)) { seen.add(fid); byFeature.set(fid, variant); }
+    else drop.add(c.id);
+  }
+  return { controls: drop.size ? controls.filter((c) => !drop.has(c.id)) : controls, byFeature };
 }
 
 /** Drop every distance control after the first one on each feature. The first stays. */

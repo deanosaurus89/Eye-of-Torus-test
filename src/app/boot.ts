@@ -80,7 +80,7 @@ import { importTarget } from '../core/importpath';
 import { importAcceptAttribute, nameForFormat, sniffImport } from '../core/importkind';
 import { applyAngleFrame } from '../core/dimplane';
 import { distanceComponent } from '../core/dim';
-import { angleSectors, sectorContaining } from '../core/dimplace';
+import { angleSectors, freeArcRadius, stableSector } from '../core/dimplace';
 
 import { resolveTess, type TessTol } from '../cad/tesspolicy';
 
@@ -470,7 +470,7 @@ MW.canvas.addEventListener('pointerdown', (e) => {
 MW.anglePtr = null as { x: number; y: number } | null;
 MW.angleTap = null as { t: number; x: number; y: number } | null;
 
-/** While an angle is previewed, the cursor wedge picks the sector, including the opposite vertical angle. Alt, or a locked double-tap, keeps 360−x. */
+/** While an angle is previewed, the cursor picks the sector in the view plane, with a dead zone on the legs. Alt, or a locked double-tap, keeps 360−x. */
 MW.angleHover = function angleHover(clientX: number, clientY: number, alt: boolean) {
   MW.anglePtr = { x: clientX, y: clientY };
   if (MW.dimGesture) return;
@@ -481,17 +481,24 @@ MW.angleHover = function angleHover(clientX: number, clientY: number, alt: boole
   const framed = parents ? applyAngleFrame(fit, parents[0], parents[1]) : fit;
   if (!framed.p1 || !framed.p2 || !framed.normal) return;
   const legA = sub(framed.p1, framed.center), legB = sub(framed.p2, framed.center);
-  const hit = MW.viewer.pointOnPlane(clientX, clientY, framed.center, framed.normal);
+  const view = MW.cameraViewDir();
+  const hit = MW.viewer.pointOnPlane(clientX, clientY, framed.center, view)
+    ?? MW.viewer.pointOnPlane(clientX, clientY, framed.center, framed.normal);
   if (!hit) return;
+  const radius = freeArcRadius(Math.hypot(hit[0] - framed.center[0], hit[1] - framed.center[1], hit[2] - framed.center[2]), MW.viewer.radius || 80);
+  const radiusMoved = Math.abs((m.radius ?? 0) - radius) > 0.05;
+  m.radius = radius;
   if (alt || m.expLock) {
-    if (m.variant === 'explement') return;
+    if (m.variant === 'explement' && !radiusMoved) return;
     m.variant = 'explement'; m.supplement = false; m.sector = undefined;
-    MW.renderScene(); MW.renderModeBar(); return;
+    MW.syncAngleChoice(); MW.renderScene(); MW.renderModeBar(); return;
   }
-  const sec = sectorContaining(angleSectors(legA, legB, framed.normal), sub(hit, framed.center), framed.normal, legA);
-  if (m.sector === sec.index && m.variant === sec.variant && !!m.flip === sec.flip) return;
-  m.sector = sec.index; m.variant = sec.variant; m.flip = sec.flip; m.supplement = sec.variant === 'supplement';
-  MW.renderScene(); MW.renderModeBar();
+  const dir = sub(hit, framed.center);
+  const sec = stableSector(angleSectors(legA, legB, framed.normal), dir, framed.normal, legA, m.sector);
+  const sectorMoved = m.sector !== sec.index || m.variant !== sec.variant || !!m.flip !== sec.flip;
+  if (!sectorMoved && !radiusMoved) return;
+  if (sectorMoved) { m.sector = sec.index; m.variant = sec.variant; m.flip = sec.flip; m.supplement = sec.variant === 'supplement'; MW.syncAngleChoice(); MW.renderModeBar(); }
+  MW.renderScene();
 }
 
 /** Second tap within 400 ms during angle creation toggles 360−x. Returns true when this tap was that second tap. */
@@ -635,6 +642,8 @@ window.addEventListener('pointerup', async (e) => {
   // Forced Soll never falls through to a scan fit, even when the mesh is also under the pointer.
   if (MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Klick' && (MW.state.opts.side === 'soll' || (!!aim?.cad && !aim?.mesh))) { await takeNominal(); return; }
   if (!picked) {
+    const angReady = MW.state.mode?.kind === 'con' && MW.state.mode.out === 'Winkel' && MW.state.preview?.fit.type === 'Winkel' && MW.state.mode.refs.filter((x) => x != null).length >= 2;
+    if (angReady) { MW.commitPreview(); return; }
     const fitClick = MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Klick';
     if (fitClick && (aim?.side === 'soll' || MW.state.opts.side === 'soll')) await takeNominal();
     else if (fitClick) MW.status(tt('No polygon under the pointer for an actual.'));
@@ -652,7 +661,11 @@ window.addEventListener('pointerup', async (e) => {
   else if (MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Klick') { MW.clearAuxHover(); await MW.previewByClick(h, e.shiftKey); }
   else if (MW.state.mode?.kind === 'anchor') MW.anchorPick(h);
   else if (MW.state.mode?.kind === 'dist') MW.pickFeatureForDistance(h);
-  else if (MW.state.mode?.kind === 'con') { const f = MW.featureAtHit(h); if (f) MW.conPick(f.id); else MW.status(tt('No feature at this location.')); }
+  else if (MW.state.mode?.kind === 'con') {
+    const angReady = MW.state.mode.out === 'Winkel' && MW.state.preview?.fit.type === 'Winkel' && MW.state.mode.refs.filter((x) => x != null).length >= 2;
+    if (angReady) MW.commitPreview();
+    else { const f = MW.featureAtHit(h); if (f) MW.conPick(f.id); else MW.status(tt('No feature at this location.')); }
+  }
   else if (MW.state.csEdit) { const f = MW.featureAtHit(h); if (f) MW.selectFeature(f.id); else MW.status(tt('No feature at this location.')); }
   else if (!MW.pe.tool) { const f = MW.featureAtHit(h); if (f) MW.selectFeature(f.id); else MW.selectModel(); }
 });
@@ -1234,10 +1247,14 @@ MW.$('#btn-training').onclick = () => MW.startTraining();
 
 Object.assign((window as any).__app, { setNavPause: (on: boolean) => MW.setNavPause(on), brushCreate: MW.brushCreate, brushAt: MW.brushAt, scheduleBrushFit: MW.scheduleBrushFit, brushLive: () => MW.brushLive, placeGear: MW.placeGear, placeFloaters: MW.placeFloaters, clearSelection: MW.clearSelection, setMethod: MW.setMethod, viewTrans: MW.viewTrans, setViewTrans: MW.setViewTrans, treePins: MW.treePins, showDatumInfo: MW.showDatumInfo, showDocs: MW.showDocs, ovm: MW.ovm, applyExtract: MW.applyExtract, setShowZone: MW.setShowZone, analyze: MW.analyze, addDerived: MW.addDerived, DERIVES, addPlaneRegion: MW.addPlaneRegion, parseNum, ensureFeature: MW.ensureFeature, addControl: MW.addControl, TRAIN_FEATS: MW.TRAIN_FEATS, hitAt: MW.hitAt, previewByClick: MW.previewByClick, setContour: MW.setContour, trimFor: MW.trimFor, previewLoops: MW.previewLoops, islandAt: (h: Hit) => MW.islandAt(h), islSel: () => MW.islSel, setSmoothTol: MW.setSmoothTol, startFitMode: MW.startFitMode, commitPreview: MW.commitPreview, previewFromCad: MW.previewFromCad, nominalFromCad, nominalAtPointer, nominalOnCad, nominalCanConfirm, creationSide, nearerTarget, extractActualFromNominal: MW.extractActualFromNominal, nurbsAccuracy: MW.nurbsAccuracy, renderAll: MW.renderAll, togglePanel: MW.togglePanel, evaluate, ctx: () => MW.ctx, startTraining: MW.startTraining, centerOn: MW.centerOn, showProperties: MW.showProperties, openContext: MW.openContext, renderDialog: MW.renderDialog, setDatum: MW.setDatum, saveProject: MW.saveProject, openProjectFile: MW.openProjectFile, restoreLast: MW.restoreLast, projectJSON: MW.projectJSON, analyzeControl: MW.analyzeControl, newProject: MW.newProject, emptyProject: MW.emptyProject, projectDirty: () => MW.dirty, paintExclude: MW.paintExclude, auxDisplayIndices: MW.auxDisplayIndices, boundaryKind, drawsPointHighlight, coneDisplayShell, cylinderDisplayShell, analyticShell, analyticSphere, evaluateControl: (id: number) => { const c = MW.state.controls.find((x) => x.id === id); return c ? evaluate(c, MW.featMap(), MW.ctx) : null; } });
 
+MW.dimGestureEndedAt = 0;
 MW.viewer.controls.addEventListener('end', () => {
   MW.scheduleAutosave();
+  // A dimension drag re-enables navigation and must not put the plane back on the view.
+  if (MW.dimGesture || performance.now() - MW.dimGestureEndedAt < 80) return;
   const m = MW.state.mode;
   if (!m || (m.kind !== 'dist' && !(m.kind === 'con' && m.out === 'Winkel'))) return;
+  if (m.kind === 'dist' && m.planeUser) return;
   const before = m.planeId;
   MW.proposeDimPlane(true);
   if (m.planeId !== before) MW.renderAll();

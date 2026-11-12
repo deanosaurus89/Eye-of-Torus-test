@@ -207,9 +207,21 @@ MW.conStats = function conStats(fit: FitResult): string {
   return rows.map(([k, v]) => `<span class="cp-kv"><small>${k}</small><b>${v}</b></span>`).join('');
 }
 
+/** Keep the Dialog and the creation panel on the wedge the preview is showing. */
+MW.syncAngleChoice = function syncAngleChoice() {
+  const m = MW.state.mode;
+  if (m?.kind !== 'con' || m.out !== 'Winkel') return;
+  const v = angleVariantOf(m);
+  document.querySelectorAll<HTMLButtonElement>('[data-ang]').forEach((b) => {
+    const k = b.dataset.ang;
+    const on = k === 'flip' ? !!m.flip : k === 'acute' ? v === 'acute' : k === 'supp' ? v === 'supplement' : v === 'explement';
+    b.classList.toggle('on', on);
+  });
+};
+
 MW.angleSeg = function angleSeg(src: { supplement?: boolean; variant?: AngleVariant; flip?: boolean }): string {
   const v = angleVariantOf(src);
-  return `<span class="cp-seg" title="${tt('Acute is the measured angle. 180−x is the adjacent angle. 360−x is the explement. Each is its own control with its own nominal and deviation. Flip draws that arc on the opposite side.')}"><button type="button" data-ang="acute" class="${v === 'acute' ? 'on' : ''}">${tt('Acute')}</button><button type="button" data-ang="supp" class="${v === 'supplement' ? 'on' : ''}">${tt('180−x')}</button><button type="button" data-ang="exp" class="${v === 'explement' ? 'on' : ''}">${tt('360−x')}</button><button type="button" data-ang="flip" class="${src.flip ? 'on' : ''}">${tt('Flip side')}</button></span>`;
+  return `<span class="cp-seg" title="${tt('Acute is the measured angle. 180−x is the adjacent angle. 360−x is the explement. Only the one on screen is ticked. Flip draws that arc on the opposite side.')}"><button type="button" data-ang="acute" class="${v === 'acute' ? 'on' : ''}">${tt('Acute')}</button><button type="button" data-ang="supp" class="${v === 'supplement' ? 'on' : ''}">${tt('180−x')}</button><button type="button" data-ang="exp" class="${v === 'explement' ? 'on' : ''}">${tt('360−x')}</button><button type="button" data-ang="flip" class="${src.flip ? 'on' : ''}">${tt('Flip side')}</button></span>`;
 }
 MW.bindAngleSeg = function bindAngleSeg(el: ParentNode, get: () => { supplement?: boolean; variant?: AngleVariant; flip?: boolean }, set: (p: { supplement?: boolean; variant?: AngleVariant; flip?: boolean }) => void) {
   el.querySelectorAll<HTMLButtonElement>('[data-ang]').forEach((b) => (b.onclick = () => {
@@ -235,7 +247,7 @@ MW.conSpec = function conSpec(m: ConMode): CtxSpec {
     title: `🔗 ${tt('Construct')} ${typeName(m.out)}`,
     controls: `<select id="cp-con">${opts}</select>${chips}${m.out === 'Winkel' ? MW.angleSeg(m) : ''}`,
     stats: (p ? MW.conStats(p.fit) : `<span class="cp-hint">${MW.conError ? '⚠ ' + MW.conError : tt('Pick: {0}', tt(slotFor(c, m.slot)?.label ?? ''))}</span>`)
-      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Move the cursor around the vertex. The near side is the acute angle, the adjacent side is 180−x. Hold Alt, or double-tap on a phone, for 360−x. Each stays its own control.')}</span>` : ''),
+      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Move the cursor around the vertex. The sector stays put near a leg. Click or Enter keeps the sector you see; Esc cancels. The dialog shows that same angle, and only that check feature is created.')}</span>` : ''),
     bind: (el) => {
       el.querySelector<HTMLSelectElement>('#cp-con')!.onchange = (e) => MW.setConstruction((e.target as HTMLSelectElement).value);
       el.querySelectorAll<HTMLButtonElement>('[data-cslot]').forEach((b) => (b.onclick = () => { m.slot = Number(b.dataset.cslot); MW.renderAll(); }));
@@ -355,7 +367,7 @@ MW.conPanelSpec = function conPanelSpec(m: ConMode): CtxSpec {
     title: `${tt('Construct')} ${typeName(m.out)}`, cls: 'fb-compact',
     controls: `${MW.sidePathHtml('construct')}<div class="cp-acts"><select id="cp-out" title="${tt('Feature type')}">${outs}</select><select id="cp-con">${opts}</select></div>${m.out === 'Winkel' ? MW.angleSeg(m) : ''}${rows}${pars}<p class="note">${tt('A constructed feature keeps its dependency. Change the parent features later in the properties; the result is recomputed.')}</p>`,
     stats: (p ? MW.conStats(p.fit) : `<span class="cp-hint">${MW.conError ? '⚠ ' + MW.conError : tt('Pick: {0}', tt(slotFor(c, m.slot)?.label ?? ''))}</span>`)
-      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Move the cursor around the vertex. The near side is the acute angle, the adjacent side is 180−x. Hold Alt, or double-tap on a phone, for 360−x. Each stays its own control.')}</span>` : ''),
+      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Move the cursor around the vertex. The sector stays put near a leg. Click or Enter keeps the sector you see; Esc cancels. The dialog shows that same angle, and only that check feature is created.')}</span>` : ''),
     bind: (el) => {
       MW.bindSidePath(el);
       const lay = el.querySelector<HTMLButtonElement>('[data-a="fblayout"]');
@@ -393,7 +405,7 @@ MW.renderConDialog = function renderConDialog(d: HTMLElement) {
   d.innerHTML = `<h3>${ICON[m.out] ?? ''} ${tt('Create feature')}: ${typeName(m.out)}</h3><p class="row"><button type="button" data-a="fblayout" class="cp-layout">${tt('New layout')}</button></p>${MW.methodSeg(m.out, 'con')}
     <h4>${tt('Construction')}</h4><div class="con-list">${list.map((x) => `<label class="con-item"><input type="radio" name="con-k" value="${x.key}" ${x.key === m.key ? 'checked' : ''}> ${tt(x.label)}</label>`).join('')}</div>
     ${m.out === 'Winkel' ? `<div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Dragging changes the radius only; the vertex and the plane stay put.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(m)}</div>
-      <p class="note">${tt('The vertex stays on the intersection, and the arc lies in the plane perpendicular to that line. Dragging changes the radius. Crossing a leg switches acute and 180−x. Alt, or a double-tap on a phone, picks 360−x. Each stays its own control.')}</p>
+      <p class="note">${tt('The vertex stays on the intersection. Move the cursor in the view plane to choose the sector; it does not flicker on a leg. Click or Enter keeps that sector. Only that angle is ticked.')}</p>
       <div class="row"><button type="button" class="btn" id="d-ang-undo" ${m.refs.length ? '' : 'disabled'}>↶</button><button type="button" class="btn" id="d-ang-cancel">✕</button><button type="button" class="btn primary" id="d-ang-ok" ${p ? '' : 'disabled'}>✓</button></div>` : ''}
     <h4>${tt('Inputs')}</h4>${Array.from({ length: n }, (_, i) => { const s = slotFor(c, i)!, id = m.refs[i];
       return `<div class="cs-row ${m.slot === i ? 'act' : ''}"><label>${i + 1}</label><span style="flex:1">${id != null ? MW.nameOf(id) : `<i>${tt(s.label)}</i>`}</span><button class="btn cs-pick ${m.slot === i ? 'on' : ''}" data-cslot="${i}" title="${tt('Pick in 3D view or tree')}">⌖</button>${id != null ? `<button class="btn" data-crm="${i}" title="${tt('Remove')}">✕</button>` : ''}</div>`; }).join('')}
