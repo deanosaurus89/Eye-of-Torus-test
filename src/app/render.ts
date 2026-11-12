@@ -14,7 +14,7 @@ import { initLayout, setPaneOpen, paneOpen, initPanelsMenu, showAllPanes } from 
 
 import { docsHtml } from '../docs';
 
-import { provenanceOf, hardParentsOf, dependentsOf } from '../core/provenance';
+import { provenanceOf, hardParentsOf, dependentsOf, dimensionVisible } from '../core/provenance';
 
 import { unionIndices } from '../core/region';
 
@@ -269,7 +269,7 @@ MW.renderTree = function renderTree() {
       sn.title = tt('Nominal geometry');
       sn.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openTreeMenu(e.clientX, e.clientY, 'nominal', f.id); };
     }
-    if (parts.includes('ist') && f.measured) { const angV = f.type === 'Winkel' ? angleVariantOf(f.ang) : null; const an = node(`<span class="tw"></span>${ICON.ist}${tt('measured')}${f.type === 'Abstand' ? ` <span class="sub">${MW.fmt(MW.distValue(f.measured, f.dim?.comp ?? '3D'), 3)} mm</span>` : angV ? ` <span class="sub">${tt(angleVariantLabel(angV))} ${MW.fmt(angleOfVariant(f.measured.angle ?? 0, angV), 3)}°</span>` : ''}`, 'indent3', () => MW.selectFeature(f.id));
+    if (parts.includes('ist') && f.measured) { const angV = f.type === 'Winkel' ? angleVariantOf(f.ang) : null; const comp = f.dim?.comp ?? '3D'; const an = node(`<span class="tw"></span>${ICON.ist}${tt('measured')}${f.type === 'Abstand' ? ` <span class="sub">${comp} ${MW.fmt(MW.distValue(f.measured, comp), 3)} mm</span>` : angV ? ` <span class="sub">${tt(angleVariantLabel(angV))} ${MW.fmt(angleOfVariant(f.measured.angle ?? 0, angV), 3)}°</span>` : ''}`, 'indent3', () => MW.selectFeature(f.id));
       an.title = tt('Measured geometry – right-click or double-click: read-only properties (points, fit results, statistics)');
       an.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openTreeMenu(e.clientX, e.clientY, 'measured', f.id); };
       an.ondblclick = (e) => { e.preventDefault(); MW.showProperties(f); }; }
@@ -344,7 +344,7 @@ MW.numInput = function numInput(v: number | null, onChange: (x: number | null, r
 /** Kennwerte einer Ist-Geometrie (Vorschau und Eigenschaften). */
 MW.fitRows = function fitRows(m: FitResult, pointCount: number, full = true): [string, string][] {
   if (m.type === 'Abstand') {
-    return [['Abstand 3D', MW.fmt(m.distance)], ['Abstand X', MW.fmt(Math.abs(m.delta![0]))], ['Abstand Y', MW.fmt(Math.abs(m.delta![1]))], ['Abstand Z', MW.fmt(Math.abs(m.delta![2]))],
+    return [['Abstand 3D', MW.fmt(MW.distValue(m, '3D'))], ['Abstand X', MW.fmt(MW.distValue(m, 'X'))], ['Abstand Y', MW.fmt(MW.distValue(m, 'Y'))], ['Abstand Z', MW.fmt(MW.distValue(m, 'Z'))],
       ['Regel', m.rule!], ['P1', m.p1!.map((v) => v.toFixed(3)).join(' ')], ['P2', m.p2!.map((v) => v.toFixed(3)).join(' ')]];
   }
   if (!full && m.nurbs) { const nb = m.nurbs; return [[tt('Std. dev. σ'), MW.fmt(nb.std)], [tt('Surface profile'), MW.fmt(m.form)], ['Max. +', MW.sgn(m.maxPos)], ['Max. −', MW.sgn(m.maxNeg)],
@@ -417,7 +417,7 @@ MW.renderDistDialog = function renderDistDialog(d: HTMLElement) {
     <div class="row"><label>${tt('Dimension plane')}</label>${MW.dimPlaneSelect(m.planeId)}</div>
     <div class="row"><label>${tt('Distance')}</label>${MW.dimCompButtons(m.comp, m.plane, m.planeId)}</div>
     ${p ? `<h4>${tt('Result (actual)')}</h4>${MW.kv([[tt('Distance') + ' ' + m.comp, MW.fmt(MW.distValue(p.fit, m.comp), 3) + ' mm'], ...(p.fit.rule ? [[tt('Rule'), p.fit.rule] as [string, string]] : [])])}` : `<p class="note">${m.a == null ? tt('Pick the first feature') : tt('Pick the second feature')}</p>`}
-    <p class="note">${tt('The dimension plane is XY, XZ or YZ of the active coordinate system: the one you are looking at. It changes only when another plane faces you more, and you can pick it here. After ✓ it stays with the feature. Drag a witness to lengthen it, the dimension line to move it or to run it past the witnesses, the dot on the line to slide the anchor, and the box to place the annotation. The number stays on the line. Witness lines start at the reference point and are dashed only on the drop into the plane.')}</p>
+    <p class="note">${tt('The dimension plane is XY, XZ or YZ of the active coordinate system: the one you are looking at. It changes only when another plane faces you more, and you can pick it here. After ✓ it stays with the feature. Drag the number off the dimension line, including past the witness lines; the line and the witnesses follow. The witness lines themselves are not separate handles. They start at the reference point and are dashed only on the drop into the plane. The box can be placed freely and does not change the value.')}</p>
     <div class="row"><button type="button" class="btn" id="d-dist-undo" ${m.a == null && m.b == null ? 'disabled' : ''}>↶</button><button type="button" class="btn" id="d-dist-cancel">✕</button><button type="button" class="btn primary" id="d-dist-ok" ${p ? '' : 'disabled'}>✓</button></div>`;
   MW.bindMethodSeg(d, 'Abstand');
   const pick = (slot: 0 | 1, value: string) => {
@@ -476,7 +476,7 @@ MW.renderFitDialog = function renderFitDialog(d: HTMLElement) {
     <div class="row"><select id="d-aux"><option value="auto" ${MW.state.opts.aux === 'auto' ? 'selected' : ''}>${tt('Automatic – full adjacent planar face')}</option><option value="ring" ${MW.state.opts.aux === 'ring' ? 'selected' : ''}>${tt('Local ring around the contour')}</option>
       ${MW.state.features.filter((f) => f.type === 'Ebene').map((f) => `<option value="${f.id}" ${MW.state.opts.aux === f.id ? 'selected' : ''}>${tt('Existing plane')}: ${f.name}</option>`).join('')}
       <option value="none" ${MW.state.opts.aux === 'none' ? 'selected' : ''}>${tt('None (3D fit)')}</option></select></div>
-    ${MW.state.opts.aux === 'ring' ? `<div class="row"><label>${tt('Ring gap [mm]')}</label><input id="d-rg" data-num="abs" value="${MW.state.opts.ring.gap}" inputmode="decimal"></div><div class="row"><label>${tt('Ring width [mm]')}</label><input id="d-rw" data-num="abs" value="${MW.state.opts.ring.width}" inputmode="decimal"></div><p class="note">${tt('Only the plane points in a ring (circle), stadium band (slot) or band along the edge (line) are used: starting at the gap outside the edge, with the given width. Useful when the face is not flat far away from the hole.')}</p>` : ''}
+    ${MW.state.opts.aux === 'ring' ? `<div class="row"><label>${tt('Ring gap [mm]')}</label><input id="d-rg" data-num="abs" value="${MW.state.opts.ring.gap}" inputmode="decimal"></div><div class="row"><label>${tt('Ring width [mm]')}</label><input id="d-rw" data-num="abs" value="${MW.state.opts.ring.width}" inputmode="decimal"></div><div class="row"><label>${tt('Band side')}</label><select id="d-band"><option value="auto" ${(MW.state.opts.ring.side ?? 'auto') === 'auto' ? 'selected' : ''}>${tt('Auto')}</option><option value="out" ${MW.state.opts.ring.side === 'out' ? 'selected' : ''}>${tt('Outside')}</option><option value="in" ${MW.state.opts.ring.side === 'in' ? 'selected' : ''}>${tt('Inside')}</option></select></div><p class="note">${tt('The band is a strip of the given width, starting at the offset from the contour. Auto uses the side where the face actually is: inside a counterbore, outside a slot on a top face. Pick Inside or Outside when both sides have a surface.')}</p>` : ''}
     <p class="note">${tt('Click near the edge between the wall and the face. Circle, slot and line use the same auxiliary-plane controls. The feature lies in that plane.')}</p>` : ''}`
     : `<h4>${tt('Brush')}</h4><p class="note">${tt('Paint: stroke over the mesh. Erase: Erase button or hold Shift. Undo: Ctrl+Z. Esc clears the selection, a second Esc returns to Click & grow.')}</p>`}
     ${p ? `<h4>${tt('Preview')}: ${typeName(p.fit.type)}</h4>${p.aux ? MW.auxStats(p) : ''}${MW.kv(MW.fitRows(p.fit, p.indices.length))}
@@ -484,7 +484,9 @@ MW.renderFitDialog = function renderFitDialog(d: HTMLElement) {
     : `<p class="note">${tt('A click first creates a preview (points + geometry + values). Only ✓ creates the feature.')}</p>`}`;
   const bind = (id: string, key: 'maxAngleDeg' | 'radius' | 'brush') => { const el = d.querySelector<HTMLInputElement>(id); if (el) el.onchange = () => { const x = Number(el.value.replace(',', '.')); if (isFinite(x)) { MW.state.opts[key] = x; MW.renderModeBar(); } }; };
   bind('#d-ang', 'maxAngleDeg');
-  for (const [id, k] of [['#d-rg', 'gap'], ['#d-rw', 'width']] as const) { const el = d.querySelector<HTMLInputElement>(id); if (el) el.onchange = () => { const x = Number(el.value.replace(',', '.')); if (isFinite(x) && x >= 0) MW.state.opts.ring[k] = k === 'width' ? Math.max(0.2, x) : x; }; } MW.bindMethodSeg(d, m.type);
+  for (const [id, k] of [['#d-rg', 'gap'], ['#d-rw', 'width']] as const) { const el = d.querySelector<HTMLInputElement>(id); if (el) el.onchange = () => { const x = Number(el.value.replace(',', '.')); if (isFinite(x) && x >= 0) MW.state.opts.ring[k] = k === 'width' ? Math.max(0.2, x) : x; }; }
+  d.querySelector<HTMLSelectElement>('#d-band')?.addEventListener('change', (e) => { MW.state.opts.ring.side = (e.target as HTMLSelectElement).value as 'auto' | 'out' | 'in'; if (MW.state.preview?.hit) MW.refitPreview(MW.state.preview.fit.type); });
+  MW.bindMethodSeg(d, m.type);
   d.querySelector<HTMLSelectElement>('#d-aux')?.addEventListener('change', (e) => {
     const v = (e.target as HTMLSelectElement).value; MW.state.opts.aux = v === 'auto' || v === 'none' || v === 'ring' ? v : +v;
     if (MW.state.preview?.hit) MW.refitPreview(MW.state.preview.fit.type); else MW.renderAll();
@@ -501,12 +503,14 @@ MW.creationHtml = function creationHtml(f: FeatureView): string {
 MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: FeatureView) {
   const ico = f.type === 'Abstand' ? ICON['Abstand 3D'] : ICON[f.type];
   const dk = datumKind(f.type);
+  if (f.type === 'Abstand' && f.measured) { const c = f.dim?.comp ?? '3D'; MW.status(tt('{0}: {1} {2} mm', f.name, c, MW.fmt(MW.distValue(f.measured, c), 3))); }
+  if (f.type === 'Winkel' && f.measured) { const v = angleVariantOf(f.ang); MW.status(tt('{0}: {1} {2}°', f.name, tt(angleVariantLabel(v)), MW.fmt(angleOfVariant(f.measured.angle ?? 0, v), 3))); }
   d.innerHTML = `<h3><span style="color:${MW.hex(f.color)}">${ico}</span> ${f.name}${f.refs?.length ? ' <span class="chain" title="' + tt('Depends on other features') + '">🔗</span>' : ''}</h3>
     <div class="row"><label>${tt('Name')}</label><input id="d-name" value="${f.name}"></div>
     ${f.type === 'Abstand' ? `<div class="row"><label>${tt('Dimension plane')}</label>${MW.dimPlaneSelect(f.dim?.planeId ?? null)}</div>
       <div class="row"><label>${tt('Distance')}</label>${MW.dimCompButtons(f.dim?.comp ?? '3D', f.dim?.plane, f.dim?.planeId)}</div>
-      <p class="note">${tt('The dimension plane is fixed on this feature. Change it here; orbiting does not move it. Drag a witness, the dimension line, the anchor dot or the annotation box. The number stays on the line.')}</p>` : ''}
-    ${f.type === 'Winkel' ? `<div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Orbiting and dragging do not move the vertex or the plane.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(f.ang ?? {})}</div><p class="note">${tt('The vertex stays on the intersection. Drag the arc to set the radius, with no limit, and to pick any of the four wedges, including the opposite vertical angle. Drag a leg to lengthen it. Both legs are solid lines through the vertex. Drag the dot to slide the anchor; the box follows on a leader. The number stays on the arc. The vertex and the plane stay put.')}</p>` : ''}
+      <p class="note">${tt('The dimension plane is fixed on this feature. Change it here; orbiting does not move it. Drag the number to move the dimension, including past the witness lines. Witness lines follow and are not separate handles. The annotation box does not change the value.')}</p>` : ''}
+    ${f.type === 'Winkel' ? `<div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Orbiting and dragging do not move the vertex or the plane.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(f.ang ?? {})}</div><p class="note">${tt('The vertex stays on the intersection. The measured angle stays the wedge chosen here (acute, opposite or 180−x). Dragging the number changes only where it sits: the radius, and past either leg. The arc and the legs follow. The box can be placed freely and does not change the value.')}</p>` : ''}
     ${MW.creationHtml(f)}
     ${f.soll?.fit ? `<div class="note" data-soll="1"><b>${tt('nominal')}</b> · ${typeName(f.soll.fit.type)} · ${featureClassWord(f.soll.fit.type)} · ${f.soll.source === 'constructed' ? tt('Construction') : tt('From CAD')}${f.soll.faceId != null ? ` · ${tt('CAD face')} ${f.soll.faceId + 1}` : ''}</div>
       <div class="row"><button class="btn primary" id="d-from-soll" ${MW.state.data ? '' : 'disabled'} title="${tt('Collect scan points near this nominal and fit the actual. The scan and the CAD model must already share one coordinate system (alignment is not changed here).')}">${tt('Extract actual from nominal')}</button></div>
@@ -1116,6 +1120,8 @@ MW.renderScene = function renderScene() {
   if (!MW.state.data) { MW.viewer.clearPointMarks(); document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove(); }
   MW.ovm().sync();
   const vis = (f: FeatureView) => !MW.state.hidden.has(f.id);
+  const present = new Set(MW.state.features.map((g) => g.id));
+  const shown = (f: FeatureView) => dimensionVisible(MW.state.hidden, f, present);
   if (MW.state.data) {
   MW.viewer.resetColors();
   const peOn = MW.paintPolyCompare() || MW.paintLayout() || MW.paintAnalysis();
@@ -1138,7 +1144,7 @@ MW.renderScene = function renderScene() {
   if (MW.ovm().on('anchor') && MW.state.mode?.kind === 'anchor') for (const [i, q] of MW.state.mode.pts.entries()) MW.viewer.addPrimitive({ type: 'Punkt', center: q, normal: MW.state.mode.nrm[i] } as FitResult, 0xff8c1a, true);
   const angleAt = new Map<number, { anchor: V3; value: V3 }>();
   if (MW.state.showPrims) for (const f of MW.state.features) {
-    if (!vis(f)) continue;
+    if (!shown(f)) continue;
     const sel = MW.state.sel.includes(f.id);
     const mShown = MW.shownFit(f); if (!mShown) continue;
     if (f.type === 'Winkel') {
@@ -1157,7 +1163,7 @@ MW.renderScene = function renderScene() {
       }
       const parents = MW.dimParents(f.refs);
       const g = MW.dimGeometry(mShown, place.comp, place, parents);
-      MW.viewer.addDistance(mShown.p1 ?? mShown.center, mShown.p2 ?? mShown.center, f.color, sel, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: f.id });
+      MW.viewer.addDistance(mShown.p1 ?? mShown.center, mShown.p2 ?? mShown.center, f.color, sel, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: f.id, along: place.along ?? 0.5 });
       continue;
     }
     if (!f.measured || !MW.viewer.model) {
@@ -1195,7 +1201,7 @@ MW.renderScene = function renderScene() {
       const dm = MW.state.mode as DistMode;
       if (!dm.plane) MW.proposeDimPlane(false);
       const g = MW.dimGeometry(p.fit, dm.comp, dm, MW.dimParents(p.refs));
-      MW.viewer.addDistance(p.fit.p1 ?? p.fit.center, p.fit.p2 ?? p.fit.center, MW.PREVIEW_COLOR, true, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: -1 });
+      MW.viewer.addDistance(p.fit.p1 ?? p.fit.center, p.fit.p2 ?? p.fit.center, MW.PREVIEW_COLOR, true, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: -1, along: dm.along ?? 0.5 });
     }
     else if (p.fit.nurbs) MW.viewer.addFreeform(p.fit.nurbs, MW.PREVIEW_COLOR, true, MW.state.ctrlNet);
     else if (p.role === 'soll' || p.cadFace != null) MW.drawNominalGeom(p.fit, p.loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity);
@@ -1208,7 +1214,7 @@ MW.renderScene = function renderScene() {
     }
     else MW.viewer.addPrimitive(p.fit, MW.PREVIEW_COLOR, true);
     if (p.aux && p.role !== 'soll') MW.viewer.addPrimitive({ ...p.aux.plane, center: p.fit.center }, MW.AUX_COLOR, false);
-    if (p.aux && MW.state.opts.aux === 'ring' && (p.fit.type === 'Kreis' || p.fit.type === 'Langloch')) for (const L of zoneLoops(p.fit, p.aux.plane, MW.state.opts.ring.gap, MW.state.opts.ring.width)) MW.viewer.addContour(L, MW.AUX_COLOR); // ring / band zone, live
+    if (p.aux && MW.state.opts.aux === 'ring' && (p.fit.type === 'Kreis' || p.fit.type === 'Langloch')) { const side = (MW.state.opts.ring.side && MW.state.opts.ring.side !== 'auto' ? MW.state.opts.ring.side : p.aux.bandSide) ?? 'out'; for (const L of zoneLoops(p.fit, p.aux.plane, MW.state.opts.ring.gap, MW.state.opts.ring.width, 120, side)) MW.viewer.addContour(L, MW.AUX_COLOR); }
     // Selected island only: straight mesh loop, not a smoothed tube. Dismissed islands are filled, not outlined.
     (p.islands ?? []).forEach((I, i) => { if (i !== MW.islSel || I.drop) return; for (const L of I.loops) MW.viewer.addLoop(L, 0xff2bd6); });
   } else if (MW.hoverNominal?.fit && MW.hoverNominal.fit.type !== 'Freiformfläche') {
@@ -1222,7 +1228,7 @@ MW.renderScene = function renderScene() {
   const fm = MW.featMap();
   const focus = MW.anFocusIds();
   const bare = (text: string): string => `<div class="lbl-val">${text}</div>`;
-  const specs: LabelSpec[] = MW.state.showLabels ? MW.state.features.filter((f) => vis(f) && (!focus || focus.has(f.id))).flatMap((f) => {
+  const specs: LabelSpec[] = MW.state.showLabels ? MW.state.features.filter((f) => shown(f) && (!focus || focus.has(f.id))).flatMap((f) => {
     const m = MW.shownFit(f); if (!m) return [];
     const dimmed = f.type === 'Abstand' || f.type === 'Winkel';
     const boxHidden = MW.state.hiddenLabels.has(f.id);

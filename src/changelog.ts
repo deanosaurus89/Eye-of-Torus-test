@@ -7,6 +7,15 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.61', date: '2026-11-12', items: [
+    'A dimension behaves like a drawing. Dragging the number moves only the picture: off the line or the arc, and past the witness lines or the angle legs. The measured value does not change.',
+    'Witness lines are not separate handles. They lengthen only when the dimension line is pulled further out, and they stay attached to the reference points. The drop into the dimension plane stays dashed.',
+    'When the number sits outside the witnesses or the legs, or the span is too short, the arrows point inward from outside those lines.',
+    'An angle keeps the wedge chosen in the dialog (acute, the opposite angle, or 180−x). Dragging the number or the annotation box no longer flips 79.97° into 100.03°.',
+    'Distance X/Y/Z is the same number in the annotation, the dialog, the tree, the status line and the controls: the component in the active coordinate system. The dimension plane is still chosen in the dialog.',
+    'A distance or an angle hides when it or a source feature is hidden, and it is deleted with a source feature.',
+    'Band / ring for a circle, slot or line uses the side where the face actually is (inside a counterbore, outside a slot). Auto detects that side; Inside and Outside override it. The blue points are only that band, not the whole floor.',
+  ] },
   { version: '2026.0.60', date: '2026-11-05', items: [
     'Distance and angle placement is free, like a CAD dimension. Dragging an angle no longer jumps or explodes: the radius follows the pointer and the vertex stays put.',
     'The drag direction picks any of the four wedges. Both legs run through the vertex, so the opposite vertical angle is included, as well as both adjacent 180−x wedges. The arc and the dimension line pull out with no limit.',

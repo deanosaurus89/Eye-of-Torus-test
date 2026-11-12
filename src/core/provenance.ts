@@ -37,6 +37,13 @@ export function hardParentsOf(f: Feature): number[] {
   const p = provenanceOf(f);
   return p.kind === 'construction' || p.kind === 'distance' || p.kind === 'derived' ? [...p.parents] : [];
 }
+/** A distance or an angle is drawn only while it and every source feature are present and not hidden. */
+export function dimensionVisible(hidden: { has(id: number): boolean }, feature: { id: number; type: string; refs?: number[] | null }, present: { has(id: number): boolean }): boolean {
+  if (hidden.has(feature.id)) return false;
+  if (feature.type !== 'Abstand' && feature.type !== 'Winkel') return true;
+  return (feature.refs ?? []).every((id) => present.has(id) && !hidden.has(id));
+}
+
 /** All features that (transitively) depend hard on `ids` – what a cascade delete removes in addition. */
 export function dependentsOf(fs: Feature[], ids: Iterable<number>): Set<number> {
   const s = new Set(ids); let grew = true;

@@ -14,10 +14,29 @@ export function contourOffset(fit: FitResult, plane: FitResult, q: Vec3): number
   const r0 = fit.type === 'Langloch' ? fit.width! / 2 : fit.radius!;
   return Math.hypot(e[0], e[1], e[2]) - r0;
 }
-/** is q inside the zone [gap, gap + width] */
-export const inZone = (fit: FitResult, plane: FitResult, q: Vec3, gap: number, width: number) => { const x = contourOffset(fit, plane, q); return x >= gap && x <= gap + width; };
+/** 'out' = outside the contour (gap > 0). 'in' = inside, the same gap and width measured inward. */
+export type BandSide = 'out' | 'in';
+export type BandChoice = BandSide | 'auto';
+
+/** is q inside the zone [gap, gap + width] on the given side of the contour */
+export const inZone = (fit: FitResult, plane: FitResult, q: Vec3, gap: number, width: number, side: BandSide = 'out') => {
+  const x = contourOffset(fit, plane, q);
+  return side === 'in' ? x <= -gap && x >= -(gap + width) : x >= gap && x <= gap + width;
+};
+
+/** Which side of the contour actually has plane surface in the band. A forced side is an override. */
+export function chooseBandSide(offsets: number[], gap: number, width: number, prefer: BandChoice = 'auto'): { side: BandSide; ambiguous: boolean; out: number; inn: number } {
+  let out = 0, inn = 0;
+  for (const x of offsets) {
+    if (x >= gap && x <= gap + width) out++;
+    else if (x <= -gap && x >= -(gap + width)) inn++;
+  }
+  const ambiguous = out >= 12 && inn >= 12;
+  if (prefer === 'out' || prefer === 'in') return { side: prefer, ambiguous, out, inn };
+  return { side: inn > out ? 'in' : 'out', ambiguous, out, inn };
+}
 /** the zone as two closed loops in the aux plane (inner at gap, outer at gap + width) for display */
-export function zoneLoops(fit: FitResult, plane: FitResult, gap: number, width: number, n = 120): Vec3[][] {
+export function zoneLoops(fit: FitResult, plane: FitResult, gap: number, width: number, n = 120, side: BandSide = 'out'): Vec3[][] {
   const nrm = unit(plane.normal), c = projOnPlane(plane, fit.center), half = halfStraight(fit);
   let dx: Vec3, dy: Vec3;
   if (half > 0) { dx = unit(sub(fit.direction!, scale(nrm, dot(fit.direction!, nrm)))); dy = unit(cross(nrm, dx)); } else [dx, dy] = basis(nrm);
@@ -32,5 +51,8 @@ export function zoneLoops(fit: FitResult, plane: FitResult, gap: number, width: 
     }
     return P;
   };
-  return [loop(r0 + gap), loop(r0 + gap + width)];
+  const s = side === 'in' ? -1 : 1;
+  const inner = Math.max(0.05, r0 + s * gap);
+  const outer = Math.max(inner + 0.05, r0 + s * (gap + width));
+  return side === 'in' ? [loop(outer), loop(inner)] : [loop(inner), loop(outer)];
 }

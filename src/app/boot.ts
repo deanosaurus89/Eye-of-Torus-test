@@ -79,6 +79,7 @@ import { applyComputedNominal, controlsSeededOnCreate, editNominal, nominalIsMod
 import { importTarget } from '../core/importpath';
 import { importAcceptAttribute, nameForFormat, sniffImport } from '../core/importkind';
 import { applyAngleFrame } from '../core/dimplane';
+import { distanceComponent } from '../core/dim';
 import { angleSectors, sectorContaining } from '../core/dimplace';
 
 import { resolveTess, type TessTol } from '../cad/tesspolicy';
@@ -759,7 +760,10 @@ MW.deriveSrc = new WeakMap<Feature, { m: unknown; P: unknown }>();
 
 MW.COMP_VEC = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
 
-MW.distValue = (fit: FitResult, comp: DimComp) => Math.abs(MW.dimDir(fit, comp).L);
+MW.distValue = (fit: FitResult, comp: DimComp) => {
+  const fr = MW.activeFrame();
+  return distanceComponent(fit.delta ?? [0, 0, 0], comp, fr ? { X: fr.R[0], Y: fr.R[1], Z: fr.R[2] } : null);
+};
 
 /** Controls shown in the axis view (cylinder/cone): orientation/location of the axis and straightness of the axis. */
 MW.AXIS_CTRL = ['Position', 'Rechtwinkligkeit', 'Parallelität', 'Neigung', 'Koaxialität', 'Geradheit Achse'];
@@ -995,9 +999,7 @@ MW.esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;'
 
 MW.viewer.labels.onMoved = (id, off, pointer) => {
   if (pointer && MW.isDimValue(id)) {
-    const dimId = MW.dimIdOfValue(id);
-    const ang = dimId === -2 || (dimId >= 0 && MW.state.features.some((f) => f.id === dimId && f.type === 'Winkel'));
-    MW.stepDimGesture(ang ? 'arc' : 'line', dimId, pointer);
+    MW.stepDimGesture('value', MW.dimIdOfValue(id), pointer);
     return;
   }
   MW.state.labelOffsets.set(id, off);

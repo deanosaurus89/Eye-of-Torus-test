@@ -5,6 +5,15 @@ import { add, cross, dot, norm, scale, sub, unit, type Vec3 } from './linalg';
 
 export type DimComp = '3D' | 'X' | 'Y' | 'Z';
 
+/** One readout for a distance. Annotation, dialog, tree, status and controls all use this.
+ *  X/Y/Z are components of p2−p1 in the active coordinate system (world axes when `axes` is omitted). */
+export function distanceComponent(delta: Vec3, comp: DimComp, axes?: { X: Vec3; Y: Vec3; Z: Vec3 } | null): number {
+  const d = delta ?? [0, 0, 0];
+  if (comp === '3D') return Math.hypot(d[0], d[1], d[2]);
+  const u = axes?.[comp] ?? (comp === 'X' ? [1, 0, 0] : comp === 'Y' ? [0, 1, 0] : [0, 0, 1]);
+  return Math.abs(d[0] * u[0] + d[1] * u[1] + d[2] * u[2]);
+}
+
 /** Unit normal with a stable sign (first non-zero component positive). */
 export function canonicalNormal(n: Vec3): Vec3 {
   const u = unit(n);

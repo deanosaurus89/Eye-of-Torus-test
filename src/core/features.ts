@@ -8,6 +8,7 @@ import { DATUM_CONTROLS, DatumKindCtl, EvalCtx, datumKind, evalDatumControl, isD
 import { medianLine, straightnessMZ } from './median';
 import { angleOfVariant } from './anglevar';
 import { measurePair } from './dimpair';
+import { distanceComponent } from './dim';
 export type { EvalCtx } from './datum';
 
 export interface Feature {
@@ -216,10 +217,10 @@ export function measuredValue(c: Control, feats: Map<number, Feature>, ctx: Eval
     case 'Winkel Z': return axisAngle(N, 2);
     case 'Rohrdurchmesser': return f.minorRadius != null ? 2 * f.minorRadius : null;
     case 'Rohrradius': return f.minorRadius ?? null;
-    case 'Abstand 3D': return f.distance ?? null;
-    case 'Abstand X': return D ? Math.abs(D[0]) : null;
-    case 'Abstand Y': return D ? Math.abs(D[1]) : null;
-    case 'Abstand Z': return D ? Math.abs(D[2]) : null;
+    case 'Abstand 3D': return f.delta ? distanceComponent(f.delta, '3D') : f.distance ?? null;
+    case 'Abstand X': return D ? distanceComponent(f.delta!, 'X', fr ? { X: fr.R[0], Y: fr.R[1], Z: fr.R[2] } : null) : null;
+    case 'Abstand Y': return D ? distanceComponent(f.delta!, 'Y', fr ? { X: fr.R[0], Y: fr.R[1], Z: fr.R[2] } : null) : null;
+    case 'Abstand Z': return D ? distanceComponent(f.delta!, 'Z', fr ? { X: fr.R[0], Y: fr.R[1], Z: fr.R[2] } : null) : null;
     case 'Winkelwert': return f.angle == null ? null : angleOfVariant(f.angle, 'acute');
     case 'Winkel 180': return f.angle == null ? null : angleOfVariant(f.angle, 'supplement');
     case 'Winkel 360': return f.angle == null ? null : angleOfVariant(f.angle, 'explement');

@@ -149,8 +149,8 @@ export function buildProjectedDim(
   const anchor = scale(add(meas1, meas2), 0.5);
   const proj = (p: Vec3): Vec3 => sub(p, scale(n, dot(sub(p, anchor), n)));
   const a = proj(meas1), b = proj(meas2);
-  const axisInPlane = Math.abs(dot(unit(norm(u) > 1e-12 ? u : up), n)) < 1e-3;
-  const span = axisInPlane ? L : dot(sub(b, a), up);
+  // The drawn length is the reported component, not the raw distance between the projected points.
+  const span = L;
   const d1 = add(a, scale(side, height));
   const d2 = add(d1, scale(up, span));
   const label = add(d1, scale(sub(d2, d1), Math.max(-0.65, Math.min(1.65, along))));

@@ -148,8 +148,9 @@ export function sectorContaining(sectors: RaySector[], dir: Vec3, normal: Vec3, 
   return sectors[0];
 }
 
+/** `t` 0..1 is the chosen wedge. Outside that the arc continues past a leg; the measured angle does not change. */
 export function sectorPoint(vertex: Vec3, sector: RaySector, normal: Vec3, radius: number, t: number): Vec3 {
-  const dir = rotateAround(sector.start, normal, sector.sweep * Math.min(1, Math.max(0, t)));
+  const dir = rotateAround(sector.start, normal, sector.sweep * t);
   return add(vertex, scale(unit(dir), Math.max(0, radius)));
 }
 
@@ -224,13 +225,46 @@ export function moveAnchor(along0: number, delta: Vec3, u: Vec3, span: number): 
 
 /** Anchor fraction along an arc, from the change in angle about the vertex. */
 export function moveArcAnchor(along0: number, hit0: Vec3, hit: Vec3, vertex: Vec3, legA: Vec3, normal: Vec3, sweep: number): number {
+  const t = arcFraction(along0, hit0, hit, vertex, legA, normal, sweep);
+  return Math.max(0.02, Math.min(0.98, t));
+}
+
+/** The value may leave the arc and sit past either leg. The measured angle stays the stored wedge. */
+export function moveArcValue(along0: number, hit0: Vec3, hit: Vec3, vertex: Vec3, legA: Vec3, normal: Vec3, sweep: number): number {
+  return Math.max(-1.5, Math.min(2.5, arcFraction(along0, hit0, hit, vertex, legA, normal, sweep)));
+}
+
+function arcFraction(along0: number, hit0: Vec3, hit: Vec3, vertex: Vec3, legA: Vec3, normal: Vec3, sweep: number): number {
   const a0 = dirAngle(sub(hit0, vertex), legA, normal);
   const a1 = dirAngle(sub(hit, vertex), legA, normal);
   let d = a1 - a0;
   if (d > Math.PI) d -= TAU;
   if (d < -Math.PI) d += TAU;
-  const t = along0 + d / Math.max(sweep, 0.2);
-  return Math.max(0.02, Math.min(0.98, t));
+  return along0 + d / Math.max(sweep, 0.2);
+}
+
+/** The number slides along the dimension line and may pass either witness. */
+export function moveValueAlong(along0: number, delta: Vec3, u: Vec3, span: number): number {
+  const s = Math.max(Math.abs(span), 1e-6);
+  return Math.max(-2.5, Math.min(3.5, along0 + dot(delta, u) / s));
+}
+
+/** How far the dimension line must run past each foot so it still carries a value at `along`. */
+export function extensionsForValue(along: number, span: number): { extStart: number; extEnd: number } {
+  const s = Math.max(0, Math.abs(span));
+  return {
+    extStart: along < 0 ? -along * s : 0,
+    extEnd: along > 1 ? (along - 1) * s : 0,
+  };
+}
+
+export type ArrowSense = 'outward' | 'inward';
+
+/** Inside the witnesses, with room for the text: arrows point outward. Outside, or a short span: arrows sit outside and point inward. */
+export function arrowSense(along: number, span: number, minInside = 8): ArrowSense {
+  if (along < -0.02 || along > 1.02) return 'inward';
+  if (Math.abs(span) < minInside) return 'inward';
+  return 'outward';
 }
 
 /** Push the far end of a witness further along its own direction. */
