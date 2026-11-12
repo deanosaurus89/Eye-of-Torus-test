@@ -149,8 +149,12 @@ export function buildProjectedDim(
   const anchor = scale(add(meas1, meas2), 0.5);
   const proj = (p: Vec3): Vec3 => sub(p, scale(n, dot(sub(p, anchor), n)));
   const a = proj(meas1), b = proj(meas2);
-  // The drawn length is the reported component, not the raw distance between the projected points.
-  const span = L;
+  // In the plane the line has the calculated length. Out of the plane (a 3D value on XZ, tilted
+  // circles) the witnesses meet the line at the projected separation, which is shorter than L.
+  // Drawing L anyway leaves a residual overhang with the arrowheads past the witnesses.
+  const dirU = unit(norm(u) > 1e-12 ? u : [1, 0, 0]);
+  const inPlane = Math.abs(dot(dirU, n)) < 1e-3;
+  const span = inPlane ? L : dot(sub(b, a), up);
   const d1 = add(a, scale(side, height));
   const d2 = add(d1, scale(up, span));
   const label = add(d1, scale(sub(d2, d1), Math.max(-0.65, Math.min(1.65, along))));

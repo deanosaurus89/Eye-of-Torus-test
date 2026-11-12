@@ -7,7 +7,12 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
-  { version: '2026.0.62', date: '2026-11-13', items: [
+  { version: '2026.0.63', date: '2026-11-12', items: [
+    'Arrowheads meet the witness lines, at the intersection with the dimension line. They no longer sit on the free end of an overhang.',
+    'With the number between the witnesses and enough room, the arrows point outward and the line is exactly the witness span. A 3D distance on a tilted plane (tilted circles) no longer keeps a leftover extension.',
+    'With the number outside a witness, or the span too short, the arrows point inward and the line runs only to the number on that side, plus one arrow length on the other. An angle arc follows the same rule; the arrowheads stay on the legs.',
+  ] },
+  { version: '2026.0.62', date: '2026-11-12', items: [
     'The dimension line and the angle arc follow the number exactly. Pulling the number past the witnesses lengthens the line; bringing it back between them shortens the line to the witness span. The same applies to an angle arc and its legs.',
     'The navigation cube snaps to the nearest axis-aligned view of the active coordinate system. A slightly rotated view only turns the small remaining angle, and the up direction keeps the least roll.',
     'A distance has exactly one ticked check feature. Ticking another component unticks the previous one, and the dimension, the tree and the status line switch to that component. Older projects that had several distance controls ticked keep the first one.',
