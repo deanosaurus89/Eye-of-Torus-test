@@ -13,3 +13,6 @@ docs/*.jpeg
 tests/fixtures/real/
 private-testdata/
 tmp-nurbs/
+
+# Publish pack size: omit regenerable test STLs from the Cursor upload (kept on main).
+tests/fixtures/samples/*.stl.gz

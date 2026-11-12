@@ -1,2 +1,3 @@
-# In git, but omitted from the Cursor app publish pack (upload size).
+# Omit regenerable test STLs from the Cursor app publish pack (upload size).
+# On main these files stay in git; this publish branch drops them from the index only.
 tests/fixtures/samples/*.stl.gz
