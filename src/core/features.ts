@@ -185,6 +185,31 @@ const axisAngle = (n: Vec3, k: number) => Math.acos(Math.min(1, Math.abs(n[k]) /
  * X/Y/Z are the components of p2 − p1 in the active coordinate system.
  * `dimStyle` says whether the picture is witness lines or a short connector.
  */
+export type DistanceComp = '3D' | 'X' | 'Y' | 'Z';
+
+export function distanceCompOf(kind: string): DistanceComp | null {
+  if (kind === 'Abstand 3D') return '3D';
+  if (kind === 'Abstand X') return 'X';
+  if (kind === 'Abstand Y') return 'Y';
+  if (kind === 'Abstand Z') return 'Z';
+  return null;
+}
+
+/** Drop every distance control after the first one on each feature. The first stays. */
+export function keepFirstDistanceControls<T extends { id: number; kind: string; featureIds: number[] }>(controls: T[]): { controls: T[]; byFeature: Map<number, DistanceComp> } {
+  const seen = new Set<number>();
+  const drop = new Set<number>();
+  const byFeature = new Map<number, DistanceComp>();
+  for (const c of controls) {
+    const comp = distanceCompOf(c.kind);
+    if (comp == null) continue;
+    const fid = c.featureIds[0];
+    if (!seen.has(fid)) { seen.add(fid); byFeature.set(fid, comp); }
+    else drop.add(c.id);
+  }
+  return { controls: drop.size ? controls.filter((c) => !drop.has(c.id)) : controls, byFeature };
+}
+
 export function computeDistance(a: FitResult, b: FitResult): FitResult {
   const m = measurePair(a, b);
   const delta = sub(m.p2, m.p1), d = norm(delta);

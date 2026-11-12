@@ -352,6 +352,9 @@ export interface MwFns {
   angleGeom(fit: FitResult, place?: { radius?: number; along?: number; plane?: Vec3; flip?: boolean; variant?: import('../core/anglevar').AngleVariant; supplement?: boolean } | null, parents?: [FitResult, FitResult] | null): import('../core/dimplane').AngleGeom;
   dragAngle(fit: FitResult, place: { radius?: number; along?: number; plane?: Vec3; flip?: boolean; variant?: import('../core/anglevar').AngleVariant; supplement?: boolean } | null | undefined, off: V3, expLock?: boolean, pointer?: { x: number; y: number; alt?: boolean } | null, parents?: [FitResult, FitResult] | null): { radius: number; along: number; variant: import('../core/anglevar').AngleVariant; supplement: boolean; flip: boolean };
   setDistComp(c: DimComp): any;
+  showDistanceComp(f: FeatureView, comp: DimComp): any;
+  syncDistanceControl(f: FeatureView, comp: DimComp): any;
+  migrateDistanceControls(): any;
   distSpec(m: DistMode): CtxSpec;
   curveTrimFor(f: FeatureView): any;
   previewAnalytic(p: Preview): boolean;
