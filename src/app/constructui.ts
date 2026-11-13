@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { esc } from '../core/html'
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -241,7 +241,7 @@ MW.conSpec = function conSpec(m: ConMode): CtxSpec {
   const c = conByKey(m.key)!, p = MW.state.preview;
   const n = Math.max(c.slots.length + (c.multi?.min ?? 0), m.refs.length + (c.multi ? 1 : 0));
   const chips = Array.from({ length: n }, (_, i) => { const s = slotFor(c, i)!, id = m.refs[i];
-    return `<button data-cslot="${i}" class="cp-chip ${m.slot === i ? 'on' : ''}" title="${tt(s.label)}">${i + 1}: ${id != null ? MW.nameOf(id) : tt(s.label) + ' …'}</button>`; }).join('');
+    return `<button data-cslot="${i}" class="cp-chip ${m.slot === i ? 'on' : ''}" title="${tt(s.label)}">${i + 1}: ${id != null ? esc(MW.nameOf(id)) : tt(s.label) + ' …'}</button>`; }).join('');
   const opts = constructionsFor(m.out).map((x) => `<option value="${x.key}" ${x.key === m.key ? 'selected' : ''}>${tt(x.label)}</option>`).join('');
   return {
     title: `🔗 ${tt('Construct')} ${typeName(m.out)}`,
@@ -357,7 +357,7 @@ MW.conPanelSpec = function conPanelSpec(m: ConMode): CtxSpec {
     const s = slotFor(c, i); if (!s) return '';
     const id = m.refs[i];
     const list = MW.state.features.filter((g) => accepts(s, g.type) && !!geometryForSide(g, MW.state.opts.side, false) && (g.id === id || !m.refs.includes(g.id)));
-    const options = `<option value="">${tt(s.label)} …</option>` + list.map((g) => `<option value="${g.id}" ${g.id === id ? 'selected' : ''}>${g.name.replace(/[<>&"]/g, '')}</option>`).join('');
+    const options = `<option value="">${tt(s.label)} …</option>` + list.map((g) => `<option value="${g.id}" ${g.id === id ? 'selected' : ''}>${esc(g.name)}</option>`).join('');
     return `<div class="row con-in ${m.slot === i ? 'act' : ''}"><label title="${tt(s.label)}">${tt(slotCaption(i, capCount, s.label))}</label><select data-cin="${i}">${options}</select></div>`;
   }).join('');
   const pars = (c.params ?? []).map((q) => q.choices
@@ -408,7 +408,7 @@ MW.renderConDialog = function renderConDialog(d: HTMLElement) {
       <p class="note">${tt('The vertex stays on the intersection. Move the cursor in the view plane to choose the sector; it does not flicker on a leg. Click or Enter keeps that sector. Only that angle is ticked.')}</p>
       <div class="row"><button type="button" class="btn" id="d-ang-undo" ${m.refs.length ? '' : 'disabled'}>↶</button><button type="button" class="btn" id="d-ang-cancel">✕</button><button type="button" class="btn primary" id="d-ang-ok" ${p ? '' : 'disabled'}>✓</button></div>` : ''}
     <h4>${tt('Inputs')}</h4>${Array.from({ length: n }, (_, i) => { const s = slotFor(c, i)!, id = m.refs[i];
-      return `<div class="cs-row ${m.slot === i ? 'act' : ''}"><label>${i + 1}</label><span style="flex:1">${id != null ? MW.nameOf(id) : `<i>${tt(s.label)}</i>`}</span><button class="btn cs-pick ${m.slot === i ? 'on' : ''}" data-cslot="${i}" title="${tt('Pick in 3D view or tree')}">⌖</button>${id != null ? `<button class="btn" data-crm="${i}" title="${tt('Remove')}">✕</button>` : ''}</div>`; }).join('')}
+      return `<div class="cs-row ${m.slot === i ? 'act' : ''}"><label>${i + 1}</label><span style="flex:1">${id != null ? esc(MW.nameOf(id)) : `<i>${tt(s.label)}</i>`}</span><button class="btn cs-pick ${m.slot === i ? 'on' : ''}" data-cslot="${i}" title="${tt('Pick in 3D view or tree')}">⌖</button>${id != null ? `<button class="btn" data-crm="${i}" title="${tt('Remove')}">✕</button>` : ''}</div>`; }).join('')}
     ${c.multi ? `<p class="note">${tt('At least {0} features; pick more to add them.', c.multi.min)}</p>` : ''}
     ${(c.params ?? []).map((q) => q.choices ? `<div class="row"><label>${tt(q.label)}</label><select data-cpar="${q.key}">${q.choices.map((ch, i) => `<option value="${i}" ${m.params[q.key] === i ? 'selected' : ''}>${tt(ch)}</option>`).join('')}</select></div>`
       : `<div class="row"><label>${tt(q.label)}${q.unit ? ` [${q.unit}]` : ''}</label><input data-cpar="${q.key}" value="${m.params[q.key]}" inputmode="decimal" data-num="signed"></div>`).join('')}
@@ -449,7 +449,7 @@ MW.provenanceHTML = function provenanceHTML(f: FeatureView): string {
     if (p.params) rows.push([tt('Max. angle'), MW.fmt(p.params.maxAngleDeg ?? 0, 1) + '°'], [tt('Growth limit r'), p.params.radius ? MW.fmt(p.params.radius, 2) + ' mm' : tt('unlimited')]);
     if (p.aux) rows.push([tt('Auxiliary plane'), `${p.aux.source} (${p.aux.points} ${tt('pts')})`]);
     if (f.fp?.zoneSrc === 'geom') rows.push([tt('Boundary from'), `${tt('Fitted geometry')} (± ${MW.fmt(f.fp.zoneBand ?? 0, 3)} mm${f.fp.inset ? ` · ${tt('Boundary excl.')} ${MW.fmt(f.fp.inset, 2)} mm` : ''})`]); }
-  else if (p.kind === 'derived') { const d = DERIVES.find((x) => x.key === p.key); rows.push([tt('Method'), `🔗 ${tt('Derived from Analyze')}`], [tt('Derivation'), d ? tt(d.label) : p.key], [tt('Parent'), MW.nameOf(p.parents[0])]);
+  else if (p.kind === 'derived') { const d = DERIVES.find((x) => x.key === p.key); rows.push([tt('Method'), `🔗 ${tt('Derived from Analyze')}`], [tt('Derivation'), d ? tt(d.label) : p.key], [tt('Parent'), esc(MW.nameOf(p.parents[0]))]);
     if (p.error) rows.push([tt('Error'), `⚠ ${p.error}`]); rows.push([tt('Update'), tt('recomputed automatically when the parent changes')]); }
   else if (p.kind === 'anchor') { rows.push([tt('Method'), tt('Anchor')]); p.pts.forEach((q, i) => rows.push([`P${i + 1}`, q.map((v) => MW.fmt(v, 3)).join(' ')])); }
   else if (p.kind === 'cad') { rows.push([tt('Method'), tt('From CAD')], [tt('Nominal'), tt('nominal')]); if (f.soll?.faceId != null) rows.push([tt('CAD face'), String(f.soll.faceId + 1)]); }
@@ -468,10 +468,10 @@ MW.conDefinitionHTML = function conDefinitionHTML(f: FeatureView): string {
   const hasGeom = (g: FeatureView) => side === 'soll' ? !!g.soll?.fit : side === 'ist' ? !!g.measured : !!(g.measured || g.soll?.fit);
   const optsFor = (i: number) => { const s = c ? slotFor(c, i) : null; return MW.state.features.filter((g) => g.id !== f.id && !blocked.has(g.id) && hasGeom(g) && (!s || accepts(s, g.type))); };
   const rows = refs.map((r, i) => { const s = c ? slotFor(c, i) : null;
-    return `<div class="row con-in"><label>${s ? tt(s.label) : '#' + (i + 1)}</label><select data-cin="${i}">${optsFor(i).map((g) => `<option value="${g.id}" ${g.id === r ? 'selected' : ''}>${g.name}</option>`).join('')}</select>
+    return `<div class="row con-in"><label>${s ? tt(s.label) : '#' + (i + 1)}</label><select data-cin="${i}">${optsFor(i).map((g) => `<option value="${g.id}" ${g.id === r ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
       <button type="button" class="btn" data-cmv="${i}" ${i ? '' : 'disabled'} title="${tt('Swap with the input above')}">↑</button>${c?.multi && n > min ? `<button type="button" class="btn" data-crm="${i}" title="${tt('Remove this input')}">✕</button>` : ''}</div>`; }).join('');
   const addable = c?.multi ? optsFor(n).filter((g) => !refs.includes(g.id)) : [];
-  const add = addable.length ? `<div class="row con-in"><label>${tt('Add input')}</label><select data-cadd><option value="">＋ …</option>${addable.map((g) => `<option value="${g.id}">${g.name}</option>`).join('')}</select></div>` : '';
+  const add = addable.length ? `<div class="row con-in"><label>${tt('Add input')}</label><select data-cadd><option value="">＋ …</option>${addable.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>` : '';
   return `<h4>🔗 ${tt('Construction')}</h4>${MW.kv([[tt('Method'), c ? tt(c.label) : f.cons.key], [tt('Inputs'), `${n}${c?.multi ? ` (${tt('min. {0}', min)})` : ''}`]])}
     <div class="note">${tt('Source features – change, swap, add or remove; the feature and everything built on it (coordinate systems, controls, report) recompute at once.')}</div>${rows}${add}
     ${(c?.params ?? []).map((q) => `<div class="row"><label>${tt(q.label)}${q.unit ? ` [${q.unit}]` : ''}</label><input data-fpar="${q.key}" value="${f.cons!.params?.[q.key] ?? q.def}" inputmode="decimal" data-num="signed"></div>`).join('')}

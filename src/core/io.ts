@@ -1,4 +1,4 @@
-import { gunzipSync } from 'fflate';
+import { safeGunzip } from './inflate';
 // Import von Polygonmodellen: STL (ASCII/binär, including a Scaniverse point STL), PLY (ASCII/binär LE), OBJ, XYZ/TXT/CSV point files.
 import { MeshData, computeNormals, weld } from './mesh';
 import { nameForFormat, sniffImport } from './importkind';
@@ -140,7 +140,7 @@ export function parsePLY(buf: ArrayBuffer, name = 'PLY'): MeshData {
 export function parseByName(fileName: string, buf: ArrayBuffer): MeshData {
   const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
   if (b[0] === 0x1f && b[1] === 0x8b) { // gzip (z. B. *.stl.gz) – Server liefert die Rohbytes
-    const u = gunzipSync(new Uint8Array(buf)); buf = u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
+    const u = safeGunzip(new Uint8Array(buf), 'Mesh'); buf = u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
   }
   const bytes = new Uint8Array(buf);
   const hit = sniffImport(fileName, bytes);

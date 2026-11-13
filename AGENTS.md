@@ -56,6 +56,6 @@ Each release has one topic, and there is at most one release per day. A cleanup 
 | `csysui.ts` | Coordinate systems |
 | `constructui.ts` | Constructed features, including angles |
 
-`src/core/` is the DOM-free geometry kernel and is what vitest covers. `src/viewer.ts` is the three.js scene. In-app help images are `public/docs/`. Sample parts the app loads are `public/samples/`. Scans used only by tests live under `tests/fixtures/samples/`. `pruefplatte.stl.gz` and `freiform.stl.gz` stay committed in git. `.cursorignore` keeps those `*.stl.gz` files out of the Cursor app publish pack. Vitest skips those cases only when the meshes are absent; with the committed files present, the cases run.
+`src/core/` is the DOM-free geometry kernel and is what vitest covers. `src/viewer.ts` is the three.js scene. In-app help images are `public/docs/`. Sample parts the app loads are `public/samples/`. Scans used only by tests live under `tests/fixtures/samples/`. On `main`, `pruefplatte.stl.gz` and `freiform.stl.gz` stay committed. The Cursor publish pack does not honor `.cursorignore` for tracked files, so the publish branch drops those two `*.stl.gz` from the git index (and gitignores them) while leaving them on disk for local vitest. Vitest skips those cases when the meshes are absent.
 
 Screenshots written by Playwright (`docs/*.png`, `docs/*.jpg`) are local output and are gitignored. Do not commit them.

@@ -1,5 +1,6 @@
 // Projektdatei (.mw3d = ZIP: project.json + Binärdaten des Netzes und der Merkmalspunkte) und Autosave (IndexedDB).
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, zipSync } from 'fflate';
+import { safeUnzip } from './core/inflate';
 
 export interface ProjectBinary { positions: Float32Array; indices: Uint32Array; }
 export interface IndexBlob { offsets: Record<string, [number, number]>; data: Uint32Array; }
@@ -32,7 +33,7 @@ export function writeProject(json: any, mesh: ProjectBinary, idx: IndexBlob): Ui
 }
 
 export function readProject(data: Uint8Array): { json: any; mesh: ProjectBinary; idx: IndexBlob } {
-  const z = unzipSync(data);
+  const z = safeUnzip(data);
   if (!z['project.json']) throw new Error('Not a MessWerk 3D project file (project.json missing)');
   const json = JSON.parse(strFromU8(z['project.json']));
   if (json.format !== FORMAT) throw new Error('Unbekanntes Dateiformat');

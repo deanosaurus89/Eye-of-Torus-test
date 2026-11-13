@@ -1,5 +1,6 @@
 // Register „Nützliche Funktionen": CAD-Flächen (STEP/IGES) anzeigen, wählen, nicht-destruktiv beschneiden und exportieren.
 import { setActions } from './actionbar';
+import { esc } from './core/html';
 import { progressBegin, progressEnd, progressUpdate } from './progress';
 import * as THREE from 'three';
 import type { Viewer } from './viewer';
@@ -10,6 +11,7 @@ import { cadPickSamples } from './ui/cadpick';
 import { SURFACE_HIGHLIGHT } from './core/nominalui';
 import { materialForOpacity } from './core/cadview';
 import { resolveTess, type TessTol } from './cad/tesspolicy';
+import { assignMwApp } from './app/appapi';
 
 class CadEngine {
   private w: Worker | null = null; private seq = 0;
@@ -216,7 +218,7 @@ export async function cadOpen(file: File) {
     if (!X.hasMesh()) { const bs = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere()); X.viewer.center.copy(bs.center); X.viewer.radius = bs.radius; X.viewer.view('iso'); }
     const types: Record<string, number> = {}; for (const f of cad.faces) types[f.type] = (types[f.type] ?? 0) + 1;
     cad.lastLoad = { name: file.name, faces: cad.faces.length, types, ms: r.ms, total: performance.now() - t0, firstLoad: first, tris: cad.faces.reduce((s, f) => s + f.tess.indices.length / 3, 0) };
-    X.toast(`✔ ${file.name}: ${cad.faces.length} faces (${Object.entries(types).map(([k, v]) => `${v} ${k}`).join(', ')}) · ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    X.toast(`✔ ${esc(file.name)}: ${cad.faces.length} faces (${Object.entries(types).map(([k, v]) => `${v} ${k}`).join(', ')}) · ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     X.status(`CAD loaded: ${cad.faces.length} faces – tap faces to select (multi-select: Shift/Ctrl or tap again).`);
   } catch (e: any) { X.toast('CAD import failed: ' + e.message); }
   cad.busy = false; document.body.classList.remove('busy'); X.renderTree(); X.renderDialog();
@@ -299,7 +301,7 @@ function cadMenu(el: HTMLElement, id: number | null) {
 export function cadTree(node: (html: string, cls: string, onClick?: (e: MouseEvent) => void, sel?: boolean, fid?: number, eye?: HTMLElement) => HTMLElement, q: string) {
   if (!cad.faces.length) return;
   const trimmed = cad.faces.filter((f) => f.res).length;
-  const folder = node(`<span class="tw">▾</span>📐 CAD: ${cad.name} <span class="sub">${cad.faces.length} faces${trimmed ? ` · ${trimmed} trimmed` : ''}</span>`, 'indent2 cad-folder', undefined, false, undefined,
+  const folder = node(`<span class="tw">▾</span>📐 CAD: ${esc(cad.name)} <span class="sub">${cad.faces.length} faces${trimmed ? ` · ${trimmed} trimmed` : ''}</span>`, 'indent2 cad-folder', undefined, false, undefined,
     X.eyeBtn(cad.faces.some((f) => f.visible), () => { const v = !cad.faces.some((f) => f.visible); cad.faces.forEach((f) => (f.visible = v)); cadPaint(); X.renderTree(); }));
   folder.dataset.gk = 'cad-model';
   folder.title = 'Reference object. Faces stay under this model and start collapsed.';
@@ -327,7 +329,7 @@ export function cadDialog(d: HTMLElement): boolean {
   const sel = [...cad.sel].map((i) => cad.faces[i]); const t = cad.tool; const b = cad.busy ? 'disabled' : '';
   const op = X.cadOpacity?.() ?? { on: false, amt: 60 };
   const tolNow = resolveTess(Math.max(1, ...cad.faces.map((f) => Math.sqrt(Math.max(f.area, 1)))), savedTess());
-  let h = `<h3>📐 ${cad.name}</h3><p class="note">Front side (face normal) in type color, <b style="color:#9e5c14">back side ochre</b>. The display mesh is for the view and for picking. Nominal create uses the analytic face.</p>
+  let h = `<h3>📐 ${esc(cad.name)}</h3><p class="note">Front side (face normal) in type color, <b style="color:#9e5c14">back side ochre</b>. The display mesh is for the view and for picking. Nominal create uses the analytic face.</p>
     <h4>Display mesh</h4><div class="row" title="Chordal tolerance of the display mesh. Changing it remeshes the model already in memory — the IGES/STEP file is not read again."><label>Linear</label><input id="cad-defl" type="number" min="0.15" max="2.5" step="0.05" value="${tolNow.linear.toFixed(2)}" style="width:5em"> mm
       <label>Angle °</label><input id="cad-ang" type="number" min="20" max="70" step="1" value="${(tolNow.angular * 180 / Math.PI).toFixed(0)}" style="width:4em">
       <label title="Deflection relative to the part size"><input id="cad-rel" type="checkbox" ${tolNow.relative ? 'checked' : ''}> relative</label>
@@ -406,5 +408,5 @@ export function initCad(ctx: CadCtx) {
   $('#btn-cad-all').onclick = () => { const all = cad.sel.size < cad.faces.filter((f) => f.visible).length; cad.sel = new Set(all ? cad.faces.filter((f) => f.visible).map((f) => f.id) : []); cadPaint(); X.renderTree(); X.renderDialog(); };
   $('#btn-cad-removed').onclick = () => { cad.showRemoved = !cad.showRemoved; cadPaint(); renderCadRibbon(); };
   $('#btn-cad-hide').onclick = () => { if (!cad.sel.size) { cad.faces.forEach((f) => (f.visible = true)); } else { for (const i of cad.sel) cad.faces[i].visible = false; cad.sel.clear(); } cadPaint(); X.renderTree(); X.renderDialog(); };
-  Object.assign((window as any).__app ?? ((window as any).__app = {}), { cad, cadOpen, cadExport, cadUndo, cadPick: pickFace, cadPickHit, cadSetTool: setTool });
+  assignMwApp({ cad, cadOpen, cadExport, cadUndo, cadPick: pickFace, cadPickHit, cadSetTool: setTool });
 }

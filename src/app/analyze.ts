@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { esc } from '../core/html'
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -154,7 +154,7 @@ MW.axisFor = function axisFor(f: FeatureView, C: Control | null): AxisAnalysis {
     if (mi >= 0 && r.flag !== NOMINAL_MISSING) {
       const m = r.members![mi], many = r.members!.length > 1;
       const an = analyzeAxis(f.measured!, pts, { dir: m.dirW, point: m.nomW }, m.tol > 0 ? m.tol : null, 0,
-        `${f.name} · ${kindName(C.kind)} → ${C.datumIds.map(MW.nameOf).join('|')}${many ? ` · ${tt('hole {0} of {1}', mi + 1, r.members!.length)}${mi === r.worst ? ' · ' + tt('worst margin') : ''}` : ''}${C.mod ? ` · ${tt('tol')} ${MW.fmt(C.tolUp, 4)} + ${tt('bonus')} ${MW.fmt(m.bonus, 4)} = ${MW.fmt(m.tol, 4)}` : ''} · ${tt('margin')} ${MW.sgn(m.margin, 4)}${r.flag === NOMINAL_UNCONFIRMED ? ` · ⚠ ${tt('Nominal unconfirmed')}` : ''}`);
+        `${esc(f.name)} · ${kindName(C.kind)} → ${C.datumIds.map(MW.nameOf).join('|')}${many ? ` · ${tt('hole {0} of {1}', mi + 1, r.members!.length)}${mi === r.worst ? ' · ' + tt('worst margin') : ''}` : ''}${C.mod ? ` · ${tt('tol')} ${MW.fmt(C.tolUp, 4)} + ${tt('bonus')} ${MW.fmt(m.bonus, 4)} = ${MW.fmt(m.tol, 4)}` : ''} · ${tt('margin')} ${MW.sgn(m.margin, 4)}${r.flag === NOMINAL_UNCONFIRMED ? ` · ⚠ ${tt('Nominal unconfirmed')}` : ''}`);
       an.zone = m.dia; return an;
     }
   }
@@ -165,7 +165,7 @@ MW.axisFor = function axisFor(f: FeatureView, C: Control | null): AxisAnalysis {
   let nominal = c && DS.length ? axisNominal(c.kind, simulateDatums(DS, MW.ctx).feats, rb!.basic, f.measured!.normal, f, c.dia) : undefined;
   if (nominal && miss) nominal = { dir: nominal.dir };
   const an = analyzeAxis(f.measured!, pts, nominal, C && C.tolUp > 0 ? C.tolUp : null, 0,
-    `${f.name}${C ? ` · ${kindName(C.kind)}${c ? ` → ${c.datumIds!.map(MW.nameOf).join('|')}` : ''}` : ` · ${tt('vs. fitted axis')}`}${miss ? ` · ⚠ ${tt('Nominal missing')}` : rb?.unconfirmed.length ? ` · ⚠ ${tt('Nominal unconfirmed')}` : ''}`);
+    `${esc(f.name)}${C ? ` · ${kindName(C.kind)}${c ? ` → ${c.datumIds!.map(MW.nameOf).join('|')}` : ''}` : ` · ${tt('vs. fitted axis')}`}${miss ? ` · ⚠ ${tt('Nominal missing')}` : rb?.unconfirmed.length ? ` · ⚠ ${tt('Nominal unconfirmed')}` : ''}`);
   if (miss) { an.missing = true; an.tol = null; }
   else if (c?.kind === 'Position') {
     // the table value accounts for DOF the datums leave free, datum shift and Ⓜ/Ⓛ bonus → show the same zone and limit
@@ -428,7 +428,7 @@ MW.showDatumInfo = function showDatumInfo() {
   const fm = MW.featMap(), seqs = new Map<string, Feature[]>();
   for (const c of MW.state.controls) { const ds = (c.datumIds ?? []).map((i) => fm.get(i)).filter((d): d is Feature => !!d?.measured && !!d.datum); if (ds.length) seqs.set(ds.map((d) => d.id).join('|'), ds); }
   for (const f of MW.state.features) if (f.datum && f.measured && ![...seqs.values()].some((s) => s[0].id === f.id)) seqs.set(String(f.id), [f]);
-  const rows = [...seqs.values()].map((ds) => { const { info } = simulateDatums(ds, MW.ctx); return ds.map((d, i) => `<tr><td>${i === 0 ? ds.map((x) => x.datum).join('|') : ''}</td><td><b>${d.datum}</b> ${['primary', 'secondary', 'tertiary'][i] ? tt(['primary', 'secondary', 'tertiary'][i]) : ''}</td><td>${d.name}</td><td>${tt(info[i].method)}</td><td>${MW.fmt(info[i].shift, 4)}</td><td>${MW.fmt(info[i].tilt, 4)}</td></tr>`).join(''); }).join('');
+  const rows = [...seqs.values()].map((ds) => { const { info } = simulateDatums(ds, MW.ctx); return ds.map((d, i) => `<tr><td>${i === 0 ? ds.map((x) => x.datum).join('|') : ''}</td><td><b>${d.datum}</b> ${['primary', 'secondary', 'tertiary'][i] ? tt(['primary', 'secondary', 'tertiary'][i]) : ''}</td><td>${esc(d.name)}</td><td>${tt(info[i].method)}</td><td>${MW.fmt(info[i].shift, 4)}</td><td>${MW.fmt(info[i].tilt, 4)}</td></tr>`).join(''); }).join('');
   const el = MW.$('#help-view'); el.classList.remove('hidden');
   el.innerHTML = `<div class="rv-head"><b>ⓘ ${tt('Datum simulation')}</b> · ${MW.state.opts.datumAssoc === 'lsq' ? tt('Least squares (Gauss)') : tt('ISO 5459 (contact)')}<span style="flex:1"></span><button class="btn" data-doc-link title="${tt('Explain the datum simulation')}">?</button><button class="btn" id="hv-close" title="${tt('Close')}">✕</button></div>
     <div class="rv-body"><table class="tbl"><thead><tr><th>${tt('DRF')}</th><th>${tt('Datum')}</th><th>${tt('Feature')}</th><th>${tt('Association')}</th><th title="${tt('Distance of the simulated datum from the least-squares fit (along the normal for planes, radial for axes)')}">${tt('Shift')} [mm]</th><th title="${tt('Angle between the simulated datum and the least-squares fit')}">${tt('Tilt')} [°]</th></tr></thead><tbody>${rows || `<tr><td colspan="6">${tt('No datums defined yet.')}</td></tr>`}</tbody></table></div>`;

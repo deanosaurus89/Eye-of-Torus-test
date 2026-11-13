@@ -132,6 +132,7 @@ import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalAtPo
 import { edgeWindowMm } from '../ui/cadpick';
 import type { FitMode, DimComp, DistMode, ConMode, AnchorMode, Mode, FitParamsUI, FeatureView, PreviewAux, Preview, V3, CurveView, PeTool, SampleInfo, AnKind, CposView, AnResult, DialogProvider, PointMark, CsField } from './types';
 import { MW } from './mw';
+import { assignMwApp } from './appapi';
 
 
 // ---- Automatik für übersprungene Schritte
@@ -239,8 +240,8 @@ MW.startTraining = function startTraining() {
     { title: tt('Done! 🎉'), text: tt('The hole is now toleranced with <b>⌖ Ø0.1 | A | B | C</b>. The datum flags appear in the tree and in the annotations. Datums can be renamed (letters swapped) or removed in the Dialog – dependent controls are then flagged.'),
       enter: () => { if (MW.isPhone()) MW.togglePanel('table', false); MW.viewer.view('iso'); } },
   ];
-  MW.tour = new Tour(tt('Training: datums'), steps, () => { MW.tour = null; (window as any).__app.tour = null; });
-  (window as any).__app.tour = MW.tour;
+  MW.tour = new Tour(tt('Training: datums'), steps, () => { MW.tour = null; assignMwApp({ tour: null }); });
+  assignMwApp({ tour: MW.tour });
   MW.tour.start();
 }
 

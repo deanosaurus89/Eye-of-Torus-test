@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { esc } from '../core/html'
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -187,7 +187,7 @@ MW.datumSlots = function datumSlots(c: Control, f: FeatureView, after: () => voi
     const sel = document.createElement('select'); sel.className = 'dslot' + (i === 0 && !ids.length ? ' req' : ''); sel.dataset.slot = String(i);
     sel.title = tt('{0} datum (drawing order). Only datums defined in the tree are listed', NAMES[i]);
     const avail = MW.datumFeatures().filter((d) => d.id !== f.id && !ids.slice(0, i).includes(d.id));
-    sel.innerHTML = `<option value="">${NAMES[i]}…</option>` + avail.map((d) => `<option value="${d.id}" ${ids[i] === d.id ? 'selected' : ''}>${d.datum} · ${d.name}</option>`).join('');
+    sel.innerHTML = `<option value="">${NAMES[i]}…</option>` + avail.map((d) => `<option value="${d.id}" ${ids[i] === d.id ? 'selected' : ''}>${d.datum} · ${esc(d.name)}</option>`).join('');
     sel.onchange = () => { const v = sel.value ? +sel.value : null, n = ids.slice(0, i), mods = (c.datumMods ?? []).slice(0, i);
       if (v != null) { n.push(v); mods.push(null); for (const id of ids.slice(i + 1)) if (id !== v) { n.push(id); mods.push(null); } }
       if (!n.length) { MW.toast(tt('A datum control needs at least a primary datum.')); after(); return; }
@@ -283,9 +283,9 @@ MW.czButton = function czButton(c: Control, after: () => void): HTMLButtonElemen
 /** Per-hole table of a Position control (pattern and/or Ⓜ/Ⓛ): Ø, permitted t (+bonus), margin; worst-margin hole marked. */
 MW.membersHtml = function membersHtml(c: Control, r: ControlResult, open = false): string {
   const M = r.members; if (!M || (M.length < 2 && !c.mod)) return '';
-  const rows = M.map((m, i) => `<tr class="${i === r.worst ? 'worst' : ''}${m.margin < 0 ? ' nio' : ''}"><td>${i === r.worst ? '▶ ' : ''}${m.name}</td><td>${MW.fmt(m.dia, 4)}</td>${c.mod ? `<td title="${MW.bonusTip(m.bx)}">${m.bx ? (m.bx.beyond ? '⚠ ' : '') + MW.fmt(m.bx.ms, 4) : '—'}</td>` : ''}<td>${MW.fmt(c.tolUp, 4)}${c.mod ? ` + ${MW.fmt(m.bonus, 4)}` : ''}</td><td>${MW.fmt(m.tol, 4)}</td><td>${MW.sgn(m.margin, 4)}</td></tr>`).join('');
+  const rows = M.map((m, i) => `<tr class="${i === r.worst ? 'worst' : ''}${m.margin < 0 ? ' nio' : ''}"><td>${i === r.worst ? '▶ ' : ''}${esc(m.name)}</td><td>${MW.fmt(m.dia, 4)}</td>${c.mod ? `<td title="${MW.bonusTip(m.bx)}">${m.bx ? (m.bx.beyond ? '⚠ ' : '') + MW.fmt(m.bx.ms, 4) : '—'}</td>` : ''}<td>${MW.fmt(c.tolUp, 4)}${c.mod ? ` + ${MW.fmt(m.bonus, 4)}` : ''}</td><td>${MW.fmt(m.tol, 4)}</td><td>${MW.sgn(m.margin, 4)}</td></tr>`).join('');
   const w = M[r.worst ?? 0];
-  return `<details class="pm" ${open ? 'open' : ''}><summary title="${tt('Per hole: measured position Ø, permitted tolerance (t + bonus from Ⓜ/Ⓛ) and margin = permitted − measured. ▶ = hole with the smallest margin (decides OK/NOK)')}">${M.length > 1 ? tt('{0} holes', M.length) + ' · ' : ''}${M.length > 1 ? tt('worst margin') : tt('margin')} ${MW.sgn(w.margin, 4)}${M.length > 1 ? ` (${w.name})` : ''}</summary>
+  return `<details class="pm" ${open ? 'open' : ''}><summary title="${tt('Per hole: measured position Ø, permitted tolerance (t + bonus from Ⓜ/Ⓛ) and margin = permitted − measured. ▶ = hole with the smallest margin (decides OK/NOK)')}">${M.length > 1 ? tt('{0} holes', M.length) + ' · ' : ''}${M.length > 1 ? tt('worst margin') : tt('margin')} ${MW.sgn(w.margin, 4)}${M.length > 1 ? ` (${esc(w.name)})` : ''}</summary>
     <table><thead><tr><th>${tt('Hole')}</th><th title="${tt('Position Ø (measured)')}">${tt('Pos. Ø')}</th>${c.mod ? `<th title="${tt('Mating size used for the bonus (hover a value for details)')}">${tt('size Ø')}</th>` : ''}<th>t${c.mod ? ' + ' + tt('bonus') : ''}</th><th>${tt('permitted')}</th><th>${tt('margin')}</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 

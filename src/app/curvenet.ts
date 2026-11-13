@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { esc } from '../core/html'
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -182,7 +182,7 @@ MW.curveClick = async function curveClick(x: number, y: number): Promise<boolean
     MW.curveSnapshot(); const i = MW.state.curves.indexOf(c);
     const b = { id: MW.state.nextCurve, name: `${MW.CURVE_NAME[c.kind]} ${MW.state.nextCurve++}`, visible: true, ...r.curves[1] };
     Object.assign(c, r.curves[0], { kind: c.kind, closed: false }); b.kind = c.kind; MW.state.curves.splice(i + 1, 0, b);
-    MW.cv.edit = null; await MW.updateLayout(); MW.toast(`✔ ${c.name} geteilt → ${c.name}, ${b.name}`); MW.renderAll(); return true;
+    MW.cv.edit = null; await MW.updateLayout(); MW.toast(`✔ ${esc(c.name)} geteilt → ${esc(c.name)}, ${b.name}`); MW.renderAll(); return true;
   }
   if (c && MW.cv.edit === 'join' && h.curveId !== c.id) {
     const o = MW.curveById(h.curveId)!; MW.curveSnapshot();
@@ -317,7 +317,7 @@ MW.renderCurveOpts = function renderCurveOpts(d: HTMLElement) {
 MW.renderCurveSel = function renderCurveSel(d: HTMLElement, c: CurveView) {
   const E = (m: string, t: string, l: string) => `<button class="btn ${MW.cv.edit === m ? 'on primary' : ''}" data-ce="${m}" title="${t}">${l}</button>`;
   const hint: Record<string, string> = { insert: 'Tap on the curve to insert a control point there.', delpt: 'Tap on a control point to remove it.', split: 'Tap on the curve where it should be split.', join: 'Tap on the second curve; the nearest ends are joined across the mesh.' };
-  d.innerHTML = `<h3>〰 ${c.name}</h3>${MW.kv([[tt('Type'), MW.CURVE_NAME[c.kind]], [tt('Length'), c.length.toFixed(2) + ' mm'], [tt('Control points'), String(c.ctrl.length)], [tt('Degree'), '3 (B-spline)'], [tt('Closed'), c.closed ? tt('yes') : tt('no')]] as any)}
+  d.innerHTML = `<h3>〰 ${esc(c.name)}</h3>${MW.kv([[tt('Type'), MW.CURVE_NAME[c.kind]], [tt('Length'), c.length.toFixed(2) + ' mm'], [tt('Control points'), String(c.ctrl.length)], [tt('Degree'), '3 (B-spline)'], [tt('Closed'), c.closed ? tt('yes') : tt('no')]] as any)}
     <p class="note">${MW.cv.edit ? tt(hint[MW.cv.edit]) : tt('Drag control points (white) – they snap onto the mesh.')}</p>
     <div class="row">${E('insert', tt('Insert control point'), '+ ' + tt('Point'))}${E('delpt', tt('Delete control point'), '− ' + tt('Point'))}${E('split', tt('Split curve'), '✂ ' + tt('Split'))}${E('join', tt('Join with another curve'), '⛓ ' + tt('Join'))}</div>
     <div class="row"><button class="btn" id="cv-del">✕ ${tt('Delete')}</button><button class="btn" id="cv-und" ${MW.cv.undo.length ? '' : 'disabled'}>↶ ${tt('Undo')}</button><button class="btn" id="cv-close">${tt('Done')}</button></div>`;

@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { esc } from '../core/html'
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -227,7 +227,7 @@ MW.csSelect = function csSelect(id: number) { MW.state.csSel = id; MW.state.sel 
 
 MW.featOptions = function featOptions(step: 'primary' | 'secondary' | 'tertiary' | 'origin', cur: number | null) {
   return `<option value="">—</option>` + MW.state.features.filter((f) => f.type !== 'Abstand' && usableAs(f.type, step))
-    .map((f) => `<option value="${f.id}" ${f.id === cur ? 'selected' : ''}>${f.name} (${typeName(f.type)})</option>`).join('');
+    .map((f) => `<option value="${f.id}" ${f.id === cur ? 'selected' : ''}>${esc(f.name)} (${typeName(f.type)})</option>`).join('');
 }
 
 /** Translations a step's feature can lock (logical defaults): plane → along its own axis; axis (cylinder/cone/line) →
@@ -260,7 +260,7 @@ MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
       ${k !== 't' ? `<button class="btn cs-flip" data-flip="${k}" title="${tt('Flip this axis (reverse direction)')}">⇅ ${tt('Flip')}</button>` : ''}</div>
     <p class="note">${note}</p>${MW.dofSection(cs, k)}`; };
   d.innerHTML = `<h3>${ICON.csys} ${e.orig ? tt('Edit coordinate system') : tt('New coordinate system (3-2-1)')}</h3>
-    <div class="row"><label>${tt('Name')}</label><input id="cs-name" value="${cs.name.replace(/"/g, '&quot;')}"></div>
+    <div class="row"><label>${tt('Name')}</label><input id="cs-name" value="${esc(cs.name)}"></div>
     <div class="cs-dof ${r.error ? 'err' : r.dof === 6 ? 'ok' : ''}">${tt('DOF locked')} <b>${r.error ? '—' : r.dof}/6</b>${r.error ? ` · ⚠ ${tt(r.error)}` : ''}${r.warnings.map((w: string) => `<div class="note">⚠ ${tt(w)}</div>`).join('')}</div>
     <p class="note">${tt('Three slots like a datum system: pick a geometry for Primary, Secondary and Tertiary (3D view, tree or list). Axes get smart defaults – primary plane normal → +Z out of the material, secondary → X, tertiary → the remaining axis; the triad in the 3D view follows after every step. Adjust with Flip / Rotate 90°.')}</p>
     ${slot('p', 1, tt('Primary'), tt('Plane: normal · cylinder, cone, line: axis. Locks 2 rotations.'))}
@@ -300,7 +300,7 @@ MW.csSpec = function csSpec(): CtxSpec {
   const e = MW.state.csEdit!, r = MW.csResult(e.draft);
   const chips = (['p', 's', 't'] as const).map((k) => {
     const ref = MW.slotRef(e.draft, k), id = ref.fid;
-    return `<button data-csf="${k}" class="cp-chip ${e.field === k ? 'on' : ''}" title="${MW.csFieldName(k)}">${k === 'p' ? '1' : k === 's' ? '2' : '3'}: ${id != null ? MW.nameOf(id) + ` <small>${ref.flip ? '−' : '+'}${ref.axis}</small>` : '…'}</button>`; }).join('')
+    return `<button data-csf="${k}" class="cp-chip ${e.field === k ? 'on' : ''}" title="${MW.csFieldName(k)}">${k === 'p' ? '1' : k === 's' ? '2' : '3'}: ${id != null ? esc(MW.nameOf(id)) + ` <small>${ref.flip ? '−' : '+'}${ref.axis}</small>` : '…'}</button>`; }).join('')
     + `<button data-csrot class="cp-chip" title="${tt('Rotate the system by 90° about the primary axis')}">⟳ 90°</button>`;
   return {
     title: `${ICON.csys} ${e.draft.name}`,
@@ -317,13 +317,13 @@ MW.renderCsDialog = function renderCsDialog(d: HTMLElement) {
   const id = MW.state.csSel!, cs = MW.csById(id), r = cs ? MW.csResult(cs) : null, fr = cs ? r!.frame : null;
   const v3 = (v: number[]) => v.map((x) => x.toFixed(4)).join('  ');
   const def: [string, string][] = cs ? [
-    [tt('Primary'), `${MW.nameOf(cs.primary.fid)} → ${cs.primary.flip ? '−' : '+'}${cs.primary.axis}`],
-    [tt('Secondary'), `${MW.nameOf(cs.secondary.fid)} → ${cs.secondary.flip ? '−' : '+'}${cs.secondary.axis}`],
-    ...(['X', 'Y', 'Z'] as Axis[]).map((a) => [tt('Origin {0}', a), `${MW.nameOf(cs.origin[a].fid)}${cs.origin[a].off ? ` ${MW.sgn(cs.origin[a].off, 3)} mm` : ''}`] as [string, string]),
+    [tt('Primary'), `${esc(MW.nameOf(cs.primary.fid))} → ${cs.primary.flip ? '−' : '+'}${cs.primary.axis}`],
+    [tt('Secondary'), `${esc(MW.nameOf(cs.secondary.fid))} → ${cs.secondary.flip ? '−' : '+'}${cs.secondary.axis}`],
+    ...(['X', 'Y', 'Z'] as Axis[]).map((a) => [tt('Origin {0}', a), `${esc(MW.nameOf(cs.origin[a].fid))}${cs.origin[a].off ? ` ${MW.sgn(cs.origin[a].off, 3)} mm` : ''}`] as [string, string]),
     [tt('DOF locked'), r!.error ? '—' : `${r!.dof}/6`]] : [[tt('Definition'), tt('global machine/data coordinates')]];
   const geo: [string, string][] = fr ? [[tt('Origin'), v3(fr.o)], ['X', v3(fr.R[0])], ['Y', v3(fr.R[1])], ['Z', v3(fr.R[2])]] : cs ? [] : [[tt('Origin'), '0  0  0']];
-  d.innerHTML = `<h3>${ICON.csys} ${cs ? cs.name : tt('Global (WCS)')} ${MW.state.activeCs === (cs ? id : null) ? `<span class="sub">● ${tt('active')}</span>` : ''}</h3>
-    ${cs ? `<div class="row"><label>${tt('Name')}</label><input id="csd-name" value="${cs.name.replace(/"/g, '&quot;')}"></div>` : ''}
+  d.innerHTML = `<h3>${ICON.csys} ${cs ? esc(cs.name) : tt('Global (WCS)')} ${MW.state.activeCs === (cs ? id : null) ? `<span class="sub">● ${tt('active')}</span>` : ''}</h3>
+    ${cs ? `<div class="row"><label>${tt('Name')}</label><input id="csd-name" value="${esc(cs.name)}"></div>` : ''}
     ${r?.error ? `<div class="cs-dof err">⚠ ${tt(r.error)}</div>` : ''}${r?.warnings.map((w: string) => `<div class="note">⚠ ${tt(w)}</div>`).join('') ?? ''}
     ${MW.kv(def)}${geo.length ? `<h4>${tt('In global coordinates')}</h4>${MW.kv(geo)}` : ''}
     <div class="row">${MW.state.activeCs === (cs ? id : null) ? '' : `<button class="btn primary" id="csd-act">● ${tt('Activate')}</button>`}${cs ? `<button class="btn" id="csd-edit">✎ ${tt('Edit …')}</button>` : ''}
@@ -397,7 +397,7 @@ MW.renderCsIndicator = function renderCsIndicator() {
       if (performance.now() - MW.lastCanvasPointer < 500) { e.preventDefault(); e.stopPropagation(); return; }
       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
       const items: [string, () => void][] = [[`${MW.state.activeCs == null ? '● ' : '○ '}${tt('Global (WCS)')}`, () => MW.csActivate(null)],
-        ...MW.state.csys.map((c) => [`${MW.state.activeCs === c.id ? '● ' : '○ '}${c.name}`, () => MW.csActivate(c.id)] as [string, () => void]), [`＋ ${tt('New 3-2-1 …')}`, () => MW.csNew()]];
+        ...MW.state.csys.map((c) => [`${MW.state.activeCs === c.id ? '● ' : '○ '}${esc(c.name)}`, () => MW.csActivate(c.id)] as [string, () => void]), [`＋ ${tt('New 3-2-1 …')}`, () => MW.csNew()]];
       MW.ctxMenu.className = 'ctx-menu';
       MW.ctxMenu.innerHTML = items.map((it, i) => `<button data-i="${i}">${it[0]}</button>`).join('');
       (MW.ctxMenu as Element).querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => { MW.ctxMenu.classList.add('hidden'); items[+b.dataset.i!][1](); }));
