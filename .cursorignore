@@ -1,3 +1,6 @@
-# Omit regenerable test STLs from the Cursor app publish pack (upload size).
-# On main these files stay in git; this publish branch drops them from the index only.
+# Keep Cursor app publish packs focused on runtime (security scan + size).
+# On main these trees stay in git; this publish branch drops them from the index only.
+/e2e/
+/tests/
+/scripts/
 tests/fixtures/samples/*.stl.gz

@@ -393,7 +393,7 @@ MW.renderDialog = function renderDialog() {
 }
 
 MW.renderModelDialog = function renderModelDialog(d: HTMLElement) {
-  d.innerHTML = `<h3>${ICON.mesh} ${tt('Polygon model')}</h3>${MW.kv([[tt('Name'), MW.state.data!.name], [tt('Points'), MW.state.data!.vertexCount.toLocaleString('en-US')], [tt('Triangles'), MW.state.data!.triCount.toLocaleString('en-US')], [tt('Edits'), MW.pe.edits.length ? MW.pe.edits.join(' → ') : tt('original')]])}
+  d.innerHTML = `<h3>${ICON.mesh} ${esc(MW.state.data!.name)}</h3><p class="note">${tt('Polygon model')}</p>${MW.kv([[tt('Points'), MW.state.data!.vertexCount.toLocaleString('en-US')], [tt('Triangles'), MW.state.data!.triCount.toLocaleString('en-US')], [tt('Edits'), MW.pe.edits.length ? MW.pe.edits.join(' → ') : tt('original')]])}
     <h4>${tt('Display')}</h4><div class="row chk"><label><input type="checkbox" id="md-vis" ${MW.state.modelVisible ? 'checked' : ''}> ${tt('Visible')}</label></div>
     <div class="row" title="${tt('Data object transparency. Separate from the CAD model.')}"><label><input type="checkbox" id="md-trans" ${MW.viewTrans.on ? 'checked' : ''}> ${tt('Transparent')}</label> <input type="range" id="md-trans-a" min="5" max="95" step="5" value="${MW.viewTrans.amt}"></div>
     <p class="note">${tt('Start ribbon › Features: choose a type (or Auto), click on the mesh, check the preview in the Action Bar and confirm with ✓.')}</p>
