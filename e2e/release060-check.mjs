@@ -3,11 +3,13 @@
 // Does not touch model-lock baselines.
 // node e2e/release060-check.mjs [URL|-] [--shots dir]
 import { chromium } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+const STL = requireFixture('beispielteil.stl.gz');
 const argv = process.argv.slice(2);
 const shotAt = argv.indexOf('--shots');
 const shotDir = shotAt >= 0 ? argv[shotAt + 1] : '';
@@ -15,7 +17,6 @@ const args = argv.filter((a, i) => a !== '--shots' && (shotAt < 0 || i !== shotA
 let BASE = args[0] && args[0] !== '-' ? args[0] : null, srv = null;
 if (!BASE) { BASE = 'http://localhost:8792/'; srv = spawn('npx', ['serve', '-l', '8792', 'dist'], { stdio: 'ignore' }); await sleep(2500); }
 if (shotDir) mkdirSync(shotDir, { recursive: true });
-const STL = fileURLToPath(new URL('../public/samples/beispielteil.stl.gz', import.meta.url));
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });

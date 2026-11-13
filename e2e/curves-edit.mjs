@@ -3,7 +3,7 @@
 import { chromium, webkit, devices } from 'playwright';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-let URL = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : null, srv = null; const PH = process.argv[3] === 'iphone', KEY = process.argv[4] || 'flansch';
+let URL = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : null, srv = null; const PH = process.argv[3] === 'iphone', KEY = process.argv[4] || 'formdemo';
 if (!URL) { URL = 'http://localhost:8769/'; srv = spawn('npx', ['serve', '-l', '8769', 'dist'], { stdio: 'ignore' }); await sleep(2500); }
 const b = PH ? await webkit.launch() : await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await (await b.newContext(PH ? { ...devices['iPhone 14 Pro'] } : { viewport: { width: 1500, height: 900 } })).newPage();

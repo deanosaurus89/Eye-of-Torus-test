@@ -277,11 +277,14 @@ describe('2026.0.54 plane trim on the CAD sample', () => {
     expect(closed).toBeLessThanOrEqual(pairs);
   }, 180000);
 
-  it('documents that the training part is a scan mesh, not a trimmed CAD solid', () => {
+  it('ships exactly the three sample parts, including the CAD surface model', () => {
     const idx = JSON.parse(fs.readFileSync('public/samples/index.json', 'utf8')) as { key: string; file: string; cad?: boolean }[];
-    const train = idx.find((s) => s.key === 'beispielteil')!;
-    expect(train.file.endsWith('.stl') || train.file.endsWith('.stl.gz')).toBe(true);
-    expect(train.cad).toBeFalsy();
-    expect(idx.some((s) => s.cad && s.file.includes('cad-sample'))).toBe(true);
+    expect(idx.map((s) => s.key).sort()).toEqual(['cadsample', 'formdemo', 'multifeature']);
+    expect(idx.find((s) => s.key === 'formdemo')!.file).toBe('formdemo.stl.gz');
+    expect(idx.find((s) => s.key === 'multifeature')!.file).toBe('multifeature.stl.gz');
+    const cad = idx.find((s) => s.key === 'cadsample')!;
+    expect(cad.cad).toBe(true);
+    expect(cad.file).toContain('cad-sample');
+    for (const gone of ['beispielteil', 'flansch', 'inseldemo']) expect(idx.some((s) => s.key === gone)).toBe(false);
   });
 });

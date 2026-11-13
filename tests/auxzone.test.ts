@@ -2,7 +2,7 @@
 // (aux.ts) and the live display (zoneLoops) use the same distance function; on the demo part the ring/band keeps the size.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { readSample, samplePath } from './samplePath';
+import { readSample, sampleExists } from './samplePath';
 import { parseSTL } from '../src/core/io';
 import { MeshTopology } from '../src/core/region';
 import { extractWithAuxPlane } from '../src/core/aux';
@@ -27,7 +27,9 @@ describe('zone geometry', () => {
   });
 });
 
-describe('ring / band zone on the demo part', () => {
+const hasTrain = sampleExists('beispielteil.stl.gz');
+describe.skipIf(!hasTrain)('ring / band zone on the demo part', () => {
+  if (!hasTrain) return;
   const buf = readSample('beispielteil.stl.gz');
   const mesh = parseSTL(buf, 'beispielteil'), topo = new MeshTopology(mesh);
   const seed = (pt: Vec3) => { let best = -1, bd = Infinity; const P = mesh.positions, F = mesh.indices;

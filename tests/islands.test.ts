@@ -2,7 +2,7 @@
 // default, “not an island” includes one again, “refine” grows/shrinks its excluded zone. Islands demo part.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { samplePath } from './samplePath';
+import { sampleExists, samplePath } from './samplePath';
 import { parseByName } from '../src/core/io';
 import { MeshTopology, gather } from '../src/core/region';
 import { autoExtract } from '../src/core/aux';
@@ -11,7 +11,9 @@ import { freezeBoundary } from '../src/core/frozen';
 import { fitType } from '../src/core/fit';
 import type { Vec3 } from '../src/core/linalg';
 
-describe('Islands at creation (inseldemo)', () => {
+const hasIslands = sampleExists('inseldemo.stl.gz');
+describe.skipIf(!hasIslands)('Islands at creation (inseldemo)', () => {
+  if (!hasIslands) return;
   const buf = readFileSync(samplePath('inseldemo.stl.gz'));
   const mesh = parseByName('inseldemo.stl.gz', buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
   const topo = new MeshTopology(mesh), P = mesh.positions, F = mesh.indices;

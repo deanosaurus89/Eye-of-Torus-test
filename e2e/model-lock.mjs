@@ -7,14 +7,15 @@
 // e2e/baseline/model-lock-0.27.mw3d) loads to the identical snapshot (migration).
 // Aufruf: node e2e/model-lock.mjs [URL|-] [--baseline]
 import { chromium } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
+const STL = requireFixture('beispielteil.stl.gz');
 const args = process.argv.slice(2), BASELINE = args.includes('--baseline'), pos = args.filter((a) => !a.startsWith('--'));
 let BASE = pos[0] && pos[0] !== '-' ? pos[0] : null, srv = null;
 if (!BASE) { BASE = 'http://localhost:8772/'; srv = spawn('npx', ['serve', '-l', '8772', 'dist'], { stdio: 'ignore' }); await sleep(2500); }
-const STL = fileURLToPath(new URL('../public/samples/beispielteil.stl.gz', import.meta.url));
 const SNAP = fileURLToPath(new URL('./baseline/model-lock.json', import.meta.url)); // current behaviour (re-recorded at 0.30: raw fit at Create)
 const SNAP27 = fileURLToPath(new URL('./baseline/model-lock-0.27.json', import.meta.url)); // what the 0.27 file must load to
 const OLD = fileURLToPath(new URL('./baseline/model-lock-0.27.mw3d', import.meta.url));

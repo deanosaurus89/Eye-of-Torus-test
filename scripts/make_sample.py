@@ -63,7 +63,7 @@ def write_stl(path,tris):
     n=np.cross(tris[:,1]-tris[:,0],tris[:,2]-tris[:,0]); n/=np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-12)
     dt=np.dtype([("n","<f4",3),("v","<f4",(3,3)),("a","<u2")]); a=np.zeros(len(tris),dt); a["n"]=n; a["v"]=tris
     with open(path,"wb") as f: f.write(b"metrology sample".ljust(80,b" ")); f.write(struct.pack("<I",len(tris))); f.write(a.tobytes())
-out=sys.argv[1] if len(sys.argv)>1 else "public/samples"
+out=sys.argv[1] if len(sys.argv)>1 else "tests/fixtures/samples"
 # Messteil: Bohrung D12.08 (Soll 12), Bolzen +0.05 in X. 0.36: isotropes Netz ~0,5 mm statt CAD-Splitter (Nadeldreiecke).
 V,T=mesh(part(12.08,0.05),0.003)
 V,T=scanify(V,T,0.5,1)

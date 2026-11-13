@@ -21,26 +21,6 @@
   "thumb": "thumb-multifeature.jpg"
  },
  {
-  "key": "flansch",
-  "name": "Shaft/flange",
-  "file": "flansch.stl.gz",
-  "kind": "Scan-ähnlich (isotropes Netz)",
-  "description": "Rotationsteil: Flansch Ø110 × 16 mit Teilkreis 6 × Ø10 auf Ø85, Welle Ø50 mit Torus-Einstich, Absatz Ø36, Kegel 53,13°, Zapfen Ø24, Bohrung Ø16 – alle koaxial zur Z-Achse.",
-  "triangles": 304374,
-  "bytes": 11094837,
-  "thumb": "thumb-flansch.jpg"
- },
- {
-  "key": "inseldemo",
-  "name": "Islands demo (bolt circle)",
-  "file": "inseldemo.stl.gz",
-  "kind": "Synthetic scan (plate with bolt circle)",
-  "description": "Plate 80 × 60 × 10: bolt circle 6 × Ø8 on PCD 40 – three holes with raised rims, one with a spatter ring – centre bore Ø14, a local bump, a flat swell and a scan gap. For plane “All inside boundary”: islands and smoothed boundary.",
-  "triangles": 168102,
-  "bytes": 4236740,
-  "thumb": "thumb-inseldemo.jpg"
- },
- {
   "key": "cadsample",
   "name": "CAD surface model (IGES)",
   "file": "cad-sample.igs.gz",
@@ -50,15 +30,5 @@
   "bytes": 1034575,
   "thumb": "thumb-cadsample.jpg",
   "cad": true
- },
- {
-  "key": "beispielteil",
-  "name": "Training part",
-  "file": "beispielteil.stl.gz",
-  "kind": "Scan-like (isotropic mesh ~0.5 mm, noise σ 8 µm)",
-  "description": "Block 100 × 60 × 20: Bohrungen Ø12/Ø6, Langloch, Bolzen, Kegel, Kugel, Torus. Für den Trainingsmodus.",
-  "triangles": 183612,
-  "bytes": 7071890,
-  "thumb": "thumb-beispielteil.jpg"
  }
 ]

@@ -1,6 +1,6 @@
 // Step 1 (0.28): typed circle Click & grow tapped roughly at the rim (plane or wall near the edge) must give hole-wall
 // AND aux-plane points – as robust as Auto.
-import { readSample, samplePath } from './samplePath';
+import { readSample, sampleExists } from './samplePath';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseSTL } from '../src/core/io';
@@ -8,11 +8,11 @@ import { MeshTopology } from '../src/core/region';
 import { extractAtRim, autoExtract } from '../src/core/aux';
 import type { Vec3 } from '../src/core/linalg';
 
-const buf = readSample('beispielteil.stl.gz');
-const mesh = parseSTL(buf, 'beispielteil');
-const topo = new MeshTopology(mesh);
-const NT = mesh.indices.length / 3, CEN = new Float32Array(3 * NT);
-for (let t = 0; t < NT; t++) for (let j = 0; j < 3; j++) CEN[3 * t + j] = (mesh.positions[3 * mesh.indices[3 * t] + j] + mesh.positions[3 * mesh.indices[3 * t + 1] + j] + mesh.positions[3 * mesh.indices[3 * t + 2] + j]) / 3;
+const hasTrain = sampleExists('beispielteil.stl.gz');
+const mesh = hasTrain ? parseSTL(readSample('beispielteil.stl.gz'), 'beispielteil') : null as any;
+const topo = hasTrain ? new MeshTopology(mesh) : null as any;
+const NT = hasTrain ? mesh.indices.length / 3 : 0, CEN = new Float32Array(3 * NT);
+if (hasTrain) for (let t = 0; t < NT; t++) for (let j = 0; j < 3; j++) CEN[3 * t + j] = (mesh.positions[3 * mesh.indices[3 * t] + j] + mesh.positions[3 * mesh.indices[3 * t + 1] + j] + mesh.positions[3 * mesh.indices[3 * t + 2] + j]) / 3;
 function seedTri(pt: Vec3, nrm: Vec3) {
   const fn = mesh.faceNormals!; let best = -1, bd = Infinity;
   for (let t = 0; t < NT; t++) {
@@ -24,7 +24,7 @@ function seedTri(pt: Vec3, nrm: Vec3) {
 }
 
 const DBG = !!process.env.DBG;
-describe('Typed circle at the rim (Click & grow, pick radius)', () => {
+describe.skipIf(!hasTrain)('Typed circle at the rim (Click & grow, pick radius)', () => {
   const holes: [number, number, number, number, number][] = [[85, 10, 3, 20, 1], [85, 10, 3, 0, -1], [20, 20, 6.04, 20, 1], [20, 20, 6.04, 0, -1]];
   for (const pickR of (process.env.PICKS ?? "0,1.5").split(",").map(Number)) it(`pick r ${pickR || 'auto'}: all rim taps give circle + aux plane`, () => {
     const fails: string[] = [];

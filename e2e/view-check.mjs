@@ -3,6 +3,7 @@
 // Transparency is one stored setting: with nothing stored the data object is opaque, and ⚙ › Transparent toggles it.
 // Aufruf: node e2e/view-check.mjs [URL|-]
 import { chromium, devices } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 const url = (process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : null) ?? process.env.APPURL ?? null;
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 let srv = null; let base = url;
@@ -12,7 +13,7 @@ for (const [n, opt] of [['desktop', { viewport: { width: 1400, height: 900 } }],
   const ctx = await b.newContext(opt); await ctx.addInitScript(() => { localStorage.removeItem('mw3d-trans'); });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(base + '?nodemo'); await p.waitForTimeout(2000);
-  await p.setInputFiles('#file', 'public/samples/beispielteil.stl.gz');
+  await p.setInputFiles('#file', requireFixture('beispielteil.stl.gz'));
   await p.waitForSelector('#unit-dlg', { timeout: 120000 }); await p.click('#unit-dlg [data-ok]'); await p.waitForTimeout(4000);
   await p.evaluate(() => document.querySelector('#whatsnew')?.remove());
   const op = () => p.evaluate(() => { const m = window.__app.viewer.model.material; return +(Array.isArray(m) ? m[0] : m).opacity.toFixed(2); });

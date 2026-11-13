@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.66', date: '2026-11-13', items: [
+    'Beispielteile reduziert für Veröffentlichung. Load sample keeps three parts: Form deviation demo, Multi-Feature plate, and the CAD surface model. The training block, shaft/flange and islands demo are no longer shipped.',
+  ] },
   { version: '2026.0.65', date: '2026-11-13', items: [
     'Veröffentlichungsfähigkeit/Sicherheit, keine Funktionsänderung. The two large test scans are no longer in git, so the publish pack does not grow them back. The training sample is stored gzipped.',
     'Names and labels that are written into the page are escaped. A stored name cannot carry tags. A check fails if a new name or label is interpolated into HTML without esc().',

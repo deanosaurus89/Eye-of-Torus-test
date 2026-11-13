@@ -2,11 +2,12 @@
 // not the clicked-point highlight. Cone, cylinder, sphere and torus.
 // Aufruf: node e2e/geom046-check.mjs
 import { chromium } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const STL = fileURLToPath(new URL('../public/samples/beispielteil.stl.gz', import.meta.url));
+const STL = requireFixture('beispielteil.stl.gz');
 const port = 4186;
 const srv = spawn('npx', ['vite', '--port', String(port), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
 const srvLog = [];

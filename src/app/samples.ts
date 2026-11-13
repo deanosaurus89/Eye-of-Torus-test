@@ -151,8 +151,8 @@ MW.loadSample = async function loadSample(s: SampleInfo) {
 MW.openSamples = async function openSamples() {
   const d = MW.$('#sample-dialog');
   if (!MW.samples) { try { MW.samples = await (await fetch('./samples/index.json')).json(); } catch { MW.samples = []; } }
-  const std = MW.samples!.find((s) => s.key === 'beispielteil');
-  if (MW.tour && std) { MW.loadSample(std); return; } // Trainingsmodus: immer das Standard-Beispielteil direkt laden
+  const std = MW.samples!.find((s) => s.key === 'beispielteil') ?? MW.samples!.find((s) => s.default);
+  if (MW.tour && std) { MW.loadSample(std); return; } // Trainingsmodus: Beispielteil, sonst das Standard-Demoteil
   d.innerHTML = `<div class="rv-head"><b>${tt('Load sample part')}</b><span class="note">${tt('Demo measurement data (scan/CT-like) – nominal geometry in samples/*.json')}</span><span style="flex:1"></span><button class="btn" id="sd-close" title="${tt('Close')}">✕</button></div>
     <div class="sd-grid">${MW.samples!.filter((s) => !s.hidden).map((s) => `<button class="sample-card" data-key="${s.key}"><img src="./samples/${s.thumb}" alt="" loading="lazy"><span class="sc-t">${esc(s.name)}</span>
       <span class="sc-d">${esc(s.description)}</span><span class="sc-m">${s.kind} · ${(s.triangles / 1000).toFixed(0)} k ${tt('triangles')} · ${(s.bytes / 1048576).toFixed(1)} MB</span></button>`).join('')}</div>`;

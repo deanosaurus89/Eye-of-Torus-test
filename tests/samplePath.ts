@@ -1,7 +1,10 @@
-// Demo parts live in public/samples. The two large test scans (pruefplatte, freiform) are local
-// only: they are gitignored so the publish pack stays small. Regenerate with
+// Shipped demo parts live in public/samples (formdemo, multifeature, cad-sample).
+// Larger meshes the app does not ship are local only, under tests/fixtures/samples,
+// and gitignored so the publish pack stays small:
+//   pruefplatte, freiform, flansch, inseldemo, beispielteil (*.stl.gz)
+// Regenerate the scan pair with
 //   python3 scripts/make_scan_parts.py tests/fixtures/samples pruefplatte freiform
-// Tests that need them skip when the files are absent.
+// Tests that need a missing mesh skip.
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';

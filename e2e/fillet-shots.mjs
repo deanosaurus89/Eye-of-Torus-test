@@ -1,16 +1,19 @@
 // Vorher/Nachher-Bilder der Reduktion an Verrundungsübergängen (Drahtgitter). Aufruf: node e2e/fillet-shots.mjs [URL|-] [tol]
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+const shipped = new Set(JSON.parse(readFileSync('public/samples/index.json', 'utf8')).map((x) => x.key));
+const shots = [
+  { key: 'pruefplatte', c: [3, 3, 12], r: 9, dir: [-1, -1.2, 1.1] },
+  { key: 'flansch', c: [25, 0, 18], r: 9, dir: [1, -1.4, 0.6] },
+].filter((s) => shipped.has(s.key) || (console.log('skip', s.key, '(not a shipped sample)'), false));
+if (!shots.length) { console.log('fillet-shots: no shipped sample in the shot list'); process.exit(0); }
 let URL = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : null, srv = null; const TOL = process.argv[3] || '0.05';
 if (!URL) { URL = 'http://localhost:8767/'; srv = spawn('npx', ['serve', '-l', '8767', 'dist'], { stdio: 'ignore' }); await sleep(2500); }
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await (await b.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
 const S = (f, a) => page.evaluate(f, a);
-const shots = [
-  { key: 'pruefplatte', c: [3, 3, 12], r: 9, dir: [-1, -1.2, 1.1] },
-  { key: 'flansch', c: [25, 0, 18], r: 9, dir: [1, -1.4, 0.6] },
-];
 for (const s of shots) {
   await page.goto(URL, { waitUntil: 'networkidle' });
   await page.click('#btn-sample'); await page.click(`.sample-card[data-key="${s.key}"]`);

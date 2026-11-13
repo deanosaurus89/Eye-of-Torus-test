@@ -2,6 +2,7 @@
 // Does not touch model-lock baselines.
 // node e2e/release058-check.mjs [URL|-] [--shots dir]
 import { chromium } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -20,7 +21,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=s
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 if (!/Punkt–Punkt/.test(doc) || !/Ebene–Ebene/.test(doc) || !/Achse–Achse/.test(doc) || !/Maßebene/.test(doc) || !/180−x/.test(doc))
   fail('German calculation doc is missing a section');
-const STL = fileURLToPath(new URL('../public/samples/beispielteil.stl.gz', import.meta.url));
+const STL = requireFixture('beispielteil.stl.gz');
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));

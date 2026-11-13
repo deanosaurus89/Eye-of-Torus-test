@@ -154,9 +154,11 @@ MW.hitAt = function hitAt(p: Vec3, n: Vec3): Hit | null {
 }
 
 MW.ensureSample = async function ensureSample() {
-  if (MW.state.data?.name.startsWith('beispielteil')) return;
+  const n = MW.state.data?.name ?? '';
+  if (n.startsWith('beispielteil') || n.startsWith('formdemo')) return;
   if (!MW.samples) MW.samples = await (await fetch('./samples/index.json')).json();
-  await MW.loadSample(MW.samples!.find((s) => s.key === 'beispielteil')!);
+  const s = MW.samples!.find((x) => x.key === 'beispielteil') ?? MW.samples!.find((x) => x.default);
+  if (s) await MW.loadSample(s);
 }
 
 MW.ensurePreview = async function ensurePreview(type: GeomType, p: Vec3, n: Vec3, pred: (f: FeatureView) => boolean) {
@@ -208,10 +210,10 @@ MW.startTraining = function startTraining() {
   if (MW.tour) return;
   let lc0 = MW.loadCount;
   const steps: TourStep[] = [
-    { title: tt('Training: datums & position'), text: tt('In this guided exercise you set up the datum system <b>A|B|C</b> on the sample part (top, front, left side) and check the <b>position</b> of the Ø12 hole relative to A|B|C.<br>Every step is checked automatically. Press <b>Next</b> to start.') },
-    { title: tt('Load sample part'), text: tt('In the <b>Home</b> ribbon tap <b>Load sample</b> – the training loads the standard sample part directly. (A running project is replaced – save it first if needed.)'),
+    { title: tt('Training: datums & position'), text: tt('In this guided exercise you set up the datum system <b>A|B|C</b> on the loaded sample (top, front, left side) and check the <b>position</b> of the Ø12 hole relative to A|B|C.<br>Load sample opens the Form deviation demo. Every step is checked automatically. Press <b>Next</b> to start.') },
+    { title: tt('Load sample part'), text: tt('In the <b>Home</b> ribbon tap <b>Load sample</b> – the training loads the Form deviation demo. (A running project is replaced – save it first if needed.)'),
       auto: MW.ensureSample, target: () => document.querySelector('#btn-sample'), enter: () => { lc0 = MW.loadCount; MW.tab('start')(); if (MW.isPhone()) document.body.classList.remove('show-tree', 'show-dialog', 'show-table'); },
-      check: () => (MW.loadCount > lc0 || MW.state.features.length > 0) && !!MW.state.data?.name.startsWith('beispielteil') },
+      check: () => (MW.loadCount > lc0 || MW.state.features.length > 0) && !!MW.state.data && (MW.state.data.name.startsWith('beispielteil') || MW.state.data.name.startsWith('formdemo')) },
     { auto: async () => MW.tab('merkmale')(), title: tt('Start ribbon'), text: tt('Open the <b>Start</b> ribbon at the top (features, coordinate systems, mesh editing).'), target: () => document.querySelector('.tab[data-tab="merkmale"]'), check: () => !!document.querySelector('.tab.active[data-tab="merkmale"]') },
     { auto: async () => { await MW.ensureSample(); MW.tab('merkmale')(); MW.startFitMode('Ebene'); }, title: tt('Feature type Plane'), text: tt('Choose <b>Plane</b>. Only a plane will be fitted.'), target: () => document.querySelector('[data-ftype="Ebene"]'), check: () => (MW.state.mode?.kind === 'fit' && MW.state.mode.type === 'Ebene') || !!MW.findF(MW.isTop) },
     ...MW.planeSteps(tt('top face'), [70, 50, 20], null, MW.isTop, (m) => m.type === 'Ebene' && m.normal[2] > 0.99),

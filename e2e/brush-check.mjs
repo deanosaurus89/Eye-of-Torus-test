@@ -1,6 +1,7 @@
 // Pinsel: Modusanzeige, Malen, Radieren (Shift/Knopf), Rückgängig (Strg+Z/Knopf), Auswahl löschen, Esc, danach Klick-Extraktion.
 // Aufruf: node e2e/brush-check.mjs [URL|-] [desktop|iphone]
 import { chromium, webkit, devices } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +33,7 @@ async function stroke(a, b, shift = false) {
   await sleep(500);
 }
 const shotDir = process.env.SHOT_DIR || 'docs';
-const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl.gz', import.meta.url));
+const STL = requireFixture('beispielteil.stl.gz');
 const openBrush = async () => { await page.locator('details.cp-params').evaluate((d) => { d.open = true; }); await page.click('#ctx-panel [data-a="brush"]'); };
 try {
   await page.goto(URL.includes('nodemo') ? URL : URL + (URL.includes('?') ? '&' : '?') + 'nodemo', { waitUntil: 'networkidle' });

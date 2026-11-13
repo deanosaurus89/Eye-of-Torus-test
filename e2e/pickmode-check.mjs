@@ -2,6 +2,7 @@
 // die Ansicht nicht (Ziehen dreht nicht, Rad zoomt nicht), das Rad ändert den Pick-Radius; Leertaste = Navigation, wieder Leertaste = Pick.
 // Aufruf: node e2e/pickmode-check.mjs [URL|-]
 import { chromium } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 const url = (process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : null) ?? process.env.APPURL ?? null;
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 let srv = null; let base = url;
@@ -9,7 +10,7 @@ if (!base) { const { spawn } = await import('node:child_process'); srv = spawn('
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await (await b.newContext({ viewport: { width: 1400, height: 900 } })).newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
 await p.goto(base + '?nodemo'); await p.waitForTimeout(2000);
-await p.setInputFiles('#file', 'public/samples/beispielteil.stl.gz');
+await p.setInputFiles('#file', requireFixture('beispielteil.stl.gz'));
 await p.waitForSelector('#unit-dlg', { timeout: 120000 }); await p.click('#unit-dlg [data-ok]'); await p.waitForTimeout(4000);
 await p.evaluate(() => document.querySelector('#whatsnew')?.remove());
 const cam = () => p.evaluate(() => { const v = window.__app.viewer, c = v.camera, t = v.controls.target; return [c.position.x, c.position.y, c.position.z, c.zoom, t.x, t.y, t.z].map((x) => +x.toFixed(4)).join(','); });

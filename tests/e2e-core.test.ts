@@ -1,4 +1,4 @@
-import { readSample, samplePath } from './samplePath';
+import { readSample, sampleExists } from './samplePath';
 // End-to-End (Kern): Beispiel-STL laden, Merkmale per "Klick" (Saatdreieck) extrahieren, Prüfen.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -8,9 +8,9 @@ import { autoFit, fitType, GeomType } from '../src/core/fit';
 import type { Vec3 } from '../src/core/linalg';
 import { evaluate, Feature, Control, computeDistance } from '../src/core/features';
 
-const buf = readSample('beispielteil.stl.gz');
-const mesh = parseSTL(buf, 'beispielteil');
-const topo = new MeshTopology(mesh);
+const hasTrain = sampleExists('beispielteil.stl.gz');
+const mesh = hasTrain ? parseSTL(readSample('beispielteil.stl.gz'), 'beispielteil') : null as any;
+const topo = hasTrain ? new MeshTopology(mesh) : null as any;
 
 function seed(pt: Vec3, nrm: Vec3): number {
   const p = mesh.positions, f = mesh.indices, fn = mesh.faceNormals!;
@@ -35,7 +35,7 @@ function extract(pt: Vec3, nrm: Vec3, type?: GeomType) {
   return type ? fitType(type, p, n) : autoFit(p, n).best;
 }
 
-describe('E2E Beispielteil', () => {
+describe.skipIf(!hasTrain)('E2E Beispielteil', () => {
   it('Mesh geladen', () => {
     expect(mesh.indices.length / 3).toBeGreaterThan(100000);
   });
@@ -75,7 +75,7 @@ describe('E2E Beispielteil', () => {
 });
 
 import { extractWithAuxPlane } from '../src/core/aux';
-describe('Hilfsebene (Kreis/Langloch)', () => {
+describe.skipIf(!hasTrain)('Hilfsebene (Kreis/Langloch)', () => {
   const run = (pt: Vec3, nrm: Vec3, type: 'Kreis' | 'Langloch') => extractWithAuxPlane(mesh, topo, seed(pt, nrm), pt, { maxAngleDeg: 20, radius: 0 }, type);
   it('Klick auf Oberseite neben der Bohrung -> Kreis in Ebene z=20', () => {
     const r = run([27.5, 20, 20], [0, 0, 1], 'Kreis');
@@ -98,7 +98,7 @@ describe('Hilfsebene (Kreis/Langloch)', () => {
   });
 });
 
-describe('Hilfsebene: Wandklick an vielen Stellen', () => {
+describe.skipIf(!hasTrain)('Hilfsebene: Wandklick an vielen Stellen', () => {
   it('Ebene bleibt die Oberseite (z=20)', () => {
     for (const a of [0, 1, 2, 3, 4, 5]) {
       const ang = a * Math.PI / 3, z = 19.6 - a * 0.05;
@@ -110,7 +110,7 @@ describe('Hilfsebene: Wandklick an vielen Stellen', () => {
 });
 
 import { autoExtract } from '../src/core/aux';
-describe('Automatik: Ebene vs. Hilfsebene vs. Wand, Torus', () => {
+describe.skipIf(!hasTrain)('Automatik: Ebene vs. Hilfsebene vs. Wand, Torus', () => {
   const run = (pt: Vec3, nrm: Vec3) => autoExtract(mesh, topo, seed(pt, nrm), pt, { maxAngleDeg: 20, radius: 0 }, 120);
   it.each([[[50, 50, 20]], [[5, 55, 20]], [[70, 10, 20]], [[90, 55, 20]], [[30, 30, 20]]])('Ebene innen %j -> Ebene ohne Hilfsebene', (pt) => {
     const r = run(pt as Vec3, [0, 0, 1]); expect(r.fit.type).toBe('Ebene'); expect(r.aux).toBeUndefined();

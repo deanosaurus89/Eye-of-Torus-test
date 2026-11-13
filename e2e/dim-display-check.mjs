@@ -1,13 +1,14 @@
 // 2026.0.55: distance and angle annotations. Does not touch model-lock baselines.
 // node e2e/dim-display-check.mjs [URL|-]
 import { chromium } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 let BASE = args[0] && args[0] !== '-' ? args[0] : null, srv = null;
 if (!BASE) { BASE = 'http://localhost:8774/'; srv = spawn('npx', ['serve', '-l', '8774', 'dist'], { stdio: 'ignore' }); await sleep(2500); }
-const STL = fileURLToPath(new URL('../public/samples/beispielteil.stl.gz', import.meta.url));
+const STL = requireFixture('beispielteil.stl.gz');
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });

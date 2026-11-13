@@ -1,4 +1,4 @@
-import { readSample, samplePath } from './samplePath';
+import { readSample, sampleExists } from './samplePath';
 // Regression 0.27: "Boundary from: Fitted geometry" for a cylinder – the zone is the analytic fitted shell (axis, radius,
 // axial extent of the points, 360°), NOT the selected/grown triangles. Starting from only half of the hole wall the
 // extraction must capture ~all wall points of the demo hole, and the display is clean circles (closed wall).
@@ -11,9 +11,9 @@ import { reextract, zoneFitAcceptable } from '../src/core/reextract';
 import { analyticShell } from '../src/core/trim';
 import type { Vec3 } from '../src/core/linalg';
 
-const buf = readSample('beispielteil.stl.gz');
-const mesh = parseSTL(buf, 'beispielteil');
-const topo = new MeshTopology(mesh);
+const hasTrain = sampleExists('beispielteil.stl.gz');
+const mesh = hasTrain ? parseSTL(readSample('beispielteil.stl.gz'), 'beispielteil') : null as any;
+const topo = hasTrain ? new MeshTopology(mesh) : null as any;
 const P = (v: number): Vec3 => [mesh.positions[3 * v], mesh.positions[3 * v + 1], mesh.positions[3 * v + 2]];
 function seedTri(pt: Vec3, nrm: Vec3) {
   const p = mesh.positions, f = mesh.indices, fn = mesh.faceNormals!; let best = -1, bd = Infinity;
@@ -25,7 +25,8 @@ function seedTri(pt: Vec3, nrm: Vec3) {
   return best;
 }
 
-describe('Boundary from fitted geometry (cylinder)', () => {
+describe.skipIf(!hasTrain)('Boundary from fitted geometry (cylinder)', () => {
+  if (!hasTrain) return;
   const pt: Vec3 = [20, 26.04, 15];
   const tris = topo.growRegion(seedTri(pt, [0, -1, 0]), pt, { maxAngleDeg: 20, radius: 0 });
   const grown = Uint32Array.from(topo.regionVertices(tris).all);
@@ -63,7 +64,8 @@ describe('Boundary from fitted geometry (cylinder)', () => {
   });
 });
 
-describe('fitted-geometry zone stays on the grown surface (beispielteil)', () => {
+describe.skipIf(!hasTrain)('fitted-geometry zone stays on the grown surface (beispielteil)', () => {
+  if (!hasTrain) return;
   it('accepts a small form rise and rejects a zone that runs onto a blend', () => {
     expect(zoneFitAcceptable(0.05, 0.08)).toBe(true);
     expect(zoneFitAcceptable(0.008, 0.99)).toBe(false);

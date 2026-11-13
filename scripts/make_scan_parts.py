@@ -1,6 +1,6 @@
 """Erzeugt scannerähnliche Demo-Teile (isotropes Dreiecksnetz ~0,45 mm, Rauschen, Welligkeit, kleine Scanlücken).
 Ablauf je Teil: CAD (OCC) -> feine Tessellierung -> isotropes Remeshing (pymeshlab) -> Jitter/Rauschen/Welligkeit -> Lücken -> STL.gz
-Benötigt (nur Entwicklung): cadquery-ocp, numpy, pymeshlab.  Aufruf: python scripts/make_scan_parts.py [public/samples]"""
+Benötigt (nur Entwicklung): cadquery-ocp, numpy, pymeshlab.  Aufruf: python scripts/make_scan_parts.py [tests/fixtures/samples]"""
 import sys, json, gzip, struct, math, time, numpy as np, pymeshlab
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeSphere, BRepPrimAPI_MakeTorus
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
@@ -208,7 +208,7 @@ def stats(V, T):
             "quality": {"mean": round(float(q.mean()), 3), "p1": round(float(np.percentile(q, 1)), 3), "min": round(float(q.min()), 3)}}
 
 if __name__ == "__main__":
-    out = sys.argv[1] if len(sys.argv) > 1 else "public/samples"
+    out = sys.argv[1] if len(sys.argv) > 1 else "tests/fixtures/samples"
     only = sys.argv[2:] or ["pruefplatte", "flansch", "freiform"]
     for i, key in enumerate(["pruefplatte", "flansch", "freiform"]):
         if key not in only: continue

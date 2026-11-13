@@ -3,12 +3,13 @@
 // spatter ring, centre bore Ø14, local bump, flat swell, scan gap). Desktop 1400 px + iPhone 390 px (real tap on an island).
 // Aufruf: node e2e/islands-check.mjs [URL|-]
 import { chromium } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 let BASE = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : null, srv = null;
 if (!BASE) { BASE = 'http://localhost:8771/'; srv = spawn('npx', ['serve', '-l', '8771', 'dist'], { stdio: 'ignore' }); await sleep(2500); }
-const STL = fileURLToPath(new URL('../public/samples/inseldemo.stl.gz', import.meta.url));
+const STL = requireFixture('inseldemo.stl.gz');
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 for (const v of [{ name: 'desktop', viewport: { width: 1400, height: 900 } }, { name: 'iphone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }]) {

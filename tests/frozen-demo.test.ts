@@ -1,4 +1,4 @@
-import { readSample, samplePath } from './samplePath';
+import { readSample, sampleExists } from './samplePath';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseSTL } from '../src/core/io';
@@ -13,14 +13,15 @@ import type { Vec3 } from '../src/core/linalg';
 // creation point set at exclusion distance 0, and a strict subset ≥ the exclusion distance inside the boundary at > 0.
 // Cause of the former +1.3 %: the frozen loops are projected 3D selection edges – at the rounded rim they zigzag,
 // overlap and form sliver hole loops; a pure position test took rim/fillet vertices and lost selected ones.
-const buf = readSample('beispielteil.stl.gz');
-const mesh = parseSTL(buf, 'beispielteil');
-const topo = new MeshTopology(mesh); const pos = mesh.positions, nrm = mesh.vertexNormals ?? null, tris = mesh.indices;
+const hasTrain = sampleExists('beispielteil.stl.gz');
+const mesh = hasTrain ? parseSTL(readSample('beispielteil.stl.gz'), 'beispielteil') : null as any;
+const topo = hasTrain ? new MeshTopology(mesh) : null as any; const pos = hasTrain ? mesh.positions : null as any, nrm = hasTrain ? mesh.vertexNormals ?? null : null, tris = hasTrain ? mesh.indices : null as any;
 function seedTri(pt: Vec3) { let best = -1, bd = Infinity; const f = tris, p = pos, fn = mesh.faceNormals!;
   for (let t = 0; t < f.length / 3; t++) { if (fn[3 * t + 2] < 0.9) continue; let d = 0; 
     const c = [0, 1, 2].map((a) => (p[3 * f[3 * t] + a] + p[3 * f[3 * t + 1] + a] + p[3 * f[3 * t + 2] + a]) / 3); d = (c[0] - pt[0]) ** 2 + (c[1] - pt[1]) ** 2 + (c[2] - pt[2]) ** 2; if (d < bd) { bd = d; best = t; } }
   return best; }
-describe('frozen point set on the demo top plane', () => {
+describe.skipIf(!hasTrain)('frozen point set on the demo top plane', () => {
+  if (!hasTrain) return;
   const grown = topo.regionVertices(topo.growRegion(seedTri([70, 52, 20]), [70, 52, 20], { maxAngleDeg: 20, radius: 0 })).all;
   const g = gather(mesh, grown); const fit0 = { ...fitType('Ebene', g.p, g.n), type: 'Ebene' as const };
   const fr = fillOuterBoundary(pos, nrm, grown, fit0, { band: 0.1, maxWallDeg: 75, closeMm: 2, excludeRaised: false, islands: true, inset: 0 }, tris);

@@ -77,6 +77,6 @@ for i in wall:
 flip = np.sum(n * want, 1) < 0; t[flip] = t[flip][:, ::-1]
 nn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-12)
 dt = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]); a = np.zeros(len(t), dt); a["n"] = nn; a["v"] = t
-out = (sys.argv[1] if len(sys.argv) > 1 else "public/samples") + "/inseldemo.stl.gz"
+out = (sys.argv[1] if len(sys.argv) > 1 else "tests/fixtures/samples") + "/inseldemo.stl.gz"
 with gzip.open(out, "wb", 9) as f: f.write(b"MessWerk islands demo (synthetic)".ljust(80, b" ")); f.write(struct.pack("<I", len(t))); f.write(a.tobytes())
 print(out, len(t), "triangles")

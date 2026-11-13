@@ -1,9 +1,10 @@
 // Mobil-Prüfung (WebKit/iPhone + Chromium): Modell sichtbar? Tap-Extraktion?
 // Aufruf: node e2e/mobile-check.mjs <URL> [screenshot-prefix]
 import { webkit, chromium, devices } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 import { fileURLToPath } from 'node:url';
 const URL = process.argv[2] || 'http://localhost:8765/';
-const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl.gz', import.meta.url));
+const STL = requireFixture('beispielteil.stl.gz');
 const prefix = process.argv[3] || '';
 let failed = false;
 async function run(browserType, devName, landscape, label) {

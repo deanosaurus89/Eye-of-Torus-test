@@ -9,14 +9,13 @@ Es werden keine fremden Icons oder Assets verwendet.
 **Umfang v1 (ohne CAD):** Polygonmodell importieren → Merkmale per Klick extrahieren (automatische Typerkennung) →
 Prüfmerkmale mit von Hand eingegebenen Sollwerten und Toleranzen → IO/NIO → CSV-Export.
 
-## Beispielteile (Scan-/CT-ähnlich)
-**Start › Beispiel laden** öffnet eine Auswahl mit Vorschaubild, Beschreibung und Größe. Sie funktioniert auch auf iPhone/iPad. Es gibt vier Teile:
-- Beispielteil (Standard, wird vom Trainingsmodus genutzt)
-- **Prüfplatte**: Teilkreis, Langlöcher, Tasche, Kugel, Kegel, Rundungen und Fase
-- **Flansch/Welle**: koaxiale Durchmesser, Kegel, Torus-Einstich, Teilkreis
-- **Freiform-Demoteil**: B-Spline-Fläche plus Regelgeometrie
+## Beispielteile
+**Start › Beispiel laden** öffnet eine Auswahl mit Vorschaubild, Beschreibung und Größe. Sie funktioniert auch auf iPhone/iPad. Ausgeliefert werden genau drei Teile:
+- **Form deviation demo** (Standard, auch beim ersten Start)
+- **Multi-Feature plate** (realer Scan)
+- **CAD surface model** (IGES)
 
-Die drei neuen Teile sind dichte, isotrope Dreiecksnetze mit ca. 0,5 mm Kantenlänge, 8 µm Rauschen, leichter Welligkeit und kleinen Scanlücken. Sie liegen als `*.stl.gz` vor; der Import entpackt gzip automatisch, auch bei eigenen Dateien. Soll-Geometrie und Netzstatistik stehen in `public/samples/*.json` und `public/samples/README.md`.
+Sie liegen als `*.gz` vor; der Import entpackt gzip automatisch, auch bei eigenen Dateien. Siehe `public/samples/README.md`. Weitere Netze für Tests (Beispielteil, Flansch, Islands-Demo, Prüfplatte, Freiform) liegen nur lokal unter `tests/fixtures/samples/` und sind nicht im Repository.
 
 Für solche gleichmäßigen Netze prüft das Regionenwachstum zusätzlich die Krümmung: gegenüber der Saat-Umgebung und über einen Abstand von etwa 1 mm. Dadurch stoppt es auch an tangentialen Rundungen (z. B. R1,5 zwischen Flanschfläche und Umfang) und an flachen Knicken, die sich auf einzelne Dreiecke verteilen. Bei tessellierten CAD-Netzen bleibt das alte Verhalten.
 
@@ -164,7 +163,7 @@ src/worker.ts    Web Worker: Import, Topologie, Wachstum, Fits (UI bleibt flüss
 src/engine.ts    Promise-Schnittstelle zum Worker
 src/viewer.ts    three.js-Szene, BVH-Picking (three-mesh-bvh), Primitive, Ansichten
 src/main.ts      Oberfläche (Ribbon, Baum, Dialogbereich, Tabelle)
-public/samples/  Beispielteil (STL)        scripts/make_sample.py  Generator (OpenCascade/Python)
+public/samples/  drei Beispielteile (STL/IGES)   scripts/make_sample.py  Generator (OpenCascade/Python)
 tests/           Unit-Tests (synthetisch) + E2E-Test am Beispielteil   e2e/  Browser-Test
 windows/         server.ps1 (statischer Server für start.bat)
 ```
@@ -172,10 +171,10 @@ windows/         server.ps1 (statischer Server für start.bat)
 (z. B. OpenCascade-WASM) füllt `nominal`; Prüfmerkmale können dann Sollwerte automatisch aus `nominal` übernehmen.
 Ausrichtung (Best-Fit/ICP) und Farbvergleich setzen auf denselben Kern (KD-Baum, Worker) auf.
 
-## Beispielteil
-`public/samples/beispielteil.stl.gz`: Block 100×60×20 mm mit Bohrung Ø12,08 (absichtlich +0,08), Bohrung Ø6, Langloch 30×10,
+## Beispielteil (nur Tests)
+Block 100×60×20 mm mit Bohrung Ø12,08 (absichtlich +0,08), Bohrung Ø6, Langloch 30×10,
 Bolzen Ø16 (um +0,05 in X versetzt), Kegelstumpf (Ø20→Ø8, Höhe 10, Kegelwinkel 61,93°), Kugelkalotte R7; Rauschen σ = 8 µm.
-Neu erzeugen: `pip install cadquery-ocp numpy` und `python scripts/make_sample.py`.
+Die Datei `tests/fixtures/samples/beispielteil.stl.gz` ist nicht im Git. Neu erzeugen: `pip install cadquery-ocp numpy` und `python scripts/make_sample.py tests/fixtures/samples`, danach gzip.
 
 ## Grenzen v4
 

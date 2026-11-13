@@ -3,6 +3,7 @@
 // Its checks are covered by builder-check, samples-check, model-lock, prefs/anlabels/testpage checks. Kept for reference only.
 // Headless-Prüfung (Desktop) der dist/-Version oder einer URL: node e2e/ui-check.mjs [URL]
 import { chromium } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -41,7 +42,7 @@ try {
   await page.goto(URL);
   await page.evaluate(() => document.querySelector('#whatsnew')?.remove()); // 0.40: Dialog fing Klicks ab
   // 0.40: „beispielteil“ ist keine Beispielkarte mehr (neuer Satz) – Datei direkt importieren
-  await page.setInputFiles('#file', 'public/samples/beispielteil.stl.gz');
+  await page.setInputFiles('#file', requireFixture('beispielteil.stl.gz'));
   if (await page.waitForSelector('#unit-dlg', { timeout: 20000 }).then(() => true, () => false)) await page.click('#unit-dlg [data-ok]');
   await page.waitForFunction(() => window.__app.state.data, null, { timeout: 120000 });
   console.log('Geladen:', await page.textContent('#stats'));

@@ -2,6 +2,7 @@
 // oblique TED, datum info table, Analyze (zone = table value), Ø/2-planes toggle of the perpendicularity zone.
 // Aufruf: node e2e/datums-check.mjs [URL|-] [desk|iphone]   (URL also via APPURL)
 import { chromium, devices } from 'playwright';
+import { requireFixture } from './fixture-path.mjs';
 const a2 = process.argv[2], a3 = process.argv[3];
 const isMode = (x) => x === 'desk' || x === 'iphone';
 const url = (a2 && a2 !== '-' && !isMode(a2) ? a2 : null) ?? process.env.APPURL ?? 'http://localhost:5175/';
@@ -11,7 +12,7 @@ const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftsh
 for (const [n, opt] of [['desk', { viewport: { width: 1400, height: 900 } }], ['iphone', devices['iPhone 13']]].filter(([n]) => !only || only === n)) {
   const p = await (await b.newContext(opt)).newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(url + '?nodemo'); await p.waitForTimeout(2000);
-  await p.setInputFiles('#file', 'public/samples/beispielteil.stl.gz');
+  await p.setInputFiles('#file', requireFixture('beispielteil.stl.gz'));
   await p.waitForSelector('#unit-dlg', { timeout: 120000 }); await p.click('#unit-dlg [data-ok]'); await p.waitForTimeout(5000);
   await p.evaluate(() => document.querySelector('#whatsnew')?.remove());
   const r = await p.evaluate(async () => { const A = window.__app, T = A.TRAIN_FEATS, S = A.state;

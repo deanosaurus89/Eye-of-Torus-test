@@ -1,5 +1,6 @@
 // 0.38 measurement (not a gate): topology build + first Auto click per demo part, needle036 (= live 0.36/0.37) vs robust lazy
 import { readFileSync } from 'node:fs';
+import { trySamplePath } from './samplePath';
 import { gunzipSync } from 'node:zlib';
 import { it } from 'vitest';
 import { parseSTL } from '../src/core/io';
@@ -8,7 +9,8 @@ import { autoExtract } from '../src/core/aux';
 import type { Vec3 } from '../src/core/linalg';
 const files = (process.env.PF ?? 'beispielteil.stl.gz,formdemo.stl.gz,flansch.stl.gz,inseldemo.stl.gz,multifeature.stl.gz').split(',');
 it.skipIf(!process.env.PERF)('perf', () => {
-  for (const f of files) { let b: Buffer = readFileSync('public/samples/' + f); if (f.endsWith('.gz')) b = gunzipSync(b);
+  if (!process.env.PERF) return;
+  for (const f of files) { const p = trySamplePath(f); if (!p) continue; let b: Buffer = readFileSync(p); if (f.endsWith('.gz') || p.endsWith('.gz')) b = gunzipSync(b);
     for (const mode of ['needle036', 'robust'] as const) { setNormalMode(mode); const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, f);
       const t0 = performance.now(); const topo = new MeshTopology(mesh); const tt = performance.now() - t0; const P = mesh.positions, F = mesh.indices, nt = F.length / 3;
       const t = Math.floor(nt * 0.37), v = F[3 * t]; const pt: Vec3 = [P[3 * v], P[3 * v + 1], P[3 * v + 2]];
