@@ -294,7 +294,7 @@ MW.ctrlPanel = function ctrlPanel(): { html: string; bind: (el: HTMLElement) => 
   const spec = f ? tedSpec(c, f, ds, MW.ctx) : [];
   const st = r.flag === NOMINAL_MISSING ? `<span class="st missing">${tt('Nominal missing')}</span>` : r.measured != null ? `<b>${MW.fmt(r.measured)}</b>${MW.bonusText(c, r)} ${MW.stHtml(r)}` : r.flag ? `<span class="st missing" title="${r.flag}">⚠ ${tt(r.flag)}</span>` : '';
   return {
-    html: `<span class="an-ctrl" title="${tt('Active control – changes recompute the analysis immediately')}"><b>${MW.ctrlTitle(c)}</b>
+    html: `<span class="an-ctrl" title="${tt('Active control – changes recompute the analysis immediately')}"><b>${esc(MW.ctrlTitle(c))}</b>
       <label>${isZoneControl(c.kind) ? tt('Tol') : tt('Tol+')} <input id="an-tol" inputmode="decimal" data-num="${isZoneControl(c.kind) ? 'abs' : 'signed'}" value="${c.tolUp}"></label>${c.datumIds?.length ? '<span data-dsl></span>' : ''}<span data-teds></span><span data-dia></span> ${st}${MW.membersHtml(c, r)}</span>`,
     bind: (el) => {
       const upd = () => { void MW.analyzeControl(c.id, true); };
@@ -420,7 +420,7 @@ MW.axisButton = function axisButton(e: MouseEvent) {
 MW.renderAnPicker = function renderAnPicker() {
   const sel = document.getElementById('an-ctrl') as HTMLSelectElement | null; if (!sel) return;
   const cs = MW.state.controls.filter((c) => MW.ctrlAnalysisKind(c));
-  sel.innerHTML = cs.length ? cs.map((c) => `<option value="${c.id}" ${MW.state.an.ctrl === c.id || MW.state.selControl === c.id ? 'selected' : ''}>${MW.ctrlAnalysisKind(c) === 'axis' ? '⌀ ' : '◐ '}${MW.ctrlTitle(c)}</option>`).join('') : `<option value="">${tt('No analysable controls yet')}</option>`;
+  sel.innerHTML = cs.length ? cs.map((c) => `<option value="${c.id}" ${MW.state.an.ctrl === c.id || MW.state.selControl === c.id ? 'selected' : ''}>${MW.ctrlAnalysisKind(c) === 'axis' ? '⌀ ' : '◐ '}${esc(MW.ctrlTitle(c))}</option>`).join('') : `<option value="">${tt('No analysable controls yet')}</option>`;
   (MW.$('#btn-an-ctrl') as HTMLButtonElement).disabled = !cs.length;
 }
 
@@ -429,7 +429,7 @@ MW.showDatumInfo = function showDatumInfo() {
   const fm = MW.featMap(), seqs = new Map<string, Feature[]>();
   for (const c of MW.state.controls) { const ds = (c.datumIds ?? []).map((i) => fm.get(i)).filter((d): d is Feature => !!d?.measured && !!d.datum); if (ds.length) seqs.set(ds.map((d) => d.id).join('|'), ds); }
   for (const f of MW.state.features) if (f.datum && f.measured && ![...seqs.values()].some((s) => s[0].id === f.id)) seqs.set(String(f.id), [f]);
-  const rows = [...seqs.values()].map((ds) => { const { info } = simulateDatums(ds, MW.ctx); return ds.map((d, i) => `<tr><td>${i === 0 ? ds.map((x) => x.datum).join('|') : ''}</td><td><b>${esc(d.datum)}</b> ${['primary', 'secondary', 'tertiary'][i] ? tt(['primary', 'secondary', 'tertiary'][i]) : ''}</td><td>${esc(d.name)}</td><td>${tt(info[i].method)}</td><td>${MW.fmt(info[i].shift, 4)}</td><td>${MW.fmt(info[i].tilt, 4)}</td></tr>`).join(''); }).join('');
+  const rows = [...seqs.values()].map((ds) => { const { info } = simulateDatums(ds, MW.ctx); return ds.map((d, i) => `<tr><td>${i === 0 ? esc(ds.map((x) => x.datum).join('|')) : ''}</td><td><b>${esc(d.datum)}</b> ${['primary', 'secondary', 'tertiary'][i] ? tt(['primary', 'secondary', 'tertiary'][i]) : ''}</td><td>${esc(d.name)}</td><td>${tt(info[i].method)}</td><td>${MW.fmt(info[i].shift, 4)}</td><td>${MW.fmt(info[i].tilt, 4)}</td></tr>`).join(''); }).join('');
   const el = MW.$('#help-view'); el.classList.remove('hidden');
   el.innerHTML = `<div class="rv-head"><b>ⓘ ${tt('Datum simulation')}</b> · ${MW.state.opts.datumAssoc === 'lsq' ? tt('Least squares (Gauss)') : tt('ISO 5459 (contact)')}<span style="flex:1"></span><button class="btn" data-doc-link title="${tt('Explain the datum simulation')}">?</button><button class="btn" id="hv-close" title="${tt('Close')}">✕</button></div>
     <div class="rv-body"><table class="tbl"><thead><tr><th>${tt('DRF')}</th><th>${tt('Datum')}</th><th>${tt('Feature')}</th><th>${tt('Association')}</th><th title="${tt('Distance of the simulated datum from the least-squares fit (along the normal for planes, radial for axes)')}">${tt('Shift')} [mm]</th><th title="${tt('Angle between the simulated datum and the least-squares fit')}">${tt('Tilt')} [°]</th></tr></thead><tbody>${rows || `<tr><td colspan="6">${tt('No datums defined yet.')}</td></tr>`}</tbody></table></div>`;

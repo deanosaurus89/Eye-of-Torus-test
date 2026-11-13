@@ -58,4 +58,6 @@ Each release has one topic, and there is at most one release per day. A cleanup 
 
 `src/core/` is the DOM-free geometry kernel and is what vitest covers. `src/viewer.ts` is the three.js scene. In-app help images are `public/docs/`. Sample parts the app loads are `public/samples/`. The two large test scans `tests/fixtures/samples/pruefplatte.stl.gz` and `freiform.stl.gz` are not in git (`.gitignore`). The publish pack includes every tracked file, and `.cursorignore` does not drop them from that pack, so they must not be committed. Vitest skips those cases only when the meshes are absent; with the local files present, the cases run. Martin's private scans stay in `tests/fixtures/real/` and `private-testdata/`, which are gitignored.
 
+Cursor app publish: the security scan must finish on the packed tree. On a publish-only branch it is OK to `git rm --cached -r e2e tests scripts` (and optionally `public/test.html`) so those trees leave the pack while files stay on disk. Do not merge those index deletions into `main` — keep `e2e/`, `tests/`, and `scripts/` tracked there.
+
 Screenshots written by Playwright (`docs/*.png`, `docs/*.jpg`) are local output and are gitignored. Do not commit them.

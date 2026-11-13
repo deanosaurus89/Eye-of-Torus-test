@@ -784,7 +784,7 @@ MW.labelHTML = function labelHTML(f: FeatureView, fm: Map<number, Feature>): str
   const cs = MW.state.controls.filter((c) => c.featureIds[0] === f.id);
   const rows = cs.map((c) => {
     const r = evaluate(c, fm, MW.ctx), z = isZoneControl(c.kind);
-    return `<tr class="${r.status === '—' ? '' : r.status}"><td>${MW.CTRL_SYMBOL(c, f)} ${controlLabel(c, f)}${c.datumIds?.length ? ` |${datumText(c, fm)}|` : ''}${r.flag ? ' ⚠' : ''}</td><td>${MW.fmt(r.measured, 3)}</td>`
+    return `<tr class="${r.status === '—' ? '' : r.status}"><td>${MW.CTRL_SYMBOL(c, f)} ${esc(controlLabel(c, f))}${c.datumIds?.length ? ` |${esc(datumText(c, fm))}|` : ''}${r.flag ? ' ⚠' : ''}</td><td>${MW.fmt(r.measured, 3)}</td>`
       + `<td>${z ? '≤ ' + MW.fmt(c.tolUp + (c.mod ? (r.members?.[r.worst ?? 0]?.bonus ?? r.bonus ?? 0) : 0), 3) : c.nominal == null ? '—' : MW.fmt(c.nominal, 3)}</td><td>${z || r.deviation == null ? '' : MW.sgn(r.deviation, 3)}</td></tr>`
       + (MW.tolSum(c, r) ? `<tr class="lb"><td colspan="4">${MOD_SYM[c.mod!]} ${MW.tolSum(c, r)}${r.members?.[r.worst ?? 0]?.bx?.beyond ? ' ⚠' : ''}</td></tr>` : '');
   }).join('');
@@ -802,7 +802,7 @@ MW.labelHTML = function labelHTML(f: FeatureView, fm: Map<number, Feature>): str
     value = `<tr><td>↔ ${tt('Distance')} ${comp}</td><td>${MW.fmt(act, 3)}</td><td>${nom == null ? '—' : MW.fmt(nom, 3)}</td><td>${nom == null ? '' : MW.sgn(act - nom, 3)}</td></tr>`;
     rowsShown = cs.filter((c) => !distanceCompOf(c.kind)).map((c) => {
       const r = evaluate(c, fm, MW.ctx), z = isZoneControl(c.kind);
-      return `<tr class="${r.status === '—' ? '' : r.status}"><td>${MW.CTRL_SYMBOL(c, f)} ${controlLabel(c, f)}${c.datumIds?.length ? ` |${datumText(c, fm)}|` : ''}${r.flag ? ' ⚠' : ''}</td><td>${MW.fmt(r.measured, 3)}</td>`
+      return `<tr class="${r.status === '—' ? '' : r.status}"><td>${MW.CTRL_SYMBOL(c, f)} ${esc(controlLabel(c, f))}${c.datumIds?.length ? ` |${esc(datumText(c, fm))}|` : ''}${r.flag ? ' ⚠' : ''}</td><td>${MW.fmt(r.measured, 3)}</td>`
         + `<td>${z ? '≤ ' + MW.fmt(c.tolUp + (c.mod ? (r.members?.[r.worst ?? 0]?.bonus ?? r.bonus ?? 0) : 0), 3) : c.nominal == null ? '—' : MW.fmt(c.nominal, 3)}</td><td>${z || r.deviation == null ? '' : MW.sgn(r.deviation, 3)}</td></tr>`;
     }).join('');
   } else if (m && f.type === 'Winkel') {
@@ -812,7 +812,7 @@ MW.labelHTML = function labelHTML(f: FeatureView, fm: Map<number, Feature>): str
     value = `<tr><td>∠ ${tt(angleVariantLabel(variant))}</td><td>${MW.fmt(act, 3)}°</td><td>${nom == null ? '—' : MW.fmt(nom, 3) + '°'}</td><td>${nom == null ? '' : MW.sgn(act - nom, 3)}</td></tr>`;
     rowsShown = cs.filter((c) => !angleVariantOfControl(c.kind)).map((c) => {
       const r = evaluate(c, fm, MW.ctx), z = isZoneControl(c.kind);
-      return `<tr class="${r.status === '—' ? '' : r.status}"><td>${MW.CTRL_SYMBOL(c, f)} ${controlLabel(c, f)}${c.datumIds?.length ? ` |${datumText(c, fm)}|` : ''}${r.flag ? ' ⚠' : ''}</td><td>${MW.fmt(r.measured, 3)}</td>`
+      return `<tr class="${r.status === '—' ? '' : r.status}"><td>${MW.CTRL_SYMBOL(c, f)} ${esc(controlLabel(c, f))}${c.datumIds?.length ? ` |${esc(datumText(c, fm))}|` : ''}${r.flag ? ' ⚠' : ''}</td><td>${MW.fmt(r.measured, 3)}</td>`
         + `<td>${z ? '≤ ' + MW.fmt(c.tolUp + (c.mod ? (r.members?.[r.worst ?? 0]?.bonus ?? r.bonus ?? 0) : 0), 3) : c.nominal == null ? '—' : MW.fmt(c.nominal, 3)}</td><td>${z || r.deviation == null ? '' : MW.sgn(r.deviation, 3)}</td></tr>`;
     }).join('');
   }

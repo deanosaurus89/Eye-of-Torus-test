@@ -169,7 +169,7 @@ MW.splitMenu = function splitMenu(anchorEl: HTMLElement, t: GeomType | 'Abstand'
   };
   const items: [string, (() => void) | null][] = row.map((r) => [label[r.key], r.enabled ? run[r.key] : null]);
   MW.ctxMenu.className = 'ctx-menu';
-  MW.ctxMenu.innerHTML = items.map(([l, f], i) => `<button data-i="${i}" ${f ? '' : 'disabled'}>${l}</button>`).join('');
+  MW.ctxMenu.innerHTML = items.map(([l, f], i) => `<button data-i="${i}" ${f ? '' : 'disabled'}>${esc(l)}</button>`).join('');
   (MW.ctxMenu as Element).querySelectorAll<HTMLButtonElement>('button').forEach((x) => (x.onclick = () => { MW.ctxMenu.classList.add('hidden'); items[+x.dataset.i!][1]?.(); }));
   const r = at ?? anchorEl.getBoundingClientRect(); MW.ctxMenu.style.left = Math.min(r.left, innerWidth - 220) + 'px'; MW.ctxMenu.style.top = r.bottom + 2 + 'px';
 }
