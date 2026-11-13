@@ -20,7 +20,7 @@ const F: { name: string; seed: V3; n: V3; d: (p: V3) => number; e: (p: V3) => nu
 ];
 const BINS = [0, 0.25, 0.5, 1, 2, 1e9];
 const out: any = {};
-const FILES = (process.env.FILES ?? 'public/samples/beispielteil.stl,/tmp/beispielteil-old.stl').split(','), MODES = (process.env.MODES ?? 'needle036,plain,robust').split(',') as any[], SS = (process.env.SS ?? '0.1').split(',').map(Number);
+const FILES = (process.env.FILES ?? 'public/samples/beispielteil.stl.gz,/tmp/beispielteil-old.stl').split(','), MODES = (process.env.MODES ?? 'needle036,plain,robust').split(',') as any[], SS = (process.env.SS ?? '0.1').split(',').map(Number);
 const OUT = process.env.OUT ?? '/workspace/research/edge037/edge.json';
 for (const file of FILES) for (const mode of MODES) for (const S of SS) it.skipIf(!existsSync(file) || !existsSync(dirname(OUT)))(`${file} ${mode} ${S}`, () => {
   setNormalMode(mode); setRobustS(S); const b = readFileSync(file); const m = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), 'x');

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { Viewer } from './viewer';
 import { placeLabels, separateOverlaps, type LabelLayoutMode } from './ui/labellayout';
+import { esc } from './core/html';
 
 type V3 = [number, number, number];
 
@@ -183,7 +184,7 @@ export class Labels {
     this.lastKey = '';
     this.update();
   }
-  private pinHtml(s: LabelSpec) { return s.offset && !s.fixed && (s.id >= 0 || s.id <= -1000) ? `<button class="lbl-pin" title="${this.pinTitle.replace(/"/g, '&quot;')}">🔒</button>` : ''; }
+  private pinHtml(s: LabelSpec) { return s.offset && !s.fixed && (s.id >= 0 || s.id <= -1000) ? `<button class="lbl-pin" title="${esc(this.pinTitle)}">🔒</button>` : ''; }
   private toScreen(p: THREE.Vector3): { x: number; y: number; ok: boolean } {
     const q = p.clone().project(this.v.camera);
     const W = this.v.el.clientWidth, H = this.v.el.clientHeight;

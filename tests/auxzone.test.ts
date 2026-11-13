@@ -2,7 +2,7 @@
 // (aux.ts) and the live display (zoneLoops) use the same distance function; on the demo part the ring/band keeps the size.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { samplePath } from './samplePath';
+import { readSample, samplePath } from './samplePath';
 import { parseSTL } from '../src/core/io';
 import { MeshTopology } from '../src/core/region';
 import { extractWithAuxPlane } from '../src/core/aux';
@@ -28,8 +28,8 @@ describe('zone geometry', () => {
 });
 
 describe('ring / band zone on the demo part', () => {
-  const buf = readFileSync(samplePath('beispielteil.stl'));
-  const mesh = parseSTL(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), 'beispielteil'), topo = new MeshTopology(mesh);
+  const buf = readSample('beispielteil.stl.gz');
+  const mesh = parseSTL(buf, 'beispielteil'), topo = new MeshTopology(mesh);
   const seed = (pt: Vec3) => { let best = -1, bd = Infinity; const P = mesh.positions, F = mesh.indices;
     for (let t = 0; t < F.length / 3; t++) { if (mesh.faceNormals![3 * t + 2] < 0.9) continue; const v = F[3 * t], d = Math.hypot(P[3 * v] - pt[0], P[3 * v + 1] - pt[1], P[3 * v + 2] - pt[2]); if (d < bd) { bd = d; best = t; } } return best; };
   for (const [type, pt, size] of [['Kreis', [20, 26.84, 20], 12.08], ['Langloch', [20, 39.2, 20], 10]] as const) it(`${type}: zone keeps only plane points inside the band, size unchanged`, () => {

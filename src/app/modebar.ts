@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 // UI module: modebar
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
@@ -148,7 +149,7 @@ MW.previewStats = function previewStats(p: Preview): string {
   const role = p.role ?? (p.method === 'Klick' || p.method === 'Pinsel' ? 'ist' as const : null);
   // Phase 1 step 2: feedback is exactly point count, form deviation and standard deviation (sizes etc. after ✓ in the tree/dialog)
   const m = p.fit, std = m.nurbs ? m.nurbs.std : m.rms;
-  const pts = p.aux ? `${p.indices.length} <small class="cp-aux-n" title="${tt('Points on the auxiliary plane')}">+ ${p.aux.refId ? MW.nameOf(p.aux.refId) : p.aux.indices.length + ' ' + tt('aux.')}</small>` : String(p.indices.length);
+  const pts = p.aux ? `${p.indices.length} <small class="cp-aux-n" title="${tt('Points on the auxiliary plane')}">+ ${p.aux.refId ? esc(MW.nameOf(p.aux.refId)) : p.aux.indices.length + ' ' + tt('aux.')}</small>` : String(p.indices.length);
   const formLabel = m.nurbs ? tt('Surface profile') : MW.formName(m.type);
   if (role && featureBuilderLayout(localStorage.getItem('mw3d-fb-layout')) === 'compact')
     return compactStatHtml(role, roleWord(role), ICON[m.type] ?? '', formLabel, MW.fmt(m.form), tt('Std. dev.'), MW.fmt(std));
@@ -333,7 +334,7 @@ MW.bindSmooth = function bindSmooth(el: ParentNode, id: string) {
 
 /** Compact island chips: icon, id, dismiss. The detail stays off the first row. */
 MW.islandChip = function islandChip(I: Island, i: number, title: string): string {
-  return `<span class="isl-pair"><button type="button" class="isl-chip${I.drop ? ' drop' : ''}${i === MW.islSel ? ' on' : ''}" data-isl="${i}" title="${title}">${MW.islIcon(I)}${I.id}</button><button type="button" class="isl-x" data-islx="${i}" title="${tt('Remove this island from the feature. The chip stays struck through and can be restored until ✓.')}">✕</button></span>`;
+  return `<span class="isl-pair"><button type="button" class="isl-chip${I.drop ? ' drop' : ''}${i === MW.islSel ? ' on' : ''}" data-isl="${i}" title="${esc(title)}">${MW.islIcon(I)}${I.id}</button><button type="button" class="isl-x" data-islx="${i}" title="${tt('Remove this island from the feature. The chip stays struck through and can be restored until ✓.')}">✕</button></span>`;
 }
 
 MW.islandChips = function islandChips(list: Island[]): string {

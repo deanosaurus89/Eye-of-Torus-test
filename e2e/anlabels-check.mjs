@@ -10,7 +10,7 @@ const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftsh
 for (const [n, opt] of [['desktop', { viewport: { width: 1400, height: 900 } }], ['iphone', devices['iPhone 13']]]) {
   const p = await (await b.newContext(opt)).newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(base + '?nodemo', { timeout: 120000 }); await p.waitForTimeout(2000);
-  await p.setInputFiles('#file', 'public/samples/beispielteil.stl');
+  await p.setInputFiles('#file', 'public/samples/beispielteil.stl.gz');
   await p.waitForSelector('#unit-dlg', { timeout: 120000 }); await p.click('#unit-dlg [data-ok]'); await p.waitForTimeout(5000);
   await p.evaluate(() => document.querySelector('#whatsnew')?.remove());
   const r0 = await p.evaluate(async () => { const A = window.__app, T = A.TRAIN_FEATS, S = A.state; const w = (ms) => new Promise((r) => setTimeout(r, ms));

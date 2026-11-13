@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 // UI module: polyeditui
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
@@ -154,8 +155,8 @@ MW.renderPolyRibbon = function renderPolyRibbon() {
 
 /** Toleranz: Zahlenfeld und Schieberegler (logarithmisch 0,001…1 mm), gegenseitig synchronisiert. */
 MW.tolRow = function tolRow(id: string, label: string, val: number) {
-  return `<div class="row pe-tol"><label>${label}</label><input type="number" id="${id}-n" value="${val}" min="${MW.TOL_MIN}" max="${MW.TOL_MAX}" step="0.001" inputmode="decimal"><span class="unit">mm</span></div>
-    <div class="row pe-tol"><input type="range" id="${id}-r" min="0" max="1000" step="1" value="${MW.tolToRange(val)}" aria-label="${label}"></div>`;
+  return `<div class="row pe-tol"><label>${esc(label)}</label><input type="number" id="${id}-n" value="${val}" min="${MW.TOL_MIN}" max="${MW.TOL_MAX}" step="0.001" inputmode="decimal"><span class="unit">mm</span></div>
+    <div class="row pe-tol"><input type="range" id="${id}-r" min="0" max="1000" step="1" value="${MW.tolToRange(val)}" aria-label="${esc(label)}"></div>`;
 }
 
 MW.bindTol = function bindTol(d: HTMLElement, id: string, set: (v: number) => void) {

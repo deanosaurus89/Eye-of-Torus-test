@@ -127,6 +127,7 @@ import {
   type SectorIndex,
 } from '../core/dimplace';
 import { angleControlOf, angleOfVariant, angleVariantOf, angleVariantOfControl } from '../core/anglevar';
+import { esc } from '../core/html';
 import { applyDimView, dimViewName, planesForView, viewsForFeature, type CameraPose, type DimView } from '../core/dimview';
 
 import type { LabelSpec } from '../overlay';
@@ -574,7 +575,7 @@ MW.stepDimGesture = function stepDimGesture(kind: DimKind, id: number, pointer: 
 
 MW.distSpec = function distSpec(m: DistMode): CtxSpec {
   const p = MW.state.preview;
-  const chip = (slot: 0 | 1, id: number | null) => `<button data-slot="${slot}" class="cp-chip ${m.slot === slot ? 'on' : ''}" title="${tt('Pick in 3D view or tree')}">${slot ? 'B' : 'A'}: ${id != null ? MW.nameOf(id) : '…'}</button>`;
+  const chip = (slot: 0 | 1, id: number | null) => `<button data-slot="${slot}" class="cp-chip ${m.slot === slot ? 'on' : ''}" title="${tt('Pick in 3D view or tree')}">${slot ? 'B' : 'A'}: ${id != null ? esc(MW.nameOf(id)) : '…'}</button>`;
   const seg = `<span class="cp-seg">${(['3D', 'X', 'Y', 'Z'] as DimComp[]).map((c) => `<button data-comp="${c}" class="${m.comp === c ? 'on' : ''}">${c}</button>`).join('')}</span>`;
   return {
     title: `${ICON['Abstand 3D']} ${tt('Distance')}`,

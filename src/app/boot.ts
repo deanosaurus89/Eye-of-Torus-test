@@ -78,6 +78,8 @@ import { applyComputedNominal, controlsSeededOnCreate, editNominal, nominalIsMod
 
 import { importTarget } from '../core/importpath';
 import { importAcceptAttribute, nameForFormat, sniffImport } from '../core/importkind';
+import { esc } from '../core/html';
+import { meshTooLarge } from '../core/importlimit';
 import { applyAngleFrame } from '../core/dimplane';
 import { distanceComponent } from '../core/dim';
 import { angleSectors, freeArcRadius, stableSector } from '../core/dimplace';
@@ -345,7 +347,11 @@ for (const id of ['#file', '#cad-file']) {
 MW.$('#file').onchange = async (e) => {
   const input = e.target as HTMLInputElement; const f = input.files?.[0]; if (!f) return;
   let raw = new Uint8Array(await f.arrayBuffer());
+  const packedTooBig = meshTooLarge(raw.byteLength);
+  if (packedTooBig) { MW.toast(tt(packedTooBig)); input.value = ''; return; }
   if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw);
+  const unpackedTooBig = meshTooLarge(raw.byteLength);
+  if (unpackedTooBig) { MW.toast(tt(unpackedTooBig)); input.value = ''; return; }
   const bytes = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
   const hit = sniffImport(f.name, raw);
   input.value = '';
@@ -1008,7 +1014,7 @@ MW.dirty = false;
 MW.shownFit = (f: FeatureView) => f.measured ?? f.soll?.fit;
 
 /** stabile Label-ID (≤ −1000) für ein Analyse-Wertlabel aus Farbe + laufender Nummer */
-MW.esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
+MW.esc = esc;
 
 MW.viewer.labels.onMoved = (id, off, pointer) => {
   if (pointer && MW.isDimValue(id)) {

@@ -3,7 +3,7 @@
 import { webkit, chromium, devices } from 'playwright';
 import { fileURLToPath } from 'node:url';
 const URL = process.argv[2] || 'http://localhost:8765/';
-const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl', import.meta.url));
+const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl.gz', import.meta.url));
 const prefix = process.argv[3] || '';
 let failed = false;
 async function run(browserType, devName, landscape, label) {

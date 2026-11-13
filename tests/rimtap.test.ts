@@ -1,6 +1,6 @@
 // Step 1 (0.28): typed circle Click & grow tapped roughly at the rim (plane or wall near the edge) must give hole-wall
 // AND aux-plane points – as robust as Auto.
-import { samplePath } from './samplePath';
+import { readSample, samplePath } from './samplePath';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseSTL } from '../src/core/io';
@@ -8,8 +8,8 @@ import { MeshTopology } from '../src/core/region';
 import { extractAtRim, autoExtract } from '../src/core/aux';
 import type { Vec3 } from '../src/core/linalg';
 
-const buf = readFileSync(samplePath('beispielteil.stl'));
-const mesh = parseSTL(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), 'beispielteil');
+const buf = readSample('beispielteil.stl.gz');
+const mesh = parseSTL(buf, 'beispielteil');
 const topo = new MeshTopology(mesh);
 const NT = mesh.indices.length / 3, CEN = new Float32Array(3 * NT);
 for (let t = 0; t < NT; t++) for (let j = 0; j < 3; j++) CEN[3 * t + j] = (mesh.positions[3 * mesh.indices[3 * t] + j] + mesh.positions[3 * mesh.indices[3 * t + 1] + j] + mesh.positions[3 * mesh.indices[3 * t + 2] + j]) / 3;

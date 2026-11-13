@@ -25,7 +25,7 @@ function transformSTL(buf: Uint8Array, R: number[][], T: number[]): ArrayBuffer 
 }
 const files: [string, string][] = (
   [
-    ['beispielteil', trySamplePath('beispielteil.stl')],
+    ['beispielteil', trySamplePath('beispielteil.stl.gz')],
     ['pruefplatte', trySamplePath('pruefplatte.stl.gz')],
     ['flansch', trySamplePath('flansch.stl.gz')],
     ['scan1', 'tests/fixtures/real/scan1.stl'],

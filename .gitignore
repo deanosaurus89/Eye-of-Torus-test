@@ -6,6 +6,10 @@ dist/
 test-results/
 playwright-report/
 tests/fixtures/cad/
+# Large test-only scans. Not in git: the publish pack includes every tracked file,
+# and .cursorignore does not keep them out of that pack. Regenerate locally
+# (scripts/make_scan_parts.py). Vitest skips the cases when the files are absent.
+tests/fixtures/samples/*.stl.gz
 docs/cad-*
 docs/*.png
 docs/*.jpg

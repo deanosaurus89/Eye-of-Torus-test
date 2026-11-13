@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 let URL = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : null, srv = null;
 if (!URL) { URL = 'http://localhost:8767/'; srv = spawn('npx', ['serve', '-l', '8767', 'dist'], { stdio: 'ignore' }); await sleep(2500); }
-const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl', import.meta.url));
+const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl.gz', import.meta.url));
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });

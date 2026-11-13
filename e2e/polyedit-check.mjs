@@ -15,7 +15,7 @@ page.on('pageerror', (e) => errors.push(String(e))); page.on('console', (m) => m
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 const S = (f, a) => page.evaluate(f, a);
 const tris = () => S(() => window.__app.state.data.triCount);
-const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl', import.meta.url));
+const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl.gz', import.meta.url));
 const click = (sel) => S((s) => document.querySelector(s).click(), sel);
 const meshTab = async () => { await click('.tab[data-tab="merkmale"]'); await S(() => { const b = document.querySelector('[data-pe="reduce"]'); if (b && !b.offsetParent) [...document.querySelectorAll('#ribbon .panel[data-tab="merkmale"] .rsec-nav > button')].find((c) => /Mesh/i.test(c.textContent || ''))?.click(); }); };
 try {

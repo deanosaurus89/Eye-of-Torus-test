@@ -1,3 +1,4 @@
+import { esc, safeName } from '../core/html';
 // UI module: csysui
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
@@ -227,7 +228,7 @@ MW.csSelect = function csSelect(id: number) { MW.state.csSel = id; MW.state.sel 
 
 MW.featOptions = function featOptions(step: 'primary' | 'secondary' | 'tertiary' | 'origin', cur: number | null) {
   return `<option value="">—</option>` + MW.state.features.filter((f) => f.type !== 'Abstand' && usableAs(f.type, step))
-    .map((f) => `<option value="${f.id}" ${f.id === cur ? 'selected' : ''}>${f.name} (${typeName(f.type)})</option>`).join('');
+    .map((f) => `<option value="${f.id}" ${f.id === cur ? 'selected' : ''}>${esc(f.name)} (${typeName(f.type)})</option>`).join('');
 }
 
 /** Translations a step's feature can lock (logical defaults): plane → along its own axis; axis (cylinder/cone/line) →
@@ -252,9 +253,9 @@ MW.dofSection = function dofSection(cs: CSys, step: 'p' | 's' | 't'): string {
 MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
   const e = MW.state.csEdit!, cs = e.draft, r = MW.csResult(cs); MW.slotRef(cs, 't');
   const pickBtn = (k: CsField) => `<button class="btn cs-pick ${e.field === k ? 'on' : ''}" data-pick="${k}" title="${tt('Pick in 3D view or tree')}">⌖</button>`;
-  const row = (k: CsField, label: string, inner: string) => `<div class="cs-row ${e.field === k ? 'act' : ''}"><label>${label}</label>${inner}${pickBtn(k)}</div>`;
+  const row = (k: CsField, label: string, inner: string) => `<div class="cs-row ${e.field === k ? 'act' : ''}"><label>${esc(label)}</label>${inner}${pickBtn(k)}</div>`;
   const slot = (k: 'p' | 's' | 't', n: number, title: string, note: string) => { const ref = MW.slotRef(cs, k);
-    return `<h4>${n} · ${title}${k === 'p' ? ' <small class="req-l">' + tt('required') + '</small>' : ''}</h4>
+    return `<h4>${n} · ${esc(title)}${k === 'p' ? ' <small class="req-l">' + tt('required') + '</small>' : ''}</h4>
     ${row(k, tt('Geometry'), `<select id="cs-${k}">${MW.featOptions(MW.csStep(k), ref.fid)}</select>`)}
     <div class="cs-row"><label title="${tt('Which axis of the new system this feature defines (sign = direction)')}">${tt('Axis')}</label>${MW.axisSel('cs-' + k + 'a', ref.axis, ref.flip)}
       ${k !== 't' ? `<button class="btn cs-flip" data-flip="${k}" title="${tt('Flip this axis (reverse direction)')}">⇅ ${tt('Flip')}</button>` : ''}</div>
@@ -274,7 +275,7 @@ MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
     <div class="row"><button class="btn primary" id="cs-ok" ${r.error ? 'disabled' : ''}>✓ ${e.orig ? tt('Apply') : tt('Create')}</button><button class="btn" id="cs-cancel">✕ ${tt('Cancel')}</button></div>`;
   const q = <T extends HTMLElement>(sel: string) => d.querySelector<T>(sel)!;
   const fid = (v: string) => (v === '' ? null : Number(v));
-  q<HTMLInputElement>('#cs-name').onchange = (ev) => { cs.name = (ev.target as HTMLInputElement).value.trim() || cs.name; MW.renderModeBar(); MW.renderScene(); };
+  q<HTMLInputElement>('#cs-name').onchange = (ev) => { cs.name = safeName((ev.target as HTMLInputElement).value, cs.name); (ev.target as HTMLInputElement).value = cs.name; MW.renderModeBar(); MW.renderScene(); };
   const ax = (v: string): [Axis, boolean] => [v.slice(1) as Axis, v[0] === '-'];
   for (const k of ['p', 's', 't'] as const) {
     q<HTMLSelectElement>('#cs-' + k).onchange = (ev) => { MW.csSlotSet(cs, k, fid((ev.target as HTMLSelectElement).value)); MW.renderAll(); };
@@ -300,7 +301,7 @@ MW.csSpec = function csSpec(): CtxSpec {
   const e = MW.state.csEdit!, r = MW.csResult(e.draft);
   const chips = (['p', 's', 't'] as const).map((k) => {
     const ref = MW.slotRef(e.draft, k), id = ref.fid;
-    return `<button data-csf="${k}" class="cp-chip ${e.field === k ? 'on' : ''}" title="${MW.csFieldName(k)}">${k === 'p' ? '1' : k === 's' ? '2' : '3'}: ${id != null ? MW.nameOf(id) + ` <small>${ref.flip ? '−' : '+'}${ref.axis}</small>` : '…'}</button>`; }).join('')
+    return `<button data-csf="${k}" class="cp-chip ${e.field === k ? 'on' : ''}" title="${MW.csFieldName(k)}">${k === 'p' ? '1' : k === 's' ? '2' : '3'}: ${id != null ? esc(MW.nameOf(id)) + ` <small>${ref.flip ? '−' : '+'}${ref.axis}</small>` : '…'}</button>`; }).join('')
     + `<button data-csrot class="cp-chip" title="${tt('Rotate the system by 90° about the primary axis')}">⟳ 90°</button>`;
   return {
     title: `${ICON.csys} ${e.draft.name}`,
@@ -328,7 +329,7 @@ MW.renderCsDialog = function renderCsDialog(d: HTMLElement) {
     ${MW.kv(def)}${geo.length ? `<h4>${tt('In global coordinates')}</h4>${MW.kv(geo)}` : ''}
     <div class="row">${MW.state.activeCs === (cs ? id : null) ? '' : `<button class="btn primary" id="csd-act">● ${tt('Activate')}</button>`}${cs ? `<button class="btn" id="csd-edit">✎ ${tt('Edit …')}</button>` : ''}
       <button class="btn" id="csd-view">⬇ ${tt('View along Z')}</button>${cs ? `<button class="btn warn" id="csd-del">✕ ${tt('Delete')}</button>` : ''}</div>`;
-  d.querySelector<HTMLInputElement>('#csd-name')?.addEventListener('change', (ev) => { cs!.name = (ev.target as HTMLInputElement).value.trim() || cs!.name; MW.renderAll(); MW.renderCsIndicator(); });
+  d.querySelector<HTMLInputElement>('#csd-name')?.addEventListener('change', (ev) => { cs!.name = safeName((ev.target as HTMLInputElement).value, cs!.name); (ev.target as HTMLInputElement).value = cs!.name; MW.renderAll(); MW.renderCsIndicator(); });
   d.querySelector('#csd-act')?.addEventListener('click', () => MW.csActivate(cs ? id : null));
   d.querySelector('#csd-edit')?.addEventListener('click', () => MW.csEditStart(id));
   d.querySelector('#csd-view')?.addEventListener('click', () => MW.csViewZ(cs ? id : null));

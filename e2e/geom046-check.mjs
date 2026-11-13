@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const STL = fileURLToPath(new URL('../public/samples/beispielteil.stl', import.meta.url));
+const STL = fileURLToPath(new URL('../public/samples/beispielteil.stl.gz', import.meta.url));
 const port = 4186;
 const srv = spawn('npx', ['vite', '--port', String(port), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'] });
 const srvLog = [];

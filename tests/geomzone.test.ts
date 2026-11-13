@@ -1,4 +1,4 @@
-import { samplePath } from './samplePath';
+import { readSample, samplePath } from './samplePath';
 // Regression 0.27: "Boundary from: Fitted geometry" for a cylinder – the zone is the analytic fitted shell (axis, radius,
 // axial extent of the points, 360°), NOT the selected/grown triangles. Starting from only half of the hole wall the
 // extraction must capture ~all wall points of the demo hole, and the display is clean circles (closed wall).
@@ -11,8 +11,8 @@ import { reextract, zoneFitAcceptable } from '../src/core/reextract';
 import { analyticShell } from '../src/core/trim';
 import type { Vec3 } from '../src/core/linalg';
 
-const buf = readFileSync(samplePath('beispielteil.stl'));
-const mesh = parseSTL(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), 'beispielteil');
+const buf = readSample('beispielteil.stl.gz');
+const mesh = parseSTL(buf, 'beispielteil');
 const topo = new MeshTopology(mesh);
 const P = (v: number): Vec3 => [mesh.positions[3 * v], mesh.positions[3 * v + 1], mesh.positions[3 * v + 2]];
 function seedTri(pt: Vec3, nrm: Vec3) {

@@ -1,3 +1,4 @@
+import { esc } from './core/html';
 // Register „Nützliche Funktionen": CAD-Flächen (STEP/IGES) anzeigen, wählen, nicht-destruktiv beschneiden und exportieren.
 import { setActions } from './actionbar';
 import { progressBegin, progressEnd, progressUpdate } from './progress';
@@ -299,7 +300,7 @@ function cadMenu(el: HTMLElement, id: number | null) {
 export function cadTree(node: (html: string, cls: string, onClick?: (e: MouseEvent) => void, sel?: boolean, fid?: number, eye?: HTMLElement) => HTMLElement, q: string) {
   if (!cad.faces.length) return;
   const trimmed = cad.faces.filter((f) => f.res).length;
-  const folder = node(`<span class="tw">▾</span>📐 CAD: ${cad.name} <span class="sub">${cad.faces.length} faces${trimmed ? ` · ${trimmed} trimmed` : ''}</span>`, 'indent2 cad-folder', undefined, false, undefined,
+  const folder = node(`<span class="tw">▾</span>📐 CAD: ${esc(cad.name)} <span class="sub">${cad.faces.length} faces${trimmed ? ` · ${trimmed} trimmed` : ''}</span>`, 'indent2 cad-folder', undefined, false, undefined,
     X.eyeBtn(cad.faces.some((f) => f.visible), () => { const v = !cad.faces.some((f) => f.visible); cad.faces.forEach((f) => (f.visible = v)); cadPaint(); X.renderTree(); }));
   folder.dataset.gk = 'cad-model';
   folder.title = 'Reference object. Faces stay under this model and start collapsed.';
@@ -312,7 +313,7 @@ export function cadTree(node: (html: string, cls: string, onClick?: (e: MouseEve
   for (const f of cad.faces) {
     if (f.dropped) continue;
     const label = `Face ${f.id + 1}`; if (q && !(`${label} ${f.type} ${f.detail}`.toLowerCase().includes(q))) continue;
-    const d = node(`<span class="tw"></span><span style="color:#${TYPE_COLOR[f.type].toString(16)}">${TYPE_ICON[f.type]}</span>${label} <span class="sub">${f.type}${f.detail ? ' · ' + f.detail : ''} · ${fmtA(f.res ? f.res.area : f.area)}${f.res ? ' ✂' : ''}</span>`, 'indent3 cad-face' + (f.visible ? '' : ' hidden-feat'),
+    const d = node(`<span class="tw"></span><span style="color:#${TYPE_COLOR[f.type].toString(16)}">${TYPE_ICON[f.type]}</span>${esc(label)} <span class="sub">${f.type}${f.detail ? ' · ' + f.detail : ''} · ${fmtA(f.res ? f.res.area : f.area)}${f.res ? ' ✂' : ''}</span>`, 'indent3 cad-face' + (f.visible ? '' : ' hidden-feat'),
       (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) { cad.sel.has(f.id) ? cad.sel.delete(f.id) : cad.sel.add(f.id); } else { const only = cad.sel.size === 1 && cad.sel.has(f.id); cad.sel.clear(); if (!only) cad.sel.add(f.id); } cadPaint(); X.renderTree(); X.renderDialog(); },
       cad.sel.has(f.id), undefined, X.eyeBtn(f.visible, () => { f.visible = !f.visible; cadPaint(); X.renderTree(); }));
     d.dataset.cadf = String(f.id);
@@ -327,7 +328,7 @@ export function cadDialog(d: HTMLElement): boolean {
   const sel = [...cad.sel].map((i) => cad.faces[i]); const t = cad.tool; const b = cad.busy ? 'disabled' : '';
   const op = X.cadOpacity?.() ?? { on: false, amt: 60 };
   const tolNow = resolveTess(Math.max(1, ...cad.faces.map((f) => Math.sqrt(Math.max(f.area, 1)))), savedTess());
-  let h = `<h3>📐 ${cad.name}</h3><p class="note">Front side (face normal) in type color, <b style="color:#9e5c14">back side ochre</b>. The display mesh is for the view and for picking. Nominal create uses the analytic face.</p>
+  let h = `<h3>📐 ${esc(cad.name)}</h3><p class="note">Front side (face normal) in type color, <b style="color:#9e5c14">back side ochre</b>. The display mesh is for the view and for picking. Nominal create uses the analytic face.</p>
     <h4>Display mesh</h4><div class="row" title="Chordal tolerance of the display mesh. Changing it remeshes the model already in memory — the IGES/STEP file is not read again."><label>Linear</label><input id="cad-defl" type="number" min="0.15" max="2.5" step="0.05" value="${tolNow.linear.toFixed(2)}" style="width:5em"> mm
       <label>Angle °</label><input id="cad-ang" type="number" min="20" max="70" step="1" value="${(tolNow.angular * 180 / Math.PI).toFixed(0)}" style="width:4em">
       <label title="Deflection relative to the part size"><input id="cad-rel" type="checkbox" ${tolNow.relative ? 'checked' : ''}> relative</label>
@@ -341,7 +342,7 @@ export function cadDialog(d: HTMLElement): boolean {
   else if (t === 'circle' || t === 'rect') h += `<h4>Island ${t === 'circle' ? 'circle' : 'rectangle'}</h4><p class="note">Tap ${t === 'circle' ? 'the center, then a boundary point' : 'the first corner, then the opposite corner'} – the hole is cut along the view direction.</p><div class="row"><b>${cad.draft.length}</b>/2 points</div>`;
   else if (t === 'export') h += `<h4>Export</h4><div class="row"><label><input type="radio" name="cad-ex" value="sel" ${cad.exportAll ? '' : 'checked'} ${cad.sel.size ? '' : 'disabled'}> selected (${cad.sel.size})</label><label><input type="radio" name="cad-ex" value="all" ${cad.exportAll || !cad.sel.size ? 'checked' : ''}> all visible</label></div>
     <div class="row"><label>Format</label><div class="seg" role="radiogroup"><button role="radio" aria-checked="${cad.exportFmt === 'step'}" class="${cad.exportFmt === 'step' ? 'on' : ''}" data-exfmt="step">STEP (AP214)</button><button role="radio" aria-checked="${cad.exportFmt === 'iges'}" class="${cad.exportFmt === 'iges' ? 'on' : ''}" data-exfmt="iges">IGES (144)</button></div></div><div class="row"><button class="btn primary" id="cad-ex-go" ${b}>⤓ Export as ${cad.exportFmt === 'iges' ? 'IGES' : 'STEP'}</button></div>
-    ${cad.lastExport ? `<p class="note">Last export: ${cad.lastExport.name} · ${cad.lastExport.n} faces · ${(cad.lastExport.bytes / 1024).toFixed(0)} kB<br>Check (re-imported): ${cad.lastExport.faces} faces, ${cad.lastExport.area.toFixed(1)} mm² (expected ${cad.lastExport.expected.toFixed(1)}), ${cad.lastExport.valid ? '✔ valid (BRepCheck)' : '✖ invalid'}</p>` : ''}`;
+    ${cad.lastExport ? `<p class="note">Last export: ${esc(cad.lastExport.name)} · ${cad.lastExport.n} faces · ${(cad.lastExport.bytes / 1024).toFixed(0)} kB<br>Check (re-imported): ${cad.lastExport.faces} faces, ${cad.lastExport.area.toFixed(1)} mm² (expected ${cad.lastExport.expected.toFixed(1)}), ${cad.lastExport.valid ? '✔ valid (BRepCheck)' : '✖ invalid'}</p>` : ''}`;
   if (sel.length) {
     const a0 = sel.reduce((s, f) => s + f.area, 0), a1 = sel.reduce((s, f) => s + (f.res ? f.res.area : f.area), 0);
     h += `<h4>Selection: ${sel.length} face(s)</h4><table class="kv">${sel.length === 1 ? `<tr><td>Type</td><td>${sel[0].type}${sel[0].detail ? ' (' + sel[0].detail + ')' : ''}</td></tr>` : ''}<tr><td>Area original</td><td>${fmtA(a0)}</td></tr><tr><td>after trim</td><td>${fmtA(a1)} (${((1 - a1 / a0) * 100).toFixed(1)} % removed)</td></tr></table>`;

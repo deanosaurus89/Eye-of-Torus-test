@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 let BASE = args[0] && args[0] !== '-' ? args[0] : null, srv = null;
 if (!BASE) { BASE = 'http://localhost:8776/'; srv = spawn('npx', ['serve', '-l', '8776', 'dist'], { stdio: 'ignore' }); await sleep(2500); }
-const STL = fileURLToPath(new URL('../public/samples/beispielteil.stl', import.meta.url));
+const STL = fileURLToPath(new URL('../public/samples/beispielteil.stl.gz', import.meta.url));
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });

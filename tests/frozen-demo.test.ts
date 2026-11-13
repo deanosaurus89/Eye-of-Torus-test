@@ -1,4 +1,4 @@
-import { samplePath } from './samplePath';
+import { readSample, samplePath } from './samplePath';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseSTL } from '../src/core/io';
@@ -13,8 +13,8 @@ import type { Vec3 } from '../src/core/linalg';
 // creation point set at exclusion distance 0, and a strict subset ≥ the exclusion distance inside the boundary at > 0.
 // Cause of the former +1.3 %: the frozen loops are projected 3D selection edges – at the rounded rim they zigzag,
 // overlap and form sliver hole loops; a pure position test took rim/fillet vertices and lost selected ones.
-const buf = readFileSync(samplePath('beispielteil.stl'));
-const mesh = parseSTL(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), 'beispielteil');
+const buf = readSample('beispielteil.stl.gz');
+const mesh = parseSTL(buf, 'beispielteil');
 const topo = new MeshTopology(mesh); const pos = mesh.positions, nrm = mesh.vertexNormals ?? null, tris = mesh.indices;
 function seedTri(pt: Vec3) { let best = -1, bd = Infinity; const f = tris, p = pos, fn = mesh.faceNormals!;
   for (let t = 0; t < f.length / 3; t++) { if (fn[3 * t + 2] < 0.9) continue; let d = 0; 

@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 // UI module: ribbon
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
@@ -139,7 +140,7 @@ MW.syncGenTolUI = function syncGenTolUI() { const g = MW.state.opts.genTol ?? GE
 
 MW.rbSmall = function rbSmall(icon: string, label: string, title: string, id?: string, cls = 'rb-s') {
   const b = document.createElement('button'); b.className = cls; if (id) b.id = id; b.title = title;
-  b.innerHTML = `${MW.rbIco(icon)}<span>${label}</span>`; return b;
+  b.innerHTML = `${MW.rbIco(icon)}<span>${esc(label)}</span>`; return b;
 }
 
 MW.rbSplit = function rbSplit(b: HTMLButtonElement, menu: (dd: HTMLElement) => void) {

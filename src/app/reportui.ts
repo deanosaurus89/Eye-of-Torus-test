@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 // UI module: reportui
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
@@ -148,7 +149,7 @@ MW.renderReport = function renderReport() {
   const el = MW.$('#report-view'); const r = MW.state.reports.find((x) => x.id === MW.state.openReport);
   if (!r) { el.classList.add('hidden'); el.innerHTML = ''; return; }
   el.classList.remove('hidden');
-  el.innerHTML = `<div class="rv-head">${ICON.report}<b>Bericht: ${r.name}</b><span style="flex:1"></span>
+  el.innerHTML = `<div class="rv-head">${ICON.report}<b>Bericht: ${esc(r.name)}</b><span style="flex:1"></span>
     <button class="btn" id="rv-csv">CSV</button><button class="btn" id="rv-html">HTML</button><button class="btn" id="rv-print">Drucken</button>
     <button class="btn" id="rv-close">✕</button></div><div class="rv-body">${reportTablesHTML(r)}</div>`;
   (MW.$('#rv-csv') as HTMLButtonElement).onclick = () => MW.download(`${r.name.replace(/\s+/g, '_')}.csv`, reportCSV(r));

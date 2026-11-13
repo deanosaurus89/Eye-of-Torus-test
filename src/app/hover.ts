@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 // UI module: hover
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
@@ -277,7 +278,7 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
 MW.sideBadge = function sideBadge(role: 'soll' | 'ist' | null | undefined, type?: string): string {
   if (!role) return '';
   const label = roleWord(role);
-  return `<span class="cp-side ${role}" data-side="${role}" data-label="${label}">${label}${type ? ' · ' + typeName(type) : ''}</span>`;
+  return `<span class="cp-side ${role}" data-side="${role}" data-label="${esc(label)}">${esc(label)}${type ? ' · ' + typeName(type) : ''}</span>`;
 }
 
 MW.scheduleAuxHover = function scheduleAuxHover(h: Hit | null) {

@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 // UI module: analyze
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
@@ -256,7 +257,7 @@ MW.paintAnalysis = function paintAnalysis(): boolean {
   if (r.axes) {
     let el = document.getElementById('dev-legend'); if (!el) { el = document.createElement('div'); el.id = 'dev-legend'; MW.viewer.el.appendChild(el); }
     const fx = MW.axisExag(r), lx = Math.max(1, a.axLoc);
-    el.innerHTML = `<b>${r.label}</b>` + r.axes.map((x) => `<small><b>${x.label}</b><br>${tt('tilt')} ${MW.fmt(x.tiltDeg, 4)}° · ${x.missing ? `<span class="st missing" title="${tt('Enter the TED in the panel below (or ⋯ → Use actual as nominal) to get the zone and OK/NOK')}">${tt('zone')}: ${tt('Nominal missing')}</span>` : `${MW.zoneShapeHTML(x)} · ${tt('required')} ${MW.fmt(x.zone, 4)}${x.tol != null ? ` / t ${MW.fmt(x.tol, 3)} ${x.zone <= x.tol ? '✔' : '✘'}` : ''}`}${x.mode === 'position' ? `<br>${tt('location offset')} Δ ${MW.fmt(x.offsetLen, 4)} mm` : ''}<br>${tt('median line: {0} sections · straightness Ø {1} (minimum zone)', x.centers.length, MW.fmt(x.straightness, 4))}</small>`).join('')
+    el.innerHTML = `<b>${esc(r.label)}</b>` + r.axes.map((x) => `<small><b>${esc(x.label)}</b><br>${tt('tilt')} ${MW.fmt(x.tiltDeg, 4)}° · ${x.missing ? `<span class="st missing" title="${tt('Enter the TED in the panel below (or ⋯ → Use actual as nominal) to get the zone and OK/NOK')}">${tt('zone')}: ${tt('Nominal missing')}</span>` : `${MW.zoneShapeHTML(x)} · ${tt('required')} ${MW.fmt(x.zone, 4)}${x.tol != null ? ` / t ${MW.fmt(x.tol, 3)} ${x.zone <= x.tol ? '✔' : '✘'}` : ''}`}${x.mode === 'position' ? `<br>${tt('location offset')} Δ ${MW.fmt(x.offsetLen, 4)} mm` : ''}<br>${tt('median line: {0} sections · straightness Ø {1} (minimum zone)', x.centers.length, MW.fmt(x.straightness, 4))}</small>`).join('')
       + `<small>${tt('Median line at its true location; its bend is shown ×{0}.', fx)} ${lx > 1 ? `<b style="color:#1565c0">${tt('Location offset and zones shown ×{0} (not true scale).', lx)}</b>` : tt('Location and zones: true scale.')}</small>`
       + r.axes.slice(0, 1).map((x) => { const cs = axisColorScale(x), REF = { nominal: tt('distance from the nominal axis'), zone: tt('distance from the zone axis'), planes: tt('distance from the zone mid-plane'), form: tt('distance from the minimum-zone axis') };
         return `<small title="${tt('Median-line points and segments are coloured by their deviation: green = on the reference, red = at the zone boundary (t/2) or beyond')}">${tt('Colour')}: ${REF[cs.ref]}<div class="bar half"></div><div class="ticks"><span>0</span><span>${MW.fmt(cs.h / 2, 4)}</span><span>≥ ${MW.fmt(cs.h, 4)}${x.tol != null ? ' (t/2)' : ''}</span></div></small>`; }).join('')
@@ -266,7 +267,7 @@ MW.paintAnalysis = function paintAnalysis(): boolean {
   if (r.cpos) {
     let el = document.getElementById('dev-legend'); if (!el) { el = document.createElement('div'); el.id = 'dev-legend'; MW.viewer.el.appendChild(el); }
     const v = r.cpos, lx = Math.max(1, a.axLoc);
-    el.innerHTML = `<b>${r.label}</b><small>${tt('Position Ø')} <b>${MW.fmt(v.val, 4)}</b> · ${tt('permitted')} ${v.mod ? `${tt('tol')} ${MW.fmt(v.tol - v.bonus, 4)} + ${tt('bonus')} ${MW.fmt(v.bonus, 4)} = ` : ''}${MW.fmt(v.tol, 4)} · ${tt('offset')} ${MW.fmt(v.val / 2, 4)} ${v.flag ? `<span class="st missing">⚠ ${tt(v.flag)}</span>` : ''}</small>`
+    el.innerHTML = `<b>${esc(r.label)}</b><small>${tt('Position Ø')} <b>${MW.fmt(v.val, 4)}</b> · ${tt('permitted')} ${v.mod ? `${tt('tol')} ${MW.fmt(v.tol - v.bonus, 4)} + ${tt('bonus')} ${MW.fmt(v.bonus, 4)} = ` : ''}${MW.fmt(v.tol, 4)} · ${tt('offset')} ${MW.fmt(v.val / 2, 4)} ${v.flag ? `<span class="st missing">⚠ ${tt(v.flag)}</span>` : ''}</small>`
       + `<small>${tt('Only the fitted centre counts; zone = cylinder Øt ⟂ the auxiliary plane through the TED point.')} ${lx > 1 ? `<b style="color:#1565c0">${tt('Location offset and zones shown ×{0} (not true scale).', lx)}</b>` : tt('True scale.')}</small>`
       + `<small><span style="color:#555">━</span> ${tt('zone axis')} · <span style="color:#555">●</span> ${tt('nominal point')} · <span style="color:#c62828">●</span>/<span style="color:#2e9e3e">●</span> ${tt('actual centre')} · <span style="color:#2e9e3e">▮</span> ${tt('tolerance zone')} · <span style="color:#1565c0">➜</span> ${tt('offset')}</small>`;
     return true;
@@ -278,7 +279,7 @@ MW.paintAnalysis = function paintAnalysis(): boolean {
   let el = document.getElementById('dev-legend');
   if (!el) { el = document.createElement('div'); el.id = 'dev-legend'; MW.viewer.el.appendChild(el); }
   const t = MW.anTol(r), cls = a.steps > 0 ? tt('{0} classes of {1} mm', a.steps, MW.fmt((2 * h) / a.steps, 4)) : tt('continuous');
-  el.innerHTML = `<b>${r.label} [mm]</b><div class="bar${a.steps ? ' stepped' : ''}"></div><div class="ticks"><span>${MW.sgn(c - h, 3)}</span><span>${MW.sgn(c, 3)}</span><span>${MW.sgn(c + h, 3)}</span></div>
+  el.innerHTML = `<b>${esc(r.label)} [mm]</b><div class="bar${a.steps ? ' stepped' : ''}"></div><div class="ticks"><span>${MW.sgn(c - h, 3)}</span><span>${MW.sgn(c, 3)}</span><span>${MW.sgn(c + h, 3)}</span></div>
     <small>${a.center === 'zone' ? (t != null ? tt('Centre = zone mid, ± t/2 (t = {0})', MW.fmt(t, 3)) : tt('Centre = zone mid, ± zone/2')) : tt('Centre = {0}', MW.sgn(c, 3))} · ${cls}</small>
     <small>${tt('max')} ${MW.sgn(mx, 4)} · ${tt('min')} ${MW.sgn(mn, 4)} · ${tt('zone')} ${MW.fmt(mx - mn, 4)} · σ ${MW.fmt(Math.sqrt(s2 / Math.max(1, r.dev.length)), 4)}</small>`;
   return true;
@@ -428,7 +429,7 @@ MW.showDatumInfo = function showDatumInfo() {
   const fm = MW.featMap(), seqs = new Map<string, Feature[]>();
   for (const c of MW.state.controls) { const ds = (c.datumIds ?? []).map((i) => fm.get(i)).filter((d): d is Feature => !!d?.measured && !!d.datum); if (ds.length) seqs.set(ds.map((d) => d.id).join('|'), ds); }
   for (const f of MW.state.features) if (f.datum && f.measured && ![...seqs.values()].some((s) => s[0].id === f.id)) seqs.set(String(f.id), [f]);
-  const rows = [...seqs.values()].map((ds) => { const { info } = simulateDatums(ds, MW.ctx); return ds.map((d, i) => `<tr><td>${i === 0 ? ds.map((x) => x.datum).join('|') : ''}</td><td><b>${d.datum}</b> ${['primary', 'secondary', 'tertiary'][i] ? tt(['primary', 'secondary', 'tertiary'][i]) : ''}</td><td>${d.name}</td><td>${tt(info[i].method)}</td><td>${MW.fmt(info[i].shift, 4)}</td><td>${MW.fmt(info[i].tilt, 4)}</td></tr>`).join(''); }).join('');
+  const rows = [...seqs.values()].map((ds) => { const { info } = simulateDatums(ds, MW.ctx); return ds.map((d, i) => `<tr><td>${i === 0 ? ds.map((x) => x.datum).join('|') : ''}</td><td><b>${esc(d.datum)}</b> ${['primary', 'secondary', 'tertiary'][i] ? tt(['primary', 'secondary', 'tertiary'][i]) : ''}</td><td>${esc(d.name)}</td><td>${tt(info[i].method)}</td><td>${MW.fmt(info[i].shift, 4)}</td><td>${MW.fmt(info[i].tilt, 4)}</td></tr>`).join(''); }).join('');
   const el = MW.$('#help-view'); el.classList.remove('hidden');
   el.innerHTML = `<div class="rv-head"><b>ⓘ ${tt('Datum simulation')}</b> · ${MW.state.opts.datumAssoc === 'lsq' ? tt('Least squares (Gauss)') : tt('ISO 5459 (contact)')}<span style="flex:1"></span><button class="btn" data-doc-link title="${tt('Explain the datum simulation')}">?</button><button class="btn" id="hv-close" title="${tt('Close')}">✕</button></div>
     <div class="rv-body"><table class="tbl"><thead><tr><th>${tt('DRF')}</th><th>${tt('Datum')}</th><th>${tt('Feature')}</th><th>${tt('Association')}</th><th title="${tt('Distance of the simulated datum from the least-squares fit (along the normal for planes, radial for axes)')}">${tt('Shift')} [mm]</th><th title="${tt('Angle between the simulated datum and the least-squares fit')}">${tt('Tilt')} [°]</th></tr></thead><tbody>${rows || `<tr><td colspan="6">${tt('No datums defined yet.')}</td></tr>`}</tbody></table></div>`;

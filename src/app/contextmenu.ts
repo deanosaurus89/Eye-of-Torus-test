@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 // UI module: contextmenu
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
@@ -162,12 +163,12 @@ MW.openFeatureProps = function openFeatureProps(f: FeatureView) {
 MW.showProperties = function showProperties(f: FeatureView) {
   document.getElementById('props-dlg')?.remove();
   const el = document.createElement('div'); el.id = 'props-dlg'; el.className = 'modal-ov';
-  el.innerHTML = `<div class="wn-box" role="dialog"><div class="ov-top"><h3><span style="color:${MW.hex(f.color)}">${f.type === 'Abstand' ? ICON['Abstand 3D'] : ICON[f.type] ?? ''}</span> ${tt('Properties')}: ${f.name}</h3><button class="ov-x" data-x title="${tt('Close')}">✕</button></div>
+  el.innerHTML = `<div class="wn-box" role="dialog"><div class="ov-top"><h3><span style="color:${MW.hex(f.color)}">${f.type === 'Abstand' ? ICON['Abstand 3D'] : ICON[f.type] ?? ''}</span> ${tt('Properties')}: ${esc(f.name)}</h3><button class="ov-x" data-x title="${tt('Close')}">✕</button></div>
     <p class="note">${tt('Read-only: result of the last extraction/fit. It updates automatically after every recompute. To change parameters open the feature’s Properties (double-click the feature).')}</p><div id="props-body">${MW.propertiesHTML(f)}</div><div class="row"><button class="btn primary" data-x>${tt('Close')}</button></div></div>`;
   el.dataset.fid = String(f.id);
-  const close = () => { el.remove(); document.removeEventListener('keydown', esc); }, esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+  const close = () => { el.remove(); document.removeEventListener('keydown', onEsc); }, onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
   el.querySelectorAll<HTMLElement>('[data-x]').forEach((b) => (b.onclick = close));
-  el.addEventListener('pointerdown', (e) => { if (e.target === el) close(); }); document.addEventListener('keydown', esc);
+  el.addEventListener('pointerdown', (e) => { if (e.target === el) close(); }); document.addEventListener('keydown', onEsc);
   bindSwipeClose(el.querySelector('.wn-box')!, close, el.querySelector('.wn-box'));
   document.body.appendChild(el);
 }

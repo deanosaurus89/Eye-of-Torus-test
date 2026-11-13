@@ -1,8 +1,8 @@
 # Test-only sample scans
 
-`pruefplatte.stl.gz` and `freiform.stl.gz` are stored in git. They are excluded only from the Cursor app publish pack (`.cursorignore`), because of the upload size limit. Do not gitignore them and do not delete them from the repository.
+`pruefplatte.stl.gz` and `freiform.stl.gz` are **not** stored in git. They are local fixtures (about 13 MB each). The publish pack includes every tracked file, and `.cursorignore` does not remove them from that pack, so they must stay untracked. Do not `git add` them.
 
-If a local checkout is missing them, regenerate into this folder:
+If this folder does not contain them, regenerate:
 
 ```bash
 python3 scripts/make_scan_parts.py tests/fixtures/samples pruefplatte freiform

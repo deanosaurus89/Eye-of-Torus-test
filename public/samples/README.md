@@ -2,7 +2,7 @@
 
 | Datei | Teil | Dreiecke | Kantenlänge Ø (5–95 %) | Download (gzip) |
 |---|---|---|---|---|
-| `beispielteil.stl` | Beispielteil (Standard, Trainingsmodus) – tessellierte CAD + Rauschen | 284 227 | variabel (CAD) | 14,2 MB (ungepackt) |
+| `beispielteil.stl.gz` | Beispielteil (Standard, Trainingsmodus) – tessellierte CAD + Rauschen | 183 612 | variabel (CAD) | 6,7 MB |
 | `pruefplatte.stl.gz` | Prüfplatte | 334 838 | 0,51 mm (0,39–0,62) | 13,0 MB |
 | `flansch.stl.gz` | Flansch/Welle | 304 374 | 0,57 mm (0,45–0,69) | 11,1 MB |
 | `freiform.stl.gz` | Freiform-Demoteil | 363 132 | 0,47 mm (0,36–0,57) | 13,7 MB |

@@ -117,6 +117,7 @@ import { Tour, TourStep } from '../training';
 
 import { type Vec3, sub, scale, dot, norm, add, basis, cross, unit } from '../core/linalg';
 import { angleOfVariant, angleVariantLabel, angleVariantOf, type AngleVariant } from '../core/anglevar';
+import { esc } from '../core/html';
 
 import type { LabelSpec } from '../overlay';
 
@@ -241,7 +242,7 @@ MW.conSpec = function conSpec(m: ConMode): CtxSpec {
   const c = conByKey(m.key)!, p = MW.state.preview;
   const n = Math.max(c.slots.length + (c.multi?.min ?? 0), m.refs.length + (c.multi ? 1 : 0));
   const chips = Array.from({ length: n }, (_, i) => { const s = slotFor(c, i)!, id = m.refs[i];
-    return `<button data-cslot="${i}" class="cp-chip ${m.slot === i ? 'on' : ''}" title="${tt(s.label)}">${i + 1}: ${id != null ? MW.nameOf(id) : tt(s.label) + ' …'}</button>`; }).join('');
+    return `<button data-cslot="${i}" class="cp-chip ${m.slot === i ? 'on' : ''}" title="${tt(s.label)}">${i + 1}: ${id != null ? esc(MW.nameOf(id)) : tt(s.label) + ' …'}</button>`; }).join('');
   const opts = constructionsFor(m.out).map((x) => `<option value="${x.key}" ${x.key === m.key ? 'selected' : ''}>${tt(x.label)}</option>`).join('');
   return {
     title: `🔗 ${tt('Construct')} ${typeName(m.out)}`,
@@ -408,7 +409,7 @@ MW.renderConDialog = function renderConDialog(d: HTMLElement) {
       <p class="note">${tt('The vertex stays on the intersection. Move the cursor in the view plane to choose the sector; it does not flicker on a leg. Click or Enter keeps that sector. Only that angle is ticked.')}</p>
       <div class="row"><button type="button" class="btn" id="d-ang-undo" ${m.refs.length ? '' : 'disabled'}>↶</button><button type="button" class="btn" id="d-ang-cancel">✕</button><button type="button" class="btn primary" id="d-ang-ok" ${p ? '' : 'disabled'}>✓</button></div>` : ''}
     <h4>${tt('Inputs')}</h4>${Array.from({ length: n }, (_, i) => { const s = slotFor(c, i)!, id = m.refs[i];
-      return `<div class="cs-row ${m.slot === i ? 'act' : ''}"><label>${i + 1}</label><span style="flex:1">${id != null ? MW.nameOf(id) : `<i>${tt(s.label)}</i>`}</span><button class="btn cs-pick ${m.slot === i ? 'on' : ''}" data-cslot="${i}" title="${tt('Pick in 3D view or tree')}">⌖</button>${id != null ? `<button class="btn" data-crm="${i}" title="${tt('Remove')}">✕</button>` : ''}</div>`; }).join('')}
+      return `<div class="cs-row ${m.slot === i ? 'act' : ''}"><label>${i + 1}</label><span style="flex:1">${id != null ? esc(MW.nameOf(id)) : `<i>${tt(s.label)}</i>`}</span><button class="btn cs-pick ${m.slot === i ? 'on' : ''}" data-cslot="${i}" title="${tt('Pick in 3D view or tree')}">⌖</button>${id != null ? `<button class="btn" data-crm="${i}" title="${tt('Remove')}">✕</button>` : ''}</div>`; }).join('')}
     ${c.multi ? `<p class="note">${tt('At least {0} features; pick more to add them.', c.multi.min)}</p>` : ''}
     ${(c.params ?? []).map((q) => q.choices ? `<div class="row"><label>${tt(q.label)}</label><select data-cpar="${q.key}">${q.choices.map((ch, i) => `<option value="${i}" ${m.params[q.key] === i ? 'selected' : ''}>${tt(ch)}</option>`).join('')}</select></div>`
       : `<div class="row"><label>${tt(q.label)}${q.unit ? ` [${q.unit}]` : ''}</label><input data-cpar="${q.key}" value="${m.params[q.key]}" inputmode="decimal" data-num="signed"></div>`).join('')}
@@ -468,14 +469,14 @@ MW.conDefinitionHTML = function conDefinitionHTML(f: FeatureView): string {
   const hasGeom = (g: FeatureView) => side === 'soll' ? !!g.soll?.fit : side === 'ist' ? !!g.measured : !!(g.measured || g.soll?.fit);
   const optsFor = (i: number) => { const s = c ? slotFor(c, i) : null; return MW.state.features.filter((g) => g.id !== f.id && !blocked.has(g.id) && hasGeom(g) && (!s || accepts(s, g.type))); };
   const rows = refs.map((r, i) => { const s = c ? slotFor(c, i) : null;
-    return `<div class="row con-in"><label>${s ? tt(s.label) : '#' + (i + 1)}</label><select data-cin="${i}">${optsFor(i).map((g) => `<option value="${g.id}" ${g.id === r ? 'selected' : ''}>${g.name}</option>`).join('')}</select>
+    return `<div class="row con-in"><label>${s ? tt(s.label) : '#' + (i + 1)}</label><select data-cin="${i}">${optsFor(i).map((g) => `<option value="${g.id}" ${g.id === r ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
       <button type="button" class="btn" data-cmv="${i}" ${i ? '' : 'disabled'} title="${tt('Swap with the input above')}">↑</button>${c?.multi && n > min ? `<button type="button" class="btn" data-crm="${i}" title="${tt('Remove this input')}">✕</button>` : ''}</div>`; }).join('');
   const addable = c?.multi ? optsFor(n).filter((g) => !refs.includes(g.id)) : [];
-  const add = addable.length ? `<div class="row con-in"><label>${tt('Add input')}</label><select data-cadd><option value="">＋ …</option>${addable.map((g) => `<option value="${g.id}">${g.name}</option>`).join('')}</select></div>` : '';
+  const add = addable.length ? `<div class="row con-in"><label>${tt('Add input')}</label><select data-cadd><option value="">＋ …</option>${addable.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>` : '';
   return `<h4>🔗 ${tt('Construction')}</h4>${MW.kv([[tt('Method'), c ? tt(c.label) : f.cons.key], [tt('Inputs'), `${n}${c?.multi ? ` (${tt('min. {0}', min)})` : ''}`]])}
     <div class="note">${tt('Source features – change, swap, add or remove; the feature and everything built on it (coordinate systems, controls, report) recompute at once.')}</div>${rows}${add}
     ${(c?.params ?? []).map((q) => `<div class="row"><label>${tt(q.label)}${q.unit ? ` [${q.unit}]` : ''}</label><input data-fpar="${q.key}" value="${f.cons!.params?.[q.key] ?? q.def}" inputmode="decimal" data-num="signed"></div>`).join('')}
-    ${f.cons.error ? `<div class="cs-dof err">⚠ ${f.cons.error}</div>` : ''}`;
+    ${f.cons.error ? `<div class="cs-dof err">⚠ ${esc(f.cons.error)}</div>` : ''}`;
 }
 
 MW.setConRefs = function setConRefs(f: FeatureView, refs: number[]) {

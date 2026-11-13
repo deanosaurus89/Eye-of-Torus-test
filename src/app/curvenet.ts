@@ -1,3 +1,4 @@
+import { esc } from '../core/html';
 // UI module: curvenet
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
@@ -317,7 +318,7 @@ MW.renderCurveOpts = function renderCurveOpts(d: HTMLElement) {
 MW.renderCurveSel = function renderCurveSel(d: HTMLElement, c: CurveView) {
   const E = (m: string, t: string, l: string) => `<button class="btn ${MW.cv.edit === m ? 'on primary' : ''}" data-ce="${m}" title="${t}">${l}</button>`;
   const hint: Record<string, string> = { insert: 'Tap on the curve to insert a control point there.', delpt: 'Tap on a control point to remove it.', split: 'Tap on the curve where it should be split.', join: 'Tap on the second curve; the nearest ends are joined across the mesh.' };
-  d.innerHTML = `<h3>〰 ${c.name}</h3>${MW.kv([[tt('Type'), MW.CURVE_NAME[c.kind]], [tt('Length'), c.length.toFixed(2) + ' mm'], [tt('Control points'), String(c.ctrl.length)], [tt('Degree'), '3 (B-spline)'], [tt('Closed'), c.closed ? tt('yes') : tt('no')]] as any)}
+  d.innerHTML = `<h3>〰 ${esc(c.name)}</h3>${MW.kv([[tt('Type'), MW.CURVE_NAME[c.kind]], [tt('Length'), c.length.toFixed(2) + ' mm'], [tt('Control points'), String(c.ctrl.length)], [tt('Degree'), '3 (B-spline)'], [tt('Closed'), c.closed ? tt('yes') : tt('no')]] as any)}
     <p class="note">${MW.cv.edit ? tt(hint[MW.cv.edit]) : tt('Drag control points (white) – they snap onto the mesh.')}</p>
     <div class="row">${E('insert', tt('Insert control point'), '+ ' + tt('Point'))}${E('delpt', tt('Delete control point'), '− ' + tt('Point'))}${E('split', tt('Split curve'), '✂ ' + tt('Split'))}${E('join', tt('Join with another curve'), '⛓ ' + tt('Join'))}</div>
     <div class="row"><button class="btn" id="cv-del">✕ ${tt('Delete')}</button><button class="btn" id="cv-und" ${MW.cv.undo.length ? '' : 'disabled'}>↶ ${tt('Undo')}</button><button class="btn" id="cv-close">${tt('Done')}</button></div>`;

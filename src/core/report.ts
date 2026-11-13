@@ -3,6 +3,7 @@ import { dirLocal, toLocal } from './csys';
 import { decFor } from './display';
 import { Control, Feature, FORM_NAME, DEG, controlLabel, evaluate, datumText, EvalCtx } from './features';
 import { angleOfVariant, angleVariantOf } from './anglevar';
+import { esc } from './html';
 
 export interface ReportFeatureRow { name: string; type: string; x: number; y: number; z: number; i: number; j: number; k: number;
   size: string; form: number | null; formName: string; rms: number | null; points: number; aux: string; }
@@ -63,8 +64,6 @@ export function reportCSV(r: Report): string {
   ];
   return '\ufeff' + L.map((row) => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
 }
-
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 export function reportTablesHTML(r: Report): string {
   const n = (v: number | null, d = 4) => (v == null ? '—' : v.toFixed(decFor(d)));

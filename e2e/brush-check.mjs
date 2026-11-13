@@ -32,7 +32,7 @@ async function stroke(a, b, shift = false) {
   await sleep(500);
 }
 const shotDir = process.env.SHOT_DIR || 'docs';
-const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl', import.meta.url));
+const STL = fileURLToPath(new globalThis.URL('../public/samples/beispielteil.stl.gz', import.meta.url));
 const openBrush = async () => { await page.locator('details.cp-params').evaluate((d) => { d.open = true; }); await page.click('#ctx-panel [data-a="brush"]'); };
 try {
   await page.goto(URL.includes('nodemo') ? URL : URL + (URL.includes('?') ? '&' : '?') + 'nodemo', { waitUntil: 'networkidle' });

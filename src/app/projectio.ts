@@ -5,6 +5,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 import { pickGesture } from '../ui/pointertap';
 
 import { gunzipSync } from 'fflate';
+import { safeName } from '../core/html';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -196,21 +197,24 @@ MW.migrateDistanceControls = function migrateDistanceControls() {
 MW.applyProject = async function applyProject(json: any, mesh: { positions: Float32Array; indices: Uint32Array }, idx: { offsets: any; data: Uint32Array }) {
   MW.restoring = true;
   try {
-    const r = await MW.busy(MW.engine.call<any>({ op: 'loadRaw', name: json.mesh.name, positions: mesh.positions.slice(), indices: mesh.indices.slice() }));
+    const meshName = safeName(json.mesh?.name, 'mesh');
+    const r = await MW.busy(MW.engine.call<any>({ op: 'loadRaw', name: meshName, positions: mesh.positions.slice(), indices: mesh.indices.slice() }));
     MW.viewer.setModel(r.positions, r.indices, r.normals); MW.peReset();
     const st = json.state;
-    MW.state.data = { name: r.name, vertexCount: r.vertexCount, triCount: r.triCount, diag: r.bounds.diag };
+    MW.state.data = { name: safeName(r.name, meshName), vertexCount: r.vertexCount, triCount: r.triCount, diag: r.bounds.diag };
     // feature model 1 (≤ 0.27: flat features) is migrated to feature node + Ist; format 2 passes through
     MW.state.features = migrateFeatures(st.features, json.featureModel).map((f: any) => { if (f.reex) f.reex = normReex(f.reex);
+      f.name = safeName(f.name, 'Feature');
+      if (f.datum) f.datum = safeName(f.datum).slice(0, 8);
       f.indices = unpackIndex(idx, 'f' + f.id) ?? new Uint32Array(0); f.auxIndices = unpackIndex(idx, 'a' + f.id); f.src = unpackIndex(idx, 's' + f.id); f.frozenIdx = unpackIndex(idx, 'z' + f.id);
       f.dev = ((d) => (d ? new Float32Array(d.slice().buffer) : undefined))(unpackIndex(idx, 'd' + f.id)); return f; });
     MW.state.controls = st.controls; MW.migrateDistanceControls(); MW.state.typeCount = st.typeCount; MW.state.nextId = st.nextId; MW.state.nextCtrl = st.nextCtrl; MW.state.nextReport = st.nextReport;
-    MW.state.reports = st.reports ?? []; MW.state.hidden = new Set(st.hidden ?? []); MW.state.modelVisible = st.modelVisible ?? true;
+    MW.state.reports = (st.reports ?? []).map((rep: any) => ({ ...rep, name: safeName(rep.name, 'Report') })); MW.state.hidden = new Set(st.hidden ?? []); MW.state.modelVisible = st.modelVisible ?? true;
     MW.state.labelOffsets = new Map(st.labelOffsets ?? []); MW.state.showLabels = st.showLabels ?? true; MW.state.showPrims = st.showPrims ?? true; MW.state.colorPts = st.colorPts ?? true;
     if (st.opts) { Object.assign(MW.state.opts, st.opts); MW.state.opts.ex.outlierOn = false; MW.state.opts.fill.on = true; MW.state.opts.radius = 0; } (MW.state.opts.ex as any).raw30 = 1; MW.syncGenTolUI(); // ≤ 0.29 projects: outlier filter on by default → off (raw fit at creation)
-    MW.state.csys = st.csys ?? []; MW.state.activeCs = st.activeCs ?? null; MW.state.nextCs = st.nextCs ?? MW.state.csys.length + 1; MW.state.showCs = st.showCs ?? true; MW.state.csSel = null; MW.state.csEdit = null;
-    MW.curvesReset(); MW.state.curves = st.curves ?? []; MW.state.nextCurve = st.nextCurve ?? MW.state.curves.length + 1; MW.state.showLayout = !!st.showLayout;
-    MW.state.dimViews = st.dimViews ?? []; MW.state.nextDimView = st.nextDimView ?? MW.state.dimViews.reduce((m: number, v: { id: number }) => Math.max(m, v.id + 1), 1);
+    MW.state.csys = (st.csys ?? []).map((c: any) => ({ ...c, name: safeName(c.name, 'CS') })); MW.state.activeCs = st.activeCs ?? null; MW.state.nextCs = st.nextCs ?? MW.state.csys.length + 1; MW.state.showCs = st.showCs ?? true; MW.state.csSel = null; MW.state.csEdit = null;
+    MW.curvesReset(); MW.state.curves = (st.curves ?? []).map((c: any) => ({ ...c, name: safeName(c.name, 'Curve') })); MW.state.nextCurve = st.nextCurve ?? MW.state.curves.length + 1; MW.state.showLayout = !!st.showLayout;
+    MW.state.dimViews = (st.dimViews ?? []).map((v: any) => ({ ...v, name: safeName(v.name, 'View') })); MW.state.nextDimView = st.nextDimView ?? MW.state.dimViews.reduce((m: number, v: { id: number }) => Math.max(m, v.id + 1), 1);
     if (MW.state.curves.length) MW.updateLayout();
     MW.state.sel = []; MW.state.mode = null; MW.state.preview = null; MW.state.openReport = null; MW.ptsCache.clear();
     MW.$('#projname').textContent = r.name; MW.$('#stats').textContent = `${r.vertexCount.toLocaleString('en-US')} points · ${r.triCount.toLocaleString('en-US')} triangles`;

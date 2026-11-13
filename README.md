@@ -173,7 +173,7 @@ windows/         server.ps1 (statischer Server für start.bat)
 Ausrichtung (Best-Fit/ICP) und Farbvergleich setzen auf denselben Kern (KD-Baum, Worker) auf.
 
 ## Beispielteil
-`public/samples/beispielteil.stl`: Block 100×60×20 mm mit Bohrung Ø12,08 (absichtlich +0,08), Bohrung Ø6, Langloch 30×10,
+`public/samples/beispielteil.stl.gz`: Block 100×60×20 mm mit Bohrung Ø12,08 (absichtlich +0,08), Bohrung Ø6, Langloch 30×10,
 Bolzen Ø16 (um +0,05 in X versetzt), Kegelstumpf (Ø20→Ø8, Höhe 10, Kegelwinkel 61,93°), Kugelkalotte R7; Rauschen σ = 8 µm.
 Neu erzeugen: `pip install cadquery-ocp numpy` und `python scripts/make_sample.py`.
 

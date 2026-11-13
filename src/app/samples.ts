@@ -5,6 +5,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 import { pickGesture } from '../ui/pointertap';
 
 import { gunzipSync } from 'fflate';
+import { esc } from '../core/html';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -153,8 +154,8 @@ MW.openSamples = async function openSamples() {
   const std = MW.samples!.find((s) => s.key === 'beispielteil');
   if (MW.tour && std) { MW.loadSample(std); return; } // Trainingsmodus: immer das Standard-Beispielteil direkt laden
   d.innerHTML = `<div class="rv-head"><b>${tt('Load sample part')}</b><span class="note">${tt('Demo measurement data (scan/CT-like) – nominal geometry in samples/*.json')}</span><span style="flex:1"></span><button class="btn" id="sd-close" title="${tt('Close')}">✕</button></div>
-    <div class="sd-grid">${MW.samples!.filter((s) => !s.hidden).map((s) => `<button class="sample-card" data-key="${s.key}"><img src="./samples/${s.thumb}" alt="" loading="lazy"><span class="sc-t">${s.name}</span>
-      <span class="sc-d">${s.description}</span><span class="sc-m">${s.kind} · ${(s.triangles / 1000).toFixed(0)} k ${tt('triangles')} · ${(s.bytes / 1048576).toFixed(1)} MB</span></button>`).join('')}</div>`;
+    <div class="sd-grid">${MW.samples!.filter((s) => !s.hidden).map((s) => `<button class="sample-card" data-key="${s.key}"><img src="./samples/${s.thumb}" alt="" loading="lazy"><span class="sc-t">${esc(s.name)}</span>
+      <span class="sc-d">${esc(s.description)}</span><span class="sc-m">${s.kind} · ${(s.triangles / 1000).toFixed(0)} k ${tt('triangles')} · ${(s.bytes / 1048576).toFixed(1)} MB</span></button>`).join('')}</div>`;
   d.classList.remove('hidden');
   (MW.$('#sd-close') as HTMLButtonElement).onclick = () => d.classList.add('hidden');
   if (!d.dataset.ovb) { d.dataset.ovb = '1'; const c = () => d.classList.add('hidden'); bindSwipeClose(d, c); bindEscClose(d, c);
@@ -191,7 +192,7 @@ MW.unitDialog = function unitDialog(b: { min: number[]; max: number[] }): Promis
       const ok = mx >= 5 && mx <= 2000;
       el.innerHTML = `<div class="ud-box"><h3>${tt('File unit')}</h3>
         <p class="note">${tt('Bounding box in file units')}: <b>${d.map((x) => MW.fmt(x, 3)).join(' × ')}</b></p>
-        <div class="seg">${MW.UNITS.map((x) => `<button data-u="${x.id}" class="${x.id === u ? 'on' : ''}">${x.label}</button>`).join('')}</div>
+        <div class="seg">${MW.UNITS.map((x) => `<button data-u="${x.id}" class="${x.id === u ? 'on' : ''}">${esc(x.label)}</button>`).join('')}</div>
         <p>${tt('Gives')} <b>${mm.map((x) => MW.fmt(x, 1)).join(' × ')} mm</b>${u === guess ? ` <span class="note">(${tt('suggested')})</span>` : ''}</p>
         <p class="${ok ? 'ud-ok' : 'ud-warn'}">${ok ? tt('✓ Plausible part size.') : mx < 5 ? tt('⚠ Very small (< 5 mm) – is the unit correct?') : tt('⚠ Very large (> 2 m) – is the unit correct?')}</p>
         <div class="row"><button class="btn primary" data-ok>${tt('Apply')}</button></div></div>`;

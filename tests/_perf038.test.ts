@@ -6,7 +6,7 @@ import { parseSTL } from '../src/core/io';
 import { MeshTopology, setNormalMode } from '../src/core/region';
 import { autoExtract } from '../src/core/aux';
 import type { Vec3 } from '../src/core/linalg';
-const files = (process.env.PF ?? 'beispielteil.stl,formdemo.stl.gz,flansch.stl.gz,inseldemo.stl.gz,multifeature.stl.gz').split(',');
+const files = (process.env.PF ?? 'beispielteil.stl.gz,formdemo.stl.gz,flansch.stl.gz,inseldemo.stl.gz,multifeature.stl.gz').split(',');
 it.skipIf(!process.env.PERF)('perf', () => {
   for (const f of files) { let b: Buffer = readFileSync('public/samples/' + f); if (f.endsWith('.gz')) b = gunzipSync(b);
     for (const mode of ['needle036', 'robust'] as const) { setNormalMode(mode); const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, f);

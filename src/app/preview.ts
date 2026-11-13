@@ -5,6 +5,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 import { pickGesture } from '../ui/pointertap';
 
 import { gunzipSync } from 'fflate';
+import { esc } from '../core/html';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -137,7 +138,7 @@ import { MW } from './mw';
 
 MW.auxPlaneSel = function auxPlaneSel(ao: unknown): string {
   const pls = MW.state.features.filter((f) => f.type === 'Ebene' && f.measured);
-  return `<label class="cp-auxpl" title="${tt('Assigned aux plane: pick a measured plane in the list, or 🎯 then click the plane in the 3D view / tree – then click only the hole wall; its points are projected onto that plane and the circle/slot is fitted in 2D.')}"><select id="cp-auxpl">${pls.length ? '' : `<option value="">${tt('no measured plane yet')}</option>`}${pls.map((f) => `<option value="${f.id}" ${ao === f.id ? 'selected' : ''}>${f.name.replace(/[<>&"]/g, '')}${f.datum ? ` [${f.datum}]` : ''}</option>`).join('')}</select>${pls.length ? `<button type="button" data-auxpick class="${MW.auxPickArm ? 'on' : ''}" title="${tt('Pick the aux plane: click a measured plane in the 3D view or in the tree')}">🎯</button>` : ''}</label>`;
+  return `<label class="cp-auxpl" title="${tt('Assigned aux plane: pick a measured plane in the list, or 🎯 then click the plane in the 3D view / tree – then click only the hole wall; its points are projected onto that plane and the circle/slot is fitted in 2D.')}"><select id="cp-auxpl">${pls.length ? '' : `<option value="">${tt('no measured plane yet')}</option>`}${pls.map((f) => `<option value="${f.id}" ${ao === f.id ? 'selected' : ''}>${esc(f.name)}${f.datum ? ` [${esc(f.datum)}]` : ''}</option>`).join('')}</select>${pls.length ? `<button type="button" data-auxpick class="${MW.auxPickArm ? 'on' : ''}" title="${tt('Pick the aux plane: click a measured plane in the 3D view or in the tree')}">🎯</button>` : ''}</label>`;
 }
 
 MW.auxCall = function auxCall(tri: number, point: Vec3, maxAngleDeg: number, type: GeomType, ref?: FeatureView, ring?: { gap: number; width: number }, fill?: { band: number; excludeRaised: boolean } | null, extra: object = {}) {

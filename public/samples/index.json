@@ -54,11 +54,11 @@
  {
   "key": "beispielteil",
   "name": "Training part",
-  "file": "beispielteil.stl",
+  "file": "beispielteil.stl.gz",
   "kind": "Scan-like (isotropic mesh ~0.5 mm, noise σ 8 µm)",
   "description": "Block 100 × 60 × 20: Bohrungen Ø12/Ø6, Langloch, Bolzen, Kegel, Kugel, Torus. Für den Trainingsmodus.",
   "triangles": 183612,
-  "bytes": 9180684,
+  "bytes": 7071890,
   "thumb": "thumb-beispielteil.jpg"
  }
 ]
