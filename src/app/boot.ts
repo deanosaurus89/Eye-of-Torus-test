@@ -4,7 +4,6 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -79,7 +78,8 @@ import { applyComputedNominal, controlsSeededOnCreate, editNominal, nominalIsMod
 import { importTarget } from '../core/importpath';
 import { importAcceptAttribute, nameForFormat, sniffImport } from '../core/importkind';
 import { esc } from '../core/html';
-import { meshTooLarge } from '../core/importlimit';
+import { MAX_UNCOMPRESSED_BYTES, safeGunzip } from '../core/inflate';
+import { assignMwApp } from './appapi';
 import { applyAngleFrame } from '../core/dimplane';
 import { distanceComponent } from '../core/dim';
 import { angleSectors, freeArcRadius, stableSector } from '../core/dimplace';
@@ -193,7 +193,7 @@ document.addEventListener('click', (e) => { const b = (e.target as HTMLElement)?
 
 installNumFields();
 
-(window as any).__app = { state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a) };
+assignMwApp({ state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a) });
 
 MW.PE_NAME = { curveopts: 'Curve network options', curve: 'Draw curve', reduce: 'Triangle reduction', subdiv: 'Triangle subdivision', smooth: 'Smoothing', erase: 'Magic eraser' };
 
@@ -207,7 +207,7 @@ MW.pe = {
 
 MW.polyEngine = new PolyEngine();
 
-(window as any).__app.pe = MW.pe;
+assignMwApp({ pe: MW.pe });
 
 
 MW.featMap = () => new Map<number, Feature>(MW.state.features.map((f) => [f.id, f]));
@@ -347,11 +347,10 @@ for (const id of ['#file', '#cad-file']) {
 MW.$('#file').onchange = async (e) => {
   const input = e.target as HTMLInputElement; const f = input.files?.[0]; if (!f) return;
   let raw = new Uint8Array(await f.arrayBuffer());
-  const packedTooBig = meshTooLarge(raw.byteLength);
-  if (packedTooBig) { MW.toast(tt(packedTooBig)); input.value = ''; return; }
-  if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw);
-  const unpackedTooBig = meshTooLarge(raw.byteLength);
-  if (unpackedTooBig) { MW.toast(tt(unpackedTooBig)); input.value = ''; return; }
+  try {
+    if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) raw = safeGunzip(raw, 'Mesh');
+    else if (raw.byteLength > MAX_UNCOMPRESSED_BYTES) throw new Error(`This mesh is larger than ${MAX_UNCOMPRESSED_BYTES / 1048576} MB. Export a coarser mesh or a smaller region.`);
+  } catch (err: any) { MW.toast(tt(err.message ?? String(err))); input.value = ''; return; }
   const bytes = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
   const hit = sniffImport(f.name, raw);
   input.value = '';
@@ -1251,7 +1250,7 @@ MW.TRAIN_FEATS = { A: ['Ebene', [70, 50, 20], [0, 0, 1]], B: ['Ebene', [50, 0, 1
 
 MW.$('#btn-training').onclick = () => MW.startTraining();
 
-Object.assign((window as any).__app, { setNavPause: (on: boolean) => MW.setNavPause(on), brushCreate: MW.brushCreate, brushAt: MW.brushAt, scheduleBrushFit: MW.scheduleBrushFit, brushLive: () => MW.brushLive, placeGear: MW.placeGear, placeFloaters: MW.placeFloaters, clearSelection: MW.clearSelection, setMethod: MW.setMethod, viewTrans: MW.viewTrans, setViewTrans: MW.setViewTrans, treePins: MW.treePins, showDatumInfo: MW.showDatumInfo, showDocs: MW.showDocs, ovm: MW.ovm, applyExtract: MW.applyExtract, setShowZone: MW.setShowZone, analyze: MW.analyze, addDerived: MW.addDerived, DERIVES, addPlaneRegion: MW.addPlaneRegion, parseNum, ensureFeature: MW.ensureFeature, addControl: MW.addControl, TRAIN_FEATS: MW.TRAIN_FEATS, hitAt: MW.hitAt, previewByClick: MW.previewByClick, setContour: MW.setContour, trimFor: MW.trimFor, previewLoops: MW.previewLoops, islandAt: (h: Hit) => MW.islandAt(h), islSel: () => MW.islSel, setSmoothTol: MW.setSmoothTol, startFitMode: MW.startFitMode, commitPreview: MW.commitPreview, previewFromCad: MW.previewFromCad, nominalFromCad, nominalAtPointer, nominalOnCad, nominalCanConfirm, creationSide, nearerTarget, extractActualFromNominal: MW.extractActualFromNominal, nurbsAccuracy: MW.nurbsAccuracy, renderAll: MW.renderAll, togglePanel: MW.togglePanel, evaluate, ctx: () => MW.ctx, startTraining: MW.startTraining, centerOn: MW.centerOn, showProperties: MW.showProperties, openContext: MW.openContext, renderDialog: MW.renderDialog, setDatum: MW.setDatum, saveProject: MW.saveProject, openProjectFile: MW.openProjectFile, restoreLast: MW.restoreLast, projectJSON: MW.projectJSON, analyzeControl: MW.analyzeControl, newProject: MW.newProject, emptyProject: MW.emptyProject, projectDirty: () => MW.dirty, paintExclude: MW.paintExclude, auxDisplayIndices: MW.auxDisplayIndices, boundaryKind, drawsPointHighlight, coneDisplayShell, cylinderDisplayShell, analyticShell, analyticSphere, evaluateControl: (id: number) => { const c = MW.state.controls.find((x) => x.id === id); return c ? evaluate(c, MW.featMap(), MW.ctx) : null; } });
+assignMwApp({ setNavPause: (on: boolean) => MW.setNavPause(on), brushCreate: MW.brushCreate, brushAt: MW.brushAt, scheduleBrushFit: MW.scheduleBrushFit, brushLive: () => MW.brushLive, placeGear: MW.placeGear, placeFloaters: MW.placeFloaters, clearSelection: MW.clearSelection, setMethod: MW.setMethod, viewTrans: MW.viewTrans, setViewTrans: MW.setViewTrans, treePins: MW.treePins, showDatumInfo: MW.showDatumInfo, showDocs: MW.showDocs, ovm: MW.ovm, applyExtract: MW.applyExtract, setShowZone: MW.setShowZone, analyze: MW.analyze, addDerived: MW.addDerived, DERIVES, addPlaneRegion: MW.addPlaneRegion, parseNum, ensureFeature: MW.ensureFeature, addControl: MW.addControl, TRAIN_FEATS: MW.TRAIN_FEATS, hitAt: MW.hitAt, previewByClick: MW.previewByClick, setContour: MW.setContour, trimFor: MW.trimFor, previewLoops: MW.previewLoops, islandAt: (h: Hit) => MW.islandAt(h), islSel: () => MW.islSel, setSmoothTol: MW.setSmoothTol, startFitMode: MW.startFitMode, commitPreview: MW.commitPreview, previewFromCad: MW.previewFromCad, nominalFromCad, nominalAtPointer, nominalOnCad, nominalCanConfirm, creationSide, nearerTarget, extractActualFromNominal: MW.extractActualFromNominal, nurbsAccuracy: MW.nurbsAccuracy, renderAll: MW.renderAll, togglePanel: MW.togglePanel, evaluate, ctx: () => MW.ctx, startTraining: MW.startTraining, centerOn: MW.centerOn, showProperties: MW.showProperties, openContext: MW.openContext, renderDialog: MW.renderDialog, setDatum: MW.setDatum, saveProject: MW.saveProject, openProjectFile: MW.openProjectFile, restoreLast: MW.restoreLast, projectJSON: MW.projectJSON, analyzeControl: MW.analyzeControl, newProject: MW.newProject, emptyProject: MW.emptyProject, projectDirty: () => MW.dirty, paintExclude: MW.paintExclude, auxDisplayIndices: MW.auxDisplayIndices, boundaryKind, drawsPointHighlight, coneDisplayShell, cylinderDisplayShell, analyticShell, analyticSphere, evaluateControl: (id: number) => { const c = MW.state.controls.find((x) => x.id === id); return c ? evaluate(c, MW.featMap(), MW.ctx) : null; } });
 
 MW.dimGestureEndedAt = 0;
 MW.viewer.controls.addEventListener('end', () => {
@@ -1291,7 +1290,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-pe]').forEach((b) => (b.oncl
 
 MW.$('#btn-pe-cmp').onclick = () => MW.peToggleCompare();
 
-Object.assign((window as any).__app, { pe: MW.pe, peRun: MW.peRun, peUndo: MW.peUndo });
+assignMwApp({ pe: MW.pe, peRun: MW.peRun, peUndo: MW.peUndo });
 
 MW.$('#q-undo').onclick = () => MW.peUndo();
  // Quick Access Toolbar ↶ (title bar; iPhone: end of the section-chip row) – mesh edits only until the global undo
@@ -1324,7 +1323,7 @@ MW.CURVE_OPT_DEF = [
 /** Bearbeitung der gewählten Kurve: Undo-Stapel, Unter-Modus, Ziehen. */
 MW.cv = { undo: [] as string[], edit: null as null | 'insert' | 'delpt' | 'split' | 'join', hover: null as number | null, drag: null as null | { id: number; i: number; moved: boolean }, ctrlSel: null as number | null, raf: 0 };
 
-Object.assign((window as any).__app, { cv: () => MW.cv, curveOpts: MW.curveOpts, curveUndo: MW.curveUndo, acceptSuggestions: MW.acceptSuggestions });
+assignMwApp({ cv: () => MW.cv, curveOpts: MW.curveOpts, curveUndo: MW.curveUndo, acceptSuggestions: MW.acceptSuggestions });
 
 MW.curveDraft = [];
 
@@ -1347,7 +1346,7 @@ MW.$('#btn-curve-opts').onclick = () => { if (MW.pe.tool === 'curveopts') { MW.p
 MW.$('#btn-curve-layout').onclick = async () => { if (!MW.state.curves.length) { MW.toast('Detect or draw curves first.'); return; } MW.state.showLayout = !MW.state.showLayout; if (MW.state.showLayout) MW.pe.cmp = false; if (!MW.state.layout) await MW.updateLayout(); MW.renderAll(); };
 
 /** Test-Hilfe: Projekt speichern und sofort wieder öffnen (Persistenz-Prüfung). */
-(window as any).__app.roundtrip = async () => { const bin = writeProject(MW.projectJSON(), MW.meshArrays(), MW.featureIndexBlob()); const p = readProject(bin); await MW.applyProject(p.json, p.mesh, p.idx); return bin.length; };
+assignMwApp({ roundtrip: async () => { const bin = writeProject(MW.projectJSON(), MW.meshArrays(), MW.featureIndexBlob()); const p = readProject(bin); await MW.applyProject(p.json, p.mesh, p.idx); return bin.length; } });
 
 
 initCad({ viewer: MW.viewer, toast: MW.toast, status: MW.status, renderTree: MW.renderTree, renderDialog: MW.renderDialog, isPhone: MW.isPhone, togglePanel: (p, on) => MW.togglePanel(p, on), eyeBtn: MW.eyeBtn, hasMesh: () => !!MW.state.data, featureTool: () => MW.state.mode?.kind === 'fit', cadOpacity: () => ({ on: MW.cadTrans.on, amt: MW.cadTrans.amt }), setCadOpacityUi: (on, amt) => MW.setCadTrans(on, amt) });
@@ -1375,7 +1374,7 @@ MW.$('#btn-cs-activate').onclick = () => { if (MW.state.csSel != null) MW.csActi
 
 MW.renderCsIndicator();
 
-Object.assign((window as any).__app, { setWcsVisible: MW.setWcsVisible, centerOnWcs: MW.centerOnWcs, csNew: MW.csNew, csActivate: MW.csActivate, csOk: MW.csOk, csEditStart: MW.csEditStart, csResult: MW.csResult, csPick: MW.csPick, ensurePosition: MW.ensurePosition, ensureDatum: MW.ensureDatum, csSelect: MW.csSelect, csCancel: MW.csCancel, propsSelection: MW.propsSelection, deleteSelection: MW.deleteSelection, selectFeature: MW.selectFeature });
+assignMwApp({ setWcsVisible: MW.setWcsVisible, centerOnWcs: MW.centerOnWcs, csNew: MW.csNew, csActivate: MW.csActivate, csOk: MW.csOk, csEditStart: MW.csEditStart, csResult: MW.csResult, csPick: MW.csPick, ensurePosition: MW.ensurePosition, ensureDatum: MW.ensureDatum, csSelect: MW.csSelect, csCancel: MW.csCancel, propsSelection: MW.propsSelection, deleteSelection: MW.deleteSelection, selectFeature: MW.selectFeature });
 
 MW.conError = '';
 
@@ -1392,4 +1391,4 @@ MW.anchorError = '';
   }
 }
 
-Object.assign((window as any).__app, { startConstruct: MW.startConstruct, conPick: MW.conPick, CONSTRUCTIONS, openFeatureProps: MW.openFeatureProps, applyTol: MW.applyTol, startDistanceMode: MW.startDistanceMode, updateDistancePreview: MW.updateDistancePreview, setDistComp: MW.setDistComp, setDimPlaneId: MW.setDimPlaneId, proposeDimPlane: MW.proposeDimPlane, dimGeometry: MW.dimGeometry, nudgeDim: MW.nudgeDim, dragAngle: MW.dragAngle, angleGeom: MW.angleGeom, saveDimView: MW.saveDimView, recallDimView: MW.recallDimView, angleHover: MW.angleHover, angleDoubleTap: MW.angleDoubleTap, importAcceptAttribute, sniffImport, togglePanel: MW.togglePanel });
+assignMwApp({ startConstruct: MW.startConstruct, conPick: MW.conPick, CONSTRUCTIONS, openFeatureProps: MW.openFeatureProps, applyTol: MW.applyTol, startDistanceMode: MW.startDistanceMode, updateDistancePreview: MW.updateDistancePreview, setDistComp: MW.setDistComp, setDimPlaneId: MW.setDimPlaneId, proposeDimPlane: MW.proposeDimPlane, dimGeometry: MW.dimGeometry, nudgeDim: MW.nudgeDim, dragAngle: MW.dragAngle, angleGeom: MW.angleGeom, saveDimView: MW.saveDimView, recallDimView: MW.recallDimView, angleHover: MW.angleHover, angleDoubleTap: MW.angleDoubleTap, importAcceptAttribute, sniffImport, togglePanel: MW.togglePanel });

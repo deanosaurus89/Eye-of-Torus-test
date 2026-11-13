@@ -1,11 +1,10 @@
-import { esc } from '../core/html';
 // UI module: datums
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { esc } from '../core/html'
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).

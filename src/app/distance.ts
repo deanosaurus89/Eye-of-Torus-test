@@ -4,7 +4,6 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -631,5 +630,5 @@ MW.recallDimView = function recallDimView(viewId: number) {
 MW.dimViewOptions = function dimViewOptions(featureId: number): string {
   const list = viewsForFeature(MW.state.dimViews, featureId);
   if (!list.length) return `<option value="">${tt('No saved view')}</option>`;
-  return `<option value="">${tt('Saved views…')}</option>` + list.map((v) => `<option value="${v.id}">${v.name.replace(/[<>&"]/g, '')}</option>`).join('');
+  return `<option value="">${tt('Saved views…')}</option>` + list.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join('');
 }

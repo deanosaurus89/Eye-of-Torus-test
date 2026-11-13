@@ -1,6 +1,7 @@
-import { esc } from './core/html';
 // Trainingsmodus: geführte Tour mit Hervorhebung (Coach Marks) auf der echten Oberfläche.
 // Jeder Schritt prüft laufend, ob der Benutzer die Aktion ausgeführt hat (check), und schaltet dann weiter.
+import { esc } from './core/html';
+
 export interface TourStep {
   title: string;
   text: string;

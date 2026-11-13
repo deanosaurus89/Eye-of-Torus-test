@@ -1,6 +1,6 @@
-import { esc } from './core/html';
 // Register „Nützliche Funktionen": CAD-Flächen (STEP/IGES) anzeigen, wählen, nicht-destruktiv beschneiden und exportieren.
 import { setActions } from './actionbar';
+import { esc } from './core/html';
 import { progressBegin, progressEnd, progressUpdate } from './progress';
 import * as THREE from 'three';
 import type { Viewer } from './viewer';
@@ -11,6 +11,7 @@ import { cadPickSamples } from './ui/cadpick';
 import { SURFACE_HIGHLIGHT } from './core/nominalui';
 import { materialForOpacity } from './core/cadview';
 import { resolveTess, type TessTol } from './cad/tesspolicy';
+import { assignMwApp } from './app/appapi';
 
 class CadEngine {
   private w: Worker | null = null; private seq = 0;
@@ -217,7 +218,7 @@ export async function cadOpen(file: File) {
     if (!X.hasMesh()) { const bs = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere()); X.viewer.center.copy(bs.center); X.viewer.radius = bs.radius; X.viewer.view('iso'); }
     const types: Record<string, number> = {}; for (const f of cad.faces) types[f.type] = (types[f.type] ?? 0) + 1;
     cad.lastLoad = { name: file.name, faces: cad.faces.length, types, ms: r.ms, total: performance.now() - t0, firstLoad: first, tris: cad.faces.reduce((s, f) => s + f.tess.indices.length / 3, 0) };
-    X.toast(`✔ ${file.name}: ${cad.faces.length} faces (${Object.entries(types).map(([k, v]) => `${v} ${k}`).join(', ')}) · ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    X.toast(`✔ ${esc(file.name)}: ${cad.faces.length} faces (${Object.entries(types).map(([k, v]) => `${v} ${k}`).join(', ')}) · ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     X.status(`CAD loaded: ${cad.faces.length} faces – tap faces to select (multi-select: Shift/Ctrl or tap again).`);
   } catch (e: any) { X.toast('CAD import failed: ' + e.message); }
   cad.busy = false; document.body.classList.remove('busy'); X.renderTree(); X.renderDialog();
@@ -407,5 +408,5 @@ export function initCad(ctx: CadCtx) {
   $('#btn-cad-all').onclick = () => { const all = cad.sel.size < cad.faces.filter((f) => f.visible).length; cad.sel = new Set(all ? cad.faces.filter((f) => f.visible).map((f) => f.id) : []); cadPaint(); X.renderTree(); X.renderDialog(); };
   $('#btn-cad-removed').onclick = () => { cad.showRemoved = !cad.showRemoved; cadPaint(); renderCadRibbon(); };
   $('#btn-cad-hide').onclick = () => { if (!cad.sel.size) { cad.faces.forEach((f) => (f.visible = true)); } else { for (const i of cad.sel) cad.faces[i].visible = false; cad.sel.clear(); } cadPaint(); X.renderTree(); X.renderDialog(); };
-  Object.assign((window as any).__app ?? ((window as any).__app = {}), { cad, cadOpen, cadExport, cadUndo, cadPick: pickFace, cadPickHit, cadSetTool: setTool });
+  assignMwApp({ cad, cadOpen, cadExport, cadUndo, cadPick: pickFace, cadPickHit, cadSetTool: setTool });
 }

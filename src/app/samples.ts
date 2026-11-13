@@ -4,8 +4,8 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
 import { esc } from '../core/html';
+import { safeGunzip } from '../core/inflate';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -142,7 +142,7 @@ MW.loadSample = async function loadSample(s: SampleInfo) {
   try {
     const r = await fetch('./samples/' + s.file); if (!r.ok) throw new Error('HTTP ' + r.status);
     if (s.cad) { // CAD sample: gzip → IGES/STEP into the CAD trimming module
-      let b = new Uint8Array(await r.arrayBuffer()); if (b[0] === 0x1f && b[1] === 0x8b) b = gunzipSync(b);
+      let b = new Uint8Array(await r.arrayBuffer()); if (b[0] === 0x1f && b[1] === 0x8b) b = safeGunzip(b, 'CAD sample');
       await cadOpen(new File([b as any], s.file.replace(/\.gz$/, ''))); document.querySelector<HTMLElement>('.tab[data-tab="nuetz"]')?.click();
     } else await MW.loadBuffer(s.file, await r.arrayBuffer());
   } catch (e: any) { MW.toast('Sample could not be loaded: ' + e.message); } finally { MW.$('#busy').classList.add('hidden'); }

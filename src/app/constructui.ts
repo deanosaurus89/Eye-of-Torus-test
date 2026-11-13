@@ -4,7 +4,6 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -358,7 +357,7 @@ MW.conPanelSpec = function conPanelSpec(m: ConMode): CtxSpec {
     const s = slotFor(c, i); if (!s) return '';
     const id = m.refs[i];
     const list = MW.state.features.filter((g) => accepts(s, g.type) && !!geometryForSide(g, MW.state.opts.side, false) && (g.id === id || !m.refs.includes(g.id)));
-    const options = `<option value="">${tt(s.label)} …</option>` + list.map((g) => `<option value="${g.id}" ${g.id === id ? 'selected' : ''}>${g.name.replace(/[<>&"]/g, '')}</option>`).join('');
+    const options = `<option value="">${tt(s.label)} …</option>` + list.map((g) => `<option value="${g.id}" ${g.id === id ? 'selected' : ''}>${esc(g.name)}</option>`).join('');
     return `<div class="row con-in ${m.slot === i ? 'act' : ''}"><label title="${tt(s.label)}">${tt(slotCaption(i, capCount, s.label))}</label><select data-cin="${i}">${options}</select></div>`;
   }).join('');
   const pars = (c.params ?? []).map((q) => q.choices
@@ -450,7 +449,7 @@ MW.provenanceHTML = function provenanceHTML(f: FeatureView): string {
     if (p.params) rows.push([tt('Max. angle'), MW.fmt(p.params.maxAngleDeg ?? 0, 1) + '°'], [tt('Growth limit r'), p.params.radius ? MW.fmt(p.params.radius, 2) + ' mm' : tt('unlimited')]);
     if (p.aux) rows.push([tt('Auxiliary plane'), `${p.aux.source} (${p.aux.points} ${tt('pts')})`]);
     if (f.fp?.zoneSrc === 'geom') rows.push([tt('Boundary from'), `${tt('Fitted geometry')} (± ${MW.fmt(f.fp.zoneBand ?? 0, 3)} mm${f.fp.inset ? ` · ${tt('Boundary excl.')} ${MW.fmt(f.fp.inset, 2)} mm` : ''})`]); }
-  else if (p.kind === 'derived') { const d = DERIVES.find((x) => x.key === p.key); rows.push([tt('Method'), `🔗 ${tt('Derived from Analyze')}`], [tt('Derivation'), d ? tt(d.label) : p.key], [tt('Parent'), MW.nameOf(p.parents[0])]);
+  else if (p.kind === 'derived') { const d = DERIVES.find((x) => x.key === p.key); rows.push([tt('Method'), `🔗 ${tt('Derived from Analyze')}`], [tt('Derivation'), d ? tt(d.label) : p.key], [tt('Parent'), esc(MW.nameOf(p.parents[0]))]);
     if (p.error) rows.push([tt('Error'), `⚠ ${p.error}`]); rows.push([tt('Update'), tt('recomputed automatically when the parent changes')]); }
   else if (p.kind === 'anchor') { rows.push([tt('Method'), tt('Anchor')]); p.pts.forEach((q, i) => rows.push([`P${i + 1}`, q.map((v) => MW.fmt(v, 3)).join(' ')])); }
   else if (p.kind === 'cad') { rows.push([tt('Method'), tt('From CAD')], [tt('Nominal'), tt('nominal')]); if (f.soll?.faceId != null) rows.push([tt('CAD face'), String(f.soll.faceId + 1)]); }

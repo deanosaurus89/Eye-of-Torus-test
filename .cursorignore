@@ -1,2 +1,1 @@
-# In git, but omitted from the Cursor app publish pack (upload size).
-tests/fixtures/samples/*.stl.gz
+# Large test scans are gitignored. This file does not remove tracked files from the publish pack.

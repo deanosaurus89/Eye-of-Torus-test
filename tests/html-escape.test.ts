@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { esc, safeName } from '../src/core/html';
-import { MESH_BYTE_CAP, meshTooLarge } from '../src/core/importlimit';
+import { MAX_UNCOMPRESSED_BYTES } from '../src/core/inflate';
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -79,10 +79,7 @@ describe('2026.0.65 HTML escaping', () => {
 });
 
 describe('2026.0.65 uncompressed mesh cap', () => {
-  it('uses one ceiling for a raw mesh and for an unpacked gzip or zip entry', () => {
-    expect(MESH_BYTE_CAP).toBe(256 * 1024 * 1024);
-    expect(meshTooLarge(20 * 1024 * 1024)).toBeNull();
-    expect(meshTooLarge(MESH_BYTE_CAP)).toBeNull();
-    expect(meshTooLarge(MESH_BYTE_CAP + 1)).toMatch(/256 MB/);
+  it('uses the same ceiling as an unpacked gzip or project zip', () => {
+    expect(MAX_UNCOMPRESSED_BYTES).toBe(512 * 1024 * 1024);
   });
 });

@@ -1,11 +1,10 @@
-import { esc } from '../core/html';
 // UI module: curvenet
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { esc } from '../core/html'
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -183,7 +182,7 @@ MW.curveClick = async function curveClick(x: number, y: number): Promise<boolean
     MW.curveSnapshot(); const i = MW.state.curves.indexOf(c);
     const b = { id: MW.state.nextCurve, name: `${MW.CURVE_NAME[c.kind]} ${MW.state.nextCurve++}`, visible: true, ...r.curves[1] };
     Object.assign(c, r.curves[0], { kind: c.kind, closed: false }); b.kind = c.kind; MW.state.curves.splice(i + 1, 0, b);
-    MW.cv.edit = null; await MW.updateLayout(); MW.toast(`✔ ${c.name} geteilt → ${c.name}, ${b.name}`); MW.renderAll(); return true;
+    MW.cv.edit = null; await MW.updateLayout(); MW.toast(`✔ ${esc(c.name)} geteilt → ${esc(c.name)}, ${b.name}`); MW.renderAll(); return true;
   }
   if (c && MW.cv.edit === 'join' && h.curveId !== c.id) {
     const o = MW.curveById(h.curveId)!; MW.curveSnapshot();

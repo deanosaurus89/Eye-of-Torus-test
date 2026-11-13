@@ -10,7 +10,7 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   { version: '2026.0.65', date: '2026-11-13', items: [
     'Veröffentlichungsfähigkeit/Sicherheit, keine Funktionsänderung. The two large test scans are no longer in git, so the publish pack does not grow them back. The training sample is stored gzipped.',
     'Names and labels that are written into the page are escaped. A stored name cannot carry tags. A check fails if a new name or label is interpolated into HTML without esc().',
-    'An uncompressed STL, PLY or OBJ uses the same 256 MB ceiling as a gzip or project zip after unpacking. A larger file is refused with a clear message.',
+    'An uncompressed STL, PLY or OBJ uses the same 512 MB ceiling as a gzip or project zip after unpacking (compressed input is limited to 200 MB). A larger file is refused with a clear message.',
   ] },
   { version: '2026.0.64', date: '2026-11-12', items: [
     'Creating an angle is steadier. The sector has a dead zone on the legs so it does not flicker, and the arc follows the cursor in the view plane with no size cap, including off the part. A click or Enter keeps the sector you see; Esc cancels.',
