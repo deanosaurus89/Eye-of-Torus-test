@@ -87,7 +87,7 @@ function live(f: RxFeature, d: HTMLElement) {
       const el = d.querySelector('#rx-live');
       if (el) el.innerHTML = `<b>${tt('Preview')}</b>: ${out.indices.length} ${tt('pts')} (${tt('now')} ${f.indices.length}) · RMS ${H.fmt(out.fit.rms, 4)} · ${f.type === 'Ebene' ? `${tt('Flatness')} ${H.fmt(out.fit.form, 4)} · ` : ''}${p.sigmaOn !== false && p.sigma > 0 ? tt('{0} outliers removed', out.removedSigma) : tt('no outlier removal')} — ${tt('not applied yet')}`;
       H.renderScene(); H.flash('#dialog-pane');
-    } catch (e: any) { if (seq !== liveSeq) return; reexPrev = null; const el = d.querySelector('#rx-live'); if (el) el.innerHTML = `⚠ ${tt(e.message)}`; H.renderScene(); H.flash('#dialog-pane'); }
+    } catch (e: any) { if (seq !== liveSeq) return; reexPrev = null; const el = d.querySelector('#rx-live'); if (el) el.textContent = `⚠ ${tt(e.message)}`; H.renderScene(); H.flash('#dialog-pane'); }
   }, 300);
 }
 export function bindReex(d: HTMLElement, f: RxFeature) {

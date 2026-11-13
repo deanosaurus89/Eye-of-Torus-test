@@ -14,7 +14,7 @@ export function esc(s: unknown): string {
  */
 export function safeName(s: string | null | undefined, fallback = ''): string {
   const t = String(s ?? '')
-    .replace(/[\u0000-\u001F\u007F<>`]/g, '')
+    .replace(/[\u0000-\u001F\u007F<>`"'&]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   return t.slice(0, 200) || fallback;

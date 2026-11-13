@@ -256,7 +256,7 @@ MW.renderTree = function renderTree() {
     const ico = f.type === 'Abstand' ? ICON['Abstand 3D'] : ICON[f.type];
     const tag = distSlots.includes(f.id) ? ` <span class="sub">[${distSlots.indexOf(f.id) === 0 ? 'A' : 'B'}]</span>` : '';
     const sel = MW.state.sel.includes(f.id), vis = !MW.state.hidden.has(f.id), lab = !MW.state.hiddenLabels.has(f.id);
-    const fnode = node(`<span class="tw">▾</span><span style="color:${MW.hex(f.color)}">${ico}</span>${esc(f.name)}${f.datum ? `<span class="dflag sm" title="${tt('Datum {0}', esc(f.datum))}">${esc(f.datum)}</span>` : ''}${f.refs?.length ? ` <span class="chain" title="${tt('Constructed from')}: ${f.refs.map(MW.nameOf).join(', ')}">🔗</span>` : ''}${f.cons?.error || f.derived?.error ? ` <span class="sub" title="${f.cons?.error ?? f.derived?.error}">⚠</span>` : ''}${tag}`,
+    const fnode = node(`<span class="tw">▾</span><span style="color:${MW.hex(f.color)}">${ico}</span>${esc(f.name)}${f.datum ? `<span class="dflag sm" title="${esc(tt('Datum {0}', f.datum))}">${esc(f.datum)}</span>` : ''}${f.refs?.length ? ` <span class="chain" title="${esc(`${tt('Constructed from')}: ${f.refs.map(MW.nameOf).join(', ')}`)}">🔗</span>` : ''}${f.cons?.error || f.derived?.error ? ` <span class="sub" title="${esc(f.cons?.error ?? f.derived?.error)}">⚠</span>` : ''}${tag}`,
       'indent2' + (vis ? '' : ' hidden-feat'), (e) => MW.selectFeature(f.id, e.ctrlKey || e.metaKey || e.shiftKey), sel, f.id,
       MW.eyeBtn(vis, () => { vis ? MW.state.hidden.add(f.id) : MW.state.hidden.delete(f.id); MW.renderTree(); MW.renderScene(); }));
     fnode.appendChild(MW.eyeBtn(lab, () => { lab ? MW.state.hiddenLabels.add(f.id) : MW.state.hiddenLabels.delete(f.id); MW.renderTree(); MW.renderScene(); }, true));
@@ -410,7 +410,7 @@ MW.renderDistDialog = function renderDistDialog(d: HTMLElement) {
   const m = MW.state.mode as DistMode; const p = MW.state.preview;
   if (!m.planeId) MW.proposeDimPlane(false);
   const feats = MW.state.features.filter((f) => f.type !== 'Abstand');
-  const opt = (id: number | null) => `<option value="">…</option>` + feats.map((f) => `<option value="${f.id}" ${f.id === id ? 'selected' : ''}>${f.name.replace(/[<>&"]/g, '')}</option>`).join('');
+  const opt = (id: number | null) => `<option value="">…</option>` + feats.map((f) => `<option value="${f.id}" ${f.id === id ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
   d.innerHTML = `<h3>${ICON['Abstand 3D']} ${tt('Distance')}</h3>${MW.methodSeg('Abstand', 'mesh')}
     <div class="row"><label>${tt('Feature A')}</label><select id="d-slot-a">${opt(m.a)}</select></div>
     <div class="row"><label>${tt('Feature B')}</label><select id="d-slot-b">${opt(m.b)}</select></div>
@@ -518,7 +518,7 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
     <div class="row"><label>${tt('Color')}</label><input type="color" id="d-color" value="${MW.hex(f.color)}"><span class="note">${MW.state.colorMode === 'uniform' ? tt('(uniform color mode – see View › Options)') : ''}</span></div>
     <div class="row chk"><label><input type="checkbox" id="d-vis" ${MW.state.hidden.has(f.id) ? '' : 'checked'}> ${tt('Geometry visible')}</label><label><input type="checkbox" id="d-lab" ${MW.state.hiddenLabels.has(f.id) ? '' : 'checked'}> ${tt('Annotation visible')}</label>${f.indices?.length && f.type !== 'Abstand' ? `<label title="${tt('Show the points used in the fit, in the feature colour')}"><input type="checkbox" id="d-pts" ${MW.state.colorPts || MW.state.usedPts.has(f.id) ? 'checked' : ''}> ${tt('Used points')}</label>` : ''}${MW.auxDisplayIndices(f)?.length ? `<label title="${tt('Show the points of the auxiliary plane, in blue. An assigned plane shows that plane’s own points.')}"><input type="checkbox" id="d-auxpts" ${MW.state.colorAux || MW.state.usedAux.has(f.id) ? 'checked' : ''}> ${tt('Aux-plane points')}</label>` : ''}</div>
     ${dk ? MW.dsec('datum', `<span class="dflag sm">${f.datum ?? '?'}</span> ${tt('Datum (ISO 5459)')}`, `<div class="row" id="dt-box"><select id="dt-letter">${DATUM_LETTERS.slice(0, 10).map((l) => { const o = MW.state.features.find((g) => g.datum === l && g.id !== f.id);
-        return `<option value="${l}" ${(f.datum ?? MW.nextFreeLetter()) === l ? 'selected' : ''}>${l}${o ? ` (${tt('swap with {0}', o.name)})` : ''}</option>`; }).join('')}</select>
+        return `<option value="${l}" ${(f.datum ?? MW.nextFreeLetter()) === l ? 'selected' : ''}>${l}${o ? ` (${esc(tt('swap with {0}', o.name))})` : ''}</option>`; }).join('')}</select>
         <button class="btn primary" id="dt-apply">${f.datum ? tt('Rename') : tt('Assign datum')}</button></div>
       ${f.datum ? `<div class="row"><button class="btn" id="dt-remove">${tt('Remove datum {0}', f.datum)}</button><span class="note">${tt('{0} control(s) use {1}', MW.dependents(f.id).length, f.datum)}</span></div>` : ''}
       <p class="note">${dk === 'plane' ? tt('Plane as datum: defines a direction (normal) and location.') : dk === 'axis' ? tt('Axis as datum (hole/shaft): defines axis direction and location.') : tt('Center point as datum.')}
