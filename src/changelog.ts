@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.68.1', date: '2026-11-13', items: [
+    'A construction or derived-feature error from a project file is escaped before it is written into the feature tree, so it cannot break out of the title attribute.',
+  ] },
   { version: '2026.0.68', date: '2026-11-13', items: [
     'OpenCascade ships with the app again. Glue and wasm load from this origin only, and only on the first CAD import, trim, retess or export. The app does not contact a CDN. If the local files fail to load, the app says so.',
   ] },

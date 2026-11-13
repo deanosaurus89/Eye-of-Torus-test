@@ -842,7 +842,7 @@ MW.anControl = () => (MW.state.an.ctrl != null ? MW.state.controls.find((c) => c
 
 /** 'Show datum features': only for controls with datums; toggles annotations + highlight of the datum features (default off). */
 MW.otherLabelsHtml = () => { const C = MW.anControl(); if (!C?.datumIds?.length) return '';
-  const names = C.datumIds.map((i) => MW.state.features.find((f) => f.id === i)).filter((f): f is FeatureView => !!f).map((f) => (f.datum ? `${f.datum} (${f.name})` : f.name)).join(', ');
+  const names = C.datumIds.map((i) => MW.state.features.find((f) => f.id === i)).filter((f): f is FeatureView => !!f).map((f) => esc(f.datum ? `${f.datum} (${f.name})` : f.name)).join(', ');
   return `<button data-ol class="${MW.state.an.otherLabels ? 'on' : ''}" title="${tt('While analysing only the annotation of the analysed feature is shown. Switch on to also show the annotations of the datum features of this control and highlight them (blue): {0}. Off by default; restored when Analyze is closed.', names)}">🏷 ${tt('Show datum features')}</button>`; };
 
 document.querySelectorAll<HTMLElement>('[data-an]').forEach((b) => (b.onclick = (e) => (b.dataset.an === 'axis' ? MW.axisButton(e as MouseEvent) : MW.analyze(b.dataset.an as AnKind))));
@@ -969,7 +969,7 @@ MW.DIALOGS = [
   { id: 'empty', when: () => true, render: (d) => { d.innerHTML = `<div class="dlg-empty">${MW.state.data ? tt('Select an object in the tree or 3D view to show details') : tt('Import a polygon model (STL, PLY, OBJ) or point cloud (XYZ), or load a sample.')}</div>`; } },
 ];
 
-MW.auxSourceText = (a: AuxPlane) => (a.refId ? MW.nameOf(a.refId) : tt('automatic (adjacent face)'));
+MW.auxSourceText = (a: AuxPlane) => (a.refId ? esc(MW.nameOf(a.refId)) : tt('automatic (adjacent face)'));
 
 /** collapsible dialog section; open state remembered per section (localStorage) */
 MW.dsecOpen = (() => { try { return JSON.parse(localStorage.getItem('mw3d-dsec') || '{}'); } catch { return {}; } })();

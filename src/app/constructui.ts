@@ -447,10 +447,10 @@ MW.provenanceHTML = function provenanceHTML(f: FeatureView): string {
   if (p.kind === 'mesh') { rows.push([tt('Method'), methodName(p.method)], [tt('Points'), String(p.points)]);
     if (p.seed) rows.push([tt('Seed point'), p.seed.map((v) => MW.fmt(v, 3)).join(' ')]);
     if (p.params) rows.push([tt('Max. angle'), MW.fmt(p.params.maxAngleDeg ?? 0, 1) + '°'], [tt('Growth limit r'), p.params.radius ? MW.fmt(p.params.radius, 2) + ' mm' : tt('unlimited')]);
-    if (p.aux) rows.push([tt('Auxiliary plane'), `${p.aux.source} (${p.aux.points} ${tt('pts')})`]);
+    if (p.aux) rows.push([tt('Auxiliary plane'), `${esc(p.aux.source)} (${p.aux.points} ${tt('pts')})`]);
     if (f.fp?.zoneSrc === 'geom') rows.push([tt('Boundary from'), `${tt('Fitted geometry')} (± ${MW.fmt(f.fp.zoneBand ?? 0, 3)} mm${f.fp.inset ? ` · ${tt('Boundary excl.')} ${MW.fmt(f.fp.inset, 2)} mm` : ''})`]); }
-  else if (p.kind === 'derived') { const d = DERIVES.find((x) => x.key === p.key); rows.push([tt('Method'), `🔗 ${tt('Derived from Analyze')}`], [tt('Derivation'), d ? tt(d.label) : p.key], [tt('Parent'), esc(MW.nameOf(p.parents[0]))]);
-    if (p.error) rows.push([tt('Error'), `⚠ ${p.error}`]); rows.push([tt('Update'), tt('recomputed automatically when the parent changes')]); }
+  else if (p.kind === 'derived') { const d = DERIVES.find((x) => x.key === p.key); rows.push([tt('Method'), `🔗 ${tt('Derived from Analyze')}`], [tt('Derivation'), d ? tt(d.label) : esc(p.key)], [tt('Parent'), esc(MW.nameOf(p.parents[0]))]);
+    if (p.error) rows.push([tt('Error'), `⚠ ${esc(p.error)}`]); rows.push([tt('Update'), tt('recomputed automatically when the parent changes')]); }
   else if (p.kind === 'anchor') { rows.push([tt('Method'), tt('Anchor')]); p.pts.forEach((q, i) => rows.push([`P${i + 1}`, q.map((v) => MW.fmt(v, 3)).join(' ')])); }
   else if (p.kind === 'cad') { rows.push([tt('Method'), tt('From CAD')], [tt('Nominal'), tt('nominal')]); if (f.soll?.faceId != null) rows.push([tt('CAD face'), String(f.soll.faceId + 1)]); }
   else return '';
@@ -472,9 +472,9 @@ MW.conDefinitionHTML = function conDefinitionHTML(f: FeatureView): string {
       <button type="button" class="btn" data-cmv="${i}" ${i ? '' : 'disabled'} title="${tt('Swap with the input above')}">↑</button>${c?.multi && n > min ? `<button type="button" class="btn" data-crm="${i}" title="${tt('Remove this input')}">✕</button>` : ''}</div>`; }).join('');
   const addable = c?.multi ? optsFor(n).filter((g) => !refs.includes(g.id)) : [];
   const add = addable.length ? `<div class="row con-in"><label>${tt('Add input')}</label><select data-cadd><option value="">＋ …</option>${addable.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>` : '';
-  return `<h4>🔗 ${tt('Construction')}</h4>${MW.kv([[tt('Method'), c ? tt(c.label) : f.cons.key], [tt('Inputs'), `${n}${c?.multi ? ` (${tt('min. {0}', min)})` : ''}`]])}
+  return `<h4>🔗 ${tt('Construction')}</h4>${MW.kv([[tt('Method'), c ? tt(c.label) : esc(f.cons.key)], [tt('Inputs'), `${n}${c?.multi ? ` (${tt('min. {0}', min)})` : ''}`]])}
     <div class="note">${tt('Source features – change, swap, add or remove; the feature and everything built on it (coordinate systems, controls, report) recompute at once.')}</div>${rows}${add}
-    ${(c?.params ?? []).map((q) => `<div class="row"><label>${tt(q.label)}${q.unit ? ` [${q.unit}]` : ''}</label><input data-fpar="${q.key}" value="${f.cons!.params?.[q.key] ?? q.def}" inputmode="decimal" data-num="signed"></div>`).join('')}
+    ${(c?.params ?? []).map((q) => `<div class="row"><label>${tt(q.label)}${q.unit ? ` [${q.unit}]` : ''}</label><input data-fpar="${q.key}" value="${esc(f.cons!.params?.[q.key] ?? q.def)}" inputmode="decimal" data-num="signed"></div>`).join('')}
     ${f.cons.error ? `<div class="cs-dof err">⚠ ${esc(f.cons.error)}</div>` : ''}`;
 }
 

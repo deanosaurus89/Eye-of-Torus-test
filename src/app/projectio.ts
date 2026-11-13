@@ -206,13 +206,26 @@ MW.applyProject = async function applyProject(json: any, mesh: { positions: Floa
     MW.state.features = migrateFeatures(st.features, json.featureModel).map((f: any) => { if (f.reex) f.reex = normReex(f.reex);
       f.name = safeName(f.name, 'Feature');
       if (f.datum) f.datum = safeName(f.datum).slice(0, 8);
+      if (f.cons) {
+        if (f.cons.error != null) f.cons.error = safeName(String(f.cons.error));
+        if (typeof f.cons.key === 'string') f.cons.key = safeName(f.cons.key);
+      }
+      if (f.derived) {
+        if (f.derived.error != null) f.derived.error = safeName(String(f.derived.error));
+        if (typeof f.derived.key === 'string') f.derived.key = safeName(f.derived.key);
+      }
+      if (f.aux?.source != null) f.aux.source = safeName(String(f.aux.source));
       f.indices = unpackIndex(idx, 'f' + f.id) ?? new Uint32Array(0); f.auxIndices = unpackIndex(idx, 'a' + f.id); f.src = unpackIndex(idx, 's' + f.id); f.frozenIdx = unpackIndex(idx, 'z' + f.id);
       f.dev = ((d) => (d ? new Float32Array(d.slice().buffer) : undefined))(unpackIndex(idx, 'd' + f.id)); return f; });
     MW.state.controls = st.controls; MW.migrateDistanceControls(); MW.state.typeCount = st.typeCount; MW.state.nextId = st.nextId; MW.state.nextCtrl = st.nextCtrl; MW.state.nextReport = st.nextReport;
-    MW.state.reports = (st.reports ?? []).map((rep: any) => ({ ...rep, name: safeName(rep.name, 'Report') })); MW.state.hidden = new Set(st.hidden ?? []); MW.state.modelVisible = st.modelVisible ?? true;
+    MW.state.reports = (st.reports ?? []).map((rep: any) => ({ ...rep, name: safeName(rep.name, 'Report'), created: safeName(rep.created ?? ''), source: safeName(rep.source ?? '') })); MW.state.hidden = new Set(st.hidden ?? []); MW.state.modelVisible = st.modelVisible ?? true;
     MW.state.labelOffsets = new Map(st.labelOffsets ?? []); MW.state.showLabels = st.showLabels ?? true; MW.state.showPrims = st.showPrims ?? true; MW.state.colorPts = st.colorPts ?? true;
     if (st.opts) { Object.assign(MW.state.opts, st.opts); MW.state.opts.ex.outlierOn = false; MW.state.opts.fill.on = true; MW.state.opts.radius = 0; } (MW.state.opts.ex as any).raw30 = 1; MW.syncGenTolUI(); // ≤ 0.29 projects: outlier filter on by default → off (raw fit at creation)
-    MW.state.csys = (st.csys ?? []).map((c: any) => ({ ...c, name: safeName(c.name, 'CS') })); MW.state.activeCs = st.activeCs ?? null; MW.state.nextCs = st.nextCs ?? MW.state.csys.length + 1; MW.state.showCs = st.showCs ?? true; MW.state.csSel = null; MW.state.csEdit = null;
+    MW.state.csys = (st.csys ?? []).map((c: any) => {
+      const origin = c.origin && typeof c.origin === 'object' ? { ...c.origin } : c.origin;
+      if (origin) for (const a of ['X', 'Y', 'Z']) if (origin[a]?.auto != null) origin[a] = { ...origin[a], auto: safeName(String(origin[a].auto)) };
+      return { ...c, name: safeName(c.name, 'CS'), origin };
+    }); MW.state.activeCs = st.activeCs ?? null; MW.state.nextCs = st.nextCs ?? MW.state.csys.length + 1; MW.state.showCs = st.showCs ?? true; MW.state.csSel = null; MW.state.csEdit = null;
     MW.curvesReset(); MW.state.curves = (st.curves ?? []).map((c: any) => ({ ...c, name: safeName(c.name, 'Curve') })); MW.state.nextCurve = st.nextCurve ?? MW.state.curves.length + 1; MW.state.showLayout = !!st.showLayout;
     MW.state.dimViews = (st.dimViews ?? []).map((v: any) => ({ ...v, name: safeName(v.name, 'View') })); MW.state.nextDimView = st.nextDimView ?? MW.state.dimViews.reduce((m: number, v: { id: number }) => Math.max(m, v.id + 1), 1);
     if (MW.state.curves.length) MW.updateLayout();

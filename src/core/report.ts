@@ -70,12 +70,12 @@ export function reportTablesHTML(r: Report): string {
   return `<h2>${esc(r.name)}</h2><p class="meta">Created: ${esc(r.created)} · File: ${esc(r.source)} · ${r.features.length} features · ${r.controls.length} controls
     (<span class="io">${r.io} OK</span>, <span class="nio">${r.nio} NOK</span>)</p>
   <h3>Features</h3><table><thead><tr><th>Name</th><th>Type</th><th>X</th><th>Y</th><th>Z</th><th>Size</th><th>Form</th><th>RMS</th><th>Points</th></tr></thead><tbody>
-  ${r.features.map((f) => `<tr><td>${esc(f.name)}${f.aux ? `<div class="aux">${esc(f.aux)}</div>` : ''}</td><td>${f.type}</td><td class="n">${n(f.x, 3)}</td><td class="n">${n(f.y, 3)}</td><td class="n">${n(f.z, 3)}</td>
-    <td class="n">${esc(f.size)}</td><td class="n">${f.form == null ? '' : `${f.formName} ${n(f.form)}`}</td><td class="n">${n(f.rms)}</td><td class="n">${f.points}</td></tr>`).join('')}
+  ${r.features.map((f) => `<tr><td>${esc(f.name)}${f.aux ? `<div class="aux">${esc(f.aux)}</div>` : ''}</td><td>${esc(f.type)}</td><td class="n">${n(f.x, 3)}</td><td class="n">${n(f.y, 3)}</td><td class="n">${n(f.z, 3)}</td>
+    <td class="n">${esc(f.size)}</td><td class="n">${f.form == null ? '' : `${esc(f.formName)} ${n(f.form)}`}</td><td class="n">${n(f.rms)}</td><td class="n">${f.points}</td></tr>`).join('')}
   </tbody></table>
   <h3>Controls</h3><table><thead><tr><th>Feature</th><th>Control</th><th>Nominal</th><th>Actual</th><th>Dev.</th><th>Tol +</th><th>Tol −</th>${r.tolCol ? '<th>Tol. source</th>' : ''}<th>Status</th></tr></thead><tbody>
   ${r.controls.length ? r.controls.map((c) => `<tr><td>${esc(c.feature)}</td><td>${esc(c.control)}</td><td class="n">${n(c.nominal)}</td><td class="n">${n(c.measured)}</td>
-    <td class="n ${c.status}">${n(c.deviation)}</td><td class="n">${n(c.tolUp)}</td><td class="n">${n(c.tolLo)}</td>${r.tolCol ? `<td class="src">${esc(c.tolSrc ?? '')}</td>` : ''}<td><span class="st ${c.status === '—' ? 'none' : c.status}">${statusText(c.status)}</span></td></tr>`).join('')
+    <td class="n ${esc(c.status)}">${n(c.deviation)}</td><td class="n">${n(c.tolUp)}</td><td class="n">${n(c.tolLo)}</td>${r.tolCol ? `<td class="src">${esc(c.tolSrc ?? '')}</td>` : ''}<td><span class="st ${c.status === '—' ? 'none' : esc(c.status)}">${esc(statusText(c.status))}</span></td></tr>`).join('')
     : `<tr><td colspan="${r.tolCol ? 9 : 8}">No controls selected.</td></tr>`}
   </tbody></table>
   ${r.views?.length ? `<h3>Dimension views</h3><table><thead><tr><th>Name</th><th>Features</th></tr></thead><tbody>${r.views.map((v) => `<tr><td>${esc(v.name)}</td><td>${esc(v.features)}</td></tr>`).join('')}</tbody></table>` : ''}`;

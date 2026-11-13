@@ -256,7 +256,8 @@ MW.renderTree = function renderTree() {
     const ico = f.type === 'Abstand' ? ICON['Abstand 3D'] : ICON[f.type];
     const tag = distSlots.includes(f.id) ? ` <span class="sub">[${distSlots.indexOf(f.id) === 0 ? 'A' : 'B'}]</span>` : '';
     const sel = MW.state.sel.includes(f.id), vis = !MW.state.hidden.has(f.id), lab = !MW.state.hiddenLabels.has(f.id);
-    const fnode = node(`<span class="tw">▾</span><span style="color:${MW.hex(f.color)}">${ico}</span>${esc(f.name)}${f.datum ? `<span class="dflag sm" title="${tt('Datum {0}', esc(f.datum))}">${esc(f.datum)}</span>` : ''}${f.refs?.length ? ` <span class="chain" title="${tt('Constructed from')}: ${f.refs.map(MW.nameOf).join(', ')}">🔗</span>` : ''}${f.cons?.error || f.derived?.error ? ` <span class="sub" title="${f.cons?.error ?? f.derived?.error}">⚠</span>` : ''}${tag}`,
+    const errText = f.cons?.error ?? f.derived?.error;
+    const fnode = node(`<span class="tw">▾</span><span style="color:${MW.hex(f.color)}">${ico}</span>${esc(f.name)}${f.datum ? `<span class="dflag sm" title="${tt('Datum {0}', esc(f.datum))}">${esc(f.datum)}</span>` : ''}${f.refs?.length ? ` <span class="chain" title="${tt('Constructed from')}: ${f.refs.map((id) => esc(MW.nameOf(id))).join(', ')}">🔗</span>` : ''}${errText ? ` <span class="sub" title="${esc(errText)}">⚠</span>` : ''}${tag}`,
       'indent2' + (vis ? '' : ' hidden-feat'), (e) => MW.selectFeature(f.id, e.ctrlKey || e.metaKey || e.shiftKey), sel, f.id,
       MW.eyeBtn(vis, () => { vis ? MW.state.hidden.add(f.id) : MW.state.hidden.delete(f.id); MW.renderTree(); MW.renderScene(); }));
     fnode.appendChild(MW.eyeBtn(lab, () => { lab ? MW.state.hiddenLabels.add(f.id) : MW.state.hiddenLabels.delete(f.id); MW.renderTree(); MW.renderScene(); }, true));
@@ -293,7 +294,7 @@ MW.renderTree = function renderTree() {
   if (MW.state.reports.length) {
     node(`<span class="tw">▾</span>${ICON.folder}${tt('Reports')} (${MW.state.reports.length})`, 'indent1');
     for (const r of MW.state.reports) {
-      const rn = node(`<span class="tw"></span>${ICON.report}${esc(r.name)} <span class="sub">${r.created}</span>`, 'indent2 report-node',
+      const rn = node(`<span class="tw"></span>${ICON.report}${esc(r.name)} <span class="sub">${esc(r.created)}</span>`, 'indent2 report-node',
         () => { MW.state.openReport = r.id; MW.renderReport(); MW.renderTree(); if (MW.isPhone()) MW.togglePanel('tree', false); }, MW.state.openReport === r.id);
       rn.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openTreeMenu(e.clientX, e.clientY, 'report', r.id); };
     }
@@ -410,7 +411,7 @@ MW.renderDistDialog = function renderDistDialog(d: HTMLElement) {
   const m = MW.state.mode as DistMode; const p = MW.state.preview;
   if (!m.planeId) MW.proposeDimPlane(false);
   const feats = MW.state.features.filter((f) => f.type !== 'Abstand');
-  const opt = (id: number | null) => `<option value="">…</option>` + feats.map((f) => `<option value="${f.id}" ${f.id === id ? 'selected' : ''}>${f.name.replace(/[<>&"]/g, '')}</option>`).join('');
+  const opt = (id: number | null) => `<option value="">…</option>` + feats.map((f) => `<option value="${f.id}" ${f.id === id ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
   d.innerHTML = `<h3>${ICON['Abstand 3D']} ${tt('Distance')}</h3>${MW.methodSeg('Abstand', 'mesh')}
     <div class="row"><label>${tt('Feature A')}</label><select id="d-slot-a">${opt(m.a)}</select></div>
     <div class="row"><label>${tt('Feature B')}</label><select id="d-slot-b">${opt(m.b)}</select></div>
