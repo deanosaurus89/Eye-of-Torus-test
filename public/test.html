@@ -18,7 +18,7 @@ details.bug{margin-top:6px;font-size:14px}h3.rel{font-size:15px;margin:16px 0 2p
 <label>Release <select id="f-rel"><option value="all">Alle Releases</option></select></label>
 <label><input type="checkbox" id="show-arch"> Archivierte anzeigen</label>
 <span id="counts"></span>
-<button id="send" type="button">📤 Send results</button>
+<button id="send" type="button">📋 Copy results</button>
 </div>
 <div id="toast"></div>
 <h2>Phase 1 – Merkmalerzeugung (19.–25.10.)</h2><p class="note">Je Release ein Abschnitt; jeder Punkt prüft genau EINE Funktion/Änderung. Punkte mit „noch nicht verfügbar“ kommen mit dem genannten Release.</p>
@@ -728,14 +728,12 @@ document.getElementById('f-status').onchange=applyFilter;relSel.onchange=applyFi
 function resultLines(){const lines=[],extra=[];document.querySelectorAll('.it[data-id]').forEach(el=>{const id=el.dataset.id,g=el.dataset.grp,s=el.querySelector('input:checked').value,c=(el.querySelector('textarea.cm')?.value||'').trim(),b=(el.querySelector('textarea.bt')?.value||'').trim(),v=el.querySelector('select.sev')?.value||'';
  if(el.classList.contains('unavail'))return;const changed=g===PHASE||(st[id]&&st[id].t>=P_START&&(s!=='skip'||c||b));if(!changed)return;
  const ln=`${id} ${L[s]}${v?` [${v}]`:''}${c?' – '+c:''}${b?` 🐞 ${b}`:''}`;(g===PHASE?lines:extra).push(ln)});return{lines,extra}}
-document.getElementById('send').onclick=()=>{const dev=(navigator.userAgent||'').replace(/\(.*?\)/g,'').slice(0,80);
- const {lines}=resultLines();const body=['Test results '+VER,new Date().toISOString().slice(0,10),dev,'', ...lines.filter(l=>!/ ⏸$/.test(l)&&!l.endsWith('⏸'))].join('\n');
- const title='Test results '+VER;const base='https://github.com/deanosaurus89/messwerk-3d/issues/new';
- const full=base+'?title='+encodeURIComponent(title)+'&labels=test-results&body='+encodeURIComponent(body);
- if(full.length<=8000){window.open(full,'_blank');return}
- const short=base+'?title='+encodeURIComponent(title)+'&labels=test-results&body='+encodeURIComponent('Results pasted below (URL budget).');
- (navigator.clipboard?navigator.clipboard.writeText(body):Promise.reject()).then(()=>toast('Paste with Ctrl/Cmd+V — the result list was copied.'),()=>toast('Copy the result box, then paste into the issue.'));
- window.open(short,'_blank')};
+document.getElementById('send').onclick=()=>{
+ const {lines}=resultLines();
+ const body=['Test results '+VER,new Date().toISOString().slice(0,10),'', ...lines.filter(l=>!/ ⏸$/.test(l)&&!l.endsWith('⏸'))].join('\n');
+ const o=document.getElementById('out'); if(o){o.value=body;o.select()}
+ (navigator.clipboard?navigator.clipboard.writeText(body):Promise.reject()).then(()=>toast('Copied — paste into chat or notes.'),()=>toast('Select the result box below and copy.'));
+};
 const L={ok:'✅',warn:'⚠️',fail:'❌',skip:'⏸'}; // used by the copy button and by Send results
 document.getElementById('go').onclick=()=>{let bad=false;const lines=['Testergebnis MessWerk 3D '+VER,'Phase 1 – Merkmalerzeugung (je Release)'],extra=[];
  document.querySelectorAll('.it[data-id]').forEach(el=>{const id=el.dataset.id,g=el.dataset.grp,s=el.querySelector('input:checked').value,c=el.querySelector('textarea.cm').value.trim(),b=el.querySelector('textarea.bt').value.trim(),v=el.querySelector('select.sev').value;

@@ -10,6 +10,7 @@ import { cadPickSamples } from './ui/cadpick';
 import { SURFACE_HIGHLIGHT } from './core/nominalui';
 import { materialForOpacity } from './core/cadview';
 import { resolveTess, type TessTol } from './cad/tesspolicy';
+import { assignMwApp } from './app/appapi';
 
 class CadEngine {
   private w: Worker | null = null; private seq = 0;
@@ -406,5 +407,5 @@ export function initCad(ctx: CadCtx) {
   $('#btn-cad-all').onclick = () => { const all = cad.sel.size < cad.faces.filter((f) => f.visible).length; cad.sel = new Set(all ? cad.faces.filter((f) => f.visible).map((f) => f.id) : []); cadPaint(); X.renderTree(); X.renderDialog(); };
   $('#btn-cad-removed').onclick = () => { cad.showRemoved = !cad.showRemoved; cadPaint(); renderCadRibbon(); };
   $('#btn-cad-hide').onclick = () => { if (!cad.sel.size) { cad.faces.forEach((f) => (f.visible = true)); } else { for (const i of cad.sel) cad.faces[i].visible = false; cad.sel.clear(); } cadPaint(); X.renderTree(); X.renderDialog(); };
-  Object.assign((window as any).__app ?? ((window as any).__app = {}), { cad, cadOpen, cadExport, cadUndo, cadPick: pickFace, cadPickHit, cadSetTool: setTool });
+  assignMwApp({ cad, cadOpen, cadExport, cadUndo, cadPick: pickFace, cadPickHit, cadSetTool: setTool });
 }
