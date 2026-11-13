@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { esc } from '../core/html'
+import { esc, safeName } from '../core/html';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -274,7 +274,7 @@ MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
     <div class="row"><button class="btn primary" id="cs-ok" ${r.error ? 'disabled' : ''}>✓ ${e.orig ? tt('Apply') : tt('Create')}</button><button class="btn" id="cs-cancel">✕ ${tt('Cancel')}</button></div>`;
   const q = <T extends HTMLElement>(sel: string) => d.querySelector<T>(sel)!;
   const fid = (v: string) => (v === '' ? null : Number(v));
-  q<HTMLInputElement>('#cs-name').onchange = (ev) => { cs.name = (ev.target as HTMLInputElement).value.trim() || cs.name; MW.renderModeBar(); MW.renderScene(); };
+  q<HTMLInputElement>('#cs-name').onchange = (ev) => { cs.name = safeName((ev.target as HTMLInputElement).value, cs.name); (ev.target as HTMLInputElement).value = cs.name; MW.renderModeBar(); MW.renderScene(); };
   const ax = (v: string): [Axis, boolean] => [v.slice(1) as Axis, v[0] === '-'];
   for (const k of ['p', 's', 't'] as const) {
     q<HTMLSelectElement>('#cs-' + k).onchange = (ev) => { MW.csSlotSet(cs, k, fid((ev.target as HTMLSelectElement).value)); MW.renderAll(); };
@@ -328,7 +328,7 @@ MW.renderCsDialog = function renderCsDialog(d: HTMLElement) {
     ${MW.kv(def)}${geo.length ? `<h4>${tt('In global coordinates')}</h4>${MW.kv(geo)}` : ''}
     <div class="row">${MW.state.activeCs === (cs ? id : null) ? '' : `<button class="btn primary" id="csd-act">● ${tt('Activate')}</button>`}${cs ? `<button class="btn" id="csd-edit">✎ ${tt('Edit …')}</button>` : ''}
       <button class="btn" id="csd-view">⬇ ${tt('View along Z')}</button>${cs ? `<button class="btn warn" id="csd-del">✕ ${tt('Delete')}</button>` : ''}</div>`;
-  d.querySelector<HTMLInputElement>('#csd-name')?.addEventListener('change', (ev) => { cs!.name = (ev.target as HTMLInputElement).value.trim() || cs!.name; MW.renderAll(); MW.renderCsIndicator(); });
+  d.querySelector<HTMLInputElement>('#csd-name')?.addEventListener('change', (ev) => { cs!.name = safeName((ev.target as HTMLInputElement).value, cs!.name); (ev.target as HTMLInputElement).value = cs!.name; MW.renderAll(); MW.renderCsIndicator(); });
   d.querySelector('#csd-act')?.addEventListener('click', () => MW.csActivate(cs ? id : null));
   d.querySelector('#csd-edit')?.addEventListener('click', () => MW.csEditStart(id));
   d.querySelector('#csd-view')?.addEventListener('click', () => MW.csViewZ(cs ? id : null));

@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { esc } from '../core/html';
+import { esc, safeName } from '../core/html';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -536,7 +536,7 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
   d.querySelector('#d-props')?.addEventListener('click', () => MW.showProperties(f));
   d.querySelector('#d-an')?.addEventListener('click', () => { if (!f.measured) { MW.toast(tt('Extract an actual from the nominal first.')); return; } MW.state.sel = [f.id]; MW.analyze('form'); });
   d.querySelector('#d-from-soll')?.addEventListener('click', () => { void MW.extractActualFromNominal(f); });
-  (MW.$('#d-name') as HTMLInputElement).onchange = (e) => { f.name = (e.target as HTMLInputElement).value; MW.renderAll(); };
+  (MW.$('#d-name') as HTMLInputElement).onchange = (e) => { f.name = safeName((e.target as HTMLInputElement).value, f.name); (e.target as HTMLInputElement).value = f.name; MW.renderAll(); };
   if (f.type === 'Abstand') {
     d.querySelector<HTMLSelectElement>('#d-dim-plane')!.onchange = (e) => {
       const id = (e.target as HTMLSelectElement).value as PlaneId;

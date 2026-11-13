@@ -1,5 +1,7 @@
 // Trainingsmodus: geführte Tour mit Hervorhebung (Coach Marks) auf der echten Oberfläche.
 // Jeder Schritt prüft laufend, ob der Benutzer die Aktion ausgeführt hat (check), und schaltet dann weiter.
+import { esc } from './core/html';
+
 export interface TourStep {
   title: string;
   text: string;
@@ -46,7 +48,7 @@ export class Tour {
   private ok() { const s = this.steps[this.idx]; return !s.check || s.check(); }
   private render() {
     const s = this.steps[this.idx], last = this.idx === this.steps.length - 1, ok = this.ok();
-    this.card.innerHTML = `<div class="tc-head"><span class="tc-badge">🎓 ${this.name}</span><span class="tc-n">Schritt ${this.idx + 1}/${this.steps.length}</span>
+    this.card.innerHTML = `<div class="tc-head"><span class="tc-badge">🎓 ${esc(this.name)}</span><span class="tc-n">Schritt ${this.idx + 1}/${this.steps.length}</span>
       <button class="tc-x" title="Training beenden">✕</button></div>
       <div class="tc-title">${s.title}</div><div class="tc-text">${s.text}</div>
       ${s.check ? `<div class="tc-state ${ok ? 'ok' : ''}">${ok ? '✔ Erledigt' : '… warte auf deine Aktion'}</div>` : ''}
