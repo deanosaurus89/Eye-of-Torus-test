@@ -187,7 +187,7 @@ MW.datumSlots = function datumSlots(c: Control, f: FeatureView, after: () => voi
     const sel = document.createElement('select'); sel.className = 'dslot' + (i === 0 && !ids.length ? ' req' : ''); sel.dataset.slot = String(i);
     sel.title = tt('{0} datum (drawing order). Only datums defined in the tree are listed', NAMES[i]);
     const avail = MW.datumFeatures().filter((d) => d.id !== f.id && !ids.slice(0, i).includes(d.id));
-    sel.innerHTML = `<option value="">${NAMES[i]}…</option>` + avail.map((d) => `<option value="${d.id}" ${ids[i] === d.id ? 'selected' : ''}>${d.datum} · ${esc(d.name)}</option>`).join('');
+    sel.innerHTML = `<option value="">${NAMES[i]}…</option>` + avail.map((d) => `<option value="${d.id}" ${ids[i] === d.id ? 'selected' : ''}>${esc(d.datum)} · ${esc(d.name)}</option>`).join('');
     sel.onchange = () => { const v = sel.value ? +sel.value : null, n = ids.slice(0, i), mods = (c.datumMods ?? []).slice(0, i);
       if (v != null) { n.push(v); mods.push(null); for (const id of ids.slice(i + 1)) if (id !== v) { n.push(id); mods.push(null); } }
       if (!n.length) { MW.toast(tt('A datum control needs at least a primary datum.')); after(); return; }
