@@ -303,7 +303,7 @@ MW.csSpec = function csSpec(): CtxSpec {
     return `<button data-csf="${k}" class="cp-chip ${e.field === k ? 'on' : ''}" title="${MW.csFieldName(k)}">${k === 'p' ? '1' : k === 's' ? '2' : '3'}: ${id != null ? esc(MW.nameOf(id)) + ` <small>${ref.flip ? '−' : '+'}${ref.axis}</small>` : '…'}</button>`; }).join('')
     + `<button data-csrot class="cp-chip" title="${tt('Rotate the system by 90° about the primary axis')}">⟳ 90°</button>`;
   return {
-    title: `${ICON.csys} ${e.draft.name}`,
+    title: `${ICON.csys} ${esc(e.draft.name)}`,
     controls: chips,
     stats: `<span class="cp-kv"><small>${tt('DOF')}</small><b>${r.error ? '—' : r.dof}/6</b></span>${r.error ? `<span class="cp-hint">⚠ ${tt(r.error)}</span>` : e.field ? `<span class="cp-hint">${tt('Pick: {0}', MW.csFieldName(e.field))}</span>` : ''}`,
     bind: (el) => { el.querySelectorAll<HTMLButtonElement>('[data-csf]').forEach((b) => (b.onclick = () => { e.field = e.field === b.dataset.csf ? null : (b.dataset.csf as CsField); MW.renderAll(); }));
@@ -352,7 +352,7 @@ MW.csTree = function csTree(node: (html: string, cls: string, onClick?: (e: Mous
   item(0, tt('Global (WCS)'), '');
   for (const cs of MW.state.csys) {
     const r = MW.csResult(cs);
-    item(cs.id, cs.name, ` <span class="sub">${r.error ? '⚠ ' + tt(r.error) : `🔗 ${r.dof}/6`}</span>`, cs);
+    item(cs.id, esc(cs.name), ` <span class="sub">${r.error ? '⚠ ' + tt(r.error) : `🔗 ${r.dof}/6`}</span>`, cs);
   }
 }
 
