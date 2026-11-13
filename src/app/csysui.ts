@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { esc } from '../core/html'
+import { esc, safeName } from '../core/html';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -274,7 +274,7 @@ MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
     <div class="row"><button class="btn primary" id="cs-ok" ${r.error ? 'disabled' : ''}>✓ ${e.orig ? tt('Apply') : tt('Create')}</button><button class="btn" id="cs-cancel">✕ ${tt('Cancel')}</button></div>`;
   const q = <T extends HTMLElement>(sel: string) => d.querySelector<T>(sel)!;
   const fid = (v: string) => (v === '' ? null : Number(v));
-  q<HTMLInputElement>('#cs-name').onchange = (ev) => { cs.name = (ev.target as HTMLInputElement).value.trim() || cs.name; MW.renderModeBar(); MW.renderScene(); };
+  q<HTMLInputElement>('#cs-name').onchange = (ev) => { cs.name = safeName((ev.target as HTMLInputElement).value, cs.name); (ev.target as HTMLInputElement).value = cs.name; MW.renderModeBar(); MW.renderScene(); };
   const ax = (v: string): [Axis, boolean] => [v.slice(1) as Axis, v[0] === '-'];
   for (const k of ['p', 's', 't'] as const) {
     q<HTMLSelectElement>('#cs-' + k).onchange = (ev) => { MW.csSlotSet(cs, k, fid((ev.target as HTMLSelectElement).value)); MW.renderAll(); };
@@ -303,7 +303,7 @@ MW.csSpec = function csSpec(): CtxSpec {
     return `<button data-csf="${k}" class="cp-chip ${e.field === k ? 'on' : ''}" title="${MW.csFieldName(k)}">${k === 'p' ? '1' : k === 's' ? '2' : '3'}: ${id != null ? esc(MW.nameOf(id)) + ` <small>${ref.flip ? '−' : '+'}${ref.axis}</small>` : '…'}</button>`; }).join('')
     + `<button data-csrot class="cp-chip" title="${tt('Rotate the system by 90° about the primary axis')}">⟳ 90°</button>`;
   return {
-    title: `${ICON.csys} ${e.draft.name}`,
+    title: `${ICON.csys} ${esc(e.draft.name)}`,
     controls: chips,
     stats: `<span class="cp-kv"><small>${tt('DOF')}</small><b>${r.error ? '—' : r.dof}/6</b></span>${r.error ? `<span class="cp-hint">⚠ ${tt(r.error)}</span>` : e.field ? `<span class="cp-hint">${tt('Pick: {0}', MW.csFieldName(e.field))}</span>` : ''}`,
     bind: (el) => { el.querySelectorAll<HTMLButtonElement>('[data-csf]').forEach((b) => (b.onclick = () => { e.field = e.field === b.dataset.csf ? null : (b.dataset.csf as CsField); MW.renderAll(); }));
@@ -328,7 +328,7 @@ MW.renderCsDialog = function renderCsDialog(d: HTMLElement) {
     ${MW.kv(def)}${geo.length ? `<h4>${tt('In global coordinates')}</h4>${MW.kv(geo)}` : ''}
     <div class="row">${MW.state.activeCs === (cs ? id : null) ? '' : `<button class="btn primary" id="csd-act">● ${tt('Activate')}</button>`}${cs ? `<button class="btn" id="csd-edit">✎ ${tt('Edit …')}</button>` : ''}
       <button class="btn" id="csd-view">⬇ ${tt('View along Z')}</button>${cs ? `<button class="btn warn" id="csd-del">✕ ${tt('Delete')}</button>` : ''}</div>`;
-  d.querySelector<HTMLInputElement>('#csd-name')?.addEventListener('change', (ev) => { cs!.name = (ev.target as HTMLInputElement).value.trim() || cs!.name; MW.renderAll(); MW.renderCsIndicator(); });
+  d.querySelector<HTMLInputElement>('#csd-name')?.addEventListener('change', (ev) => { cs!.name = safeName((ev.target as HTMLInputElement).value, cs!.name); (ev.target as HTMLInputElement).value = cs!.name; MW.renderAll(); MW.renderCsIndicator(); });
   d.querySelector('#csd-act')?.addEventListener('click', () => MW.csActivate(cs ? id : null));
   d.querySelector('#csd-edit')?.addEventListener('click', () => MW.csEditStart(id));
   d.querySelector('#csd-view')?.addEventListener('click', () => MW.csViewZ(cs ? id : null));
@@ -352,7 +352,7 @@ MW.csTree = function csTree(node: (html: string, cls: string, onClick?: (e: Mous
   item(0, tt('Global (WCS)'), '');
   for (const cs of MW.state.csys) {
     const r = MW.csResult(cs);
-    item(cs.id, cs.name, ` <span class="sub">${r.error ? '⚠ ' + tt(r.error) : `🔗 ${r.dof}/6`}</span>`, cs);
+    item(cs.id, esc(cs.name), ` <span class="sub">${r.error ? '⚠ ' + tt(r.error) : `🔗 ${r.dof}/6`}</span>`, cs);
   }
 }
 

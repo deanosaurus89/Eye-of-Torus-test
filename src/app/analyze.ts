@@ -154,7 +154,7 @@ MW.axisFor = function axisFor(f: FeatureView, C: Control | null): AxisAnalysis {
     if (mi >= 0 && r.flag !== NOMINAL_MISSING) {
       const m = r.members![mi], many = r.members!.length > 1;
       const an = analyzeAxis(f.measured!, pts, { dir: m.dirW, point: m.nomW }, m.tol > 0 ? m.tol : null, 0,
-        `${esc(f.name)} · ${kindName(C.kind)} → ${C.datumIds.map(MW.nameOf).join('|')}${many ? ` · ${tt('hole {0} of {1}', mi + 1, r.members!.length)}${mi === r.worst ? ' · ' + tt('worst margin') : ''}` : ''}${C.mod ? ` · ${tt('tol')} ${MW.fmt(C.tolUp, 4)} + ${tt('bonus')} ${MW.fmt(m.bonus, 4)} = ${MW.fmt(m.tol, 4)}` : ''} · ${tt('margin')} ${MW.sgn(m.margin, 4)}${r.flag === NOMINAL_UNCONFIRMED ? ` · ⚠ ${tt('Nominal unconfirmed')}` : ''}`);
+        `${esc(f.name)} · ${kindName(C.kind)} → ${C.datumIds.map((i) => esc(MW.nameOf(i))).join('|')}${many ? ` · ${tt('hole {0} of {1}', mi + 1, r.members!.length)}${mi === r.worst ? ' · ' + tt('worst margin') : ''}` : ''}${C.mod ? ` · ${tt('tol')} ${MW.fmt(C.tolUp, 4)} + ${tt('bonus')} ${MW.fmt(m.bonus, 4)} = ${MW.fmt(m.tol, 4)}` : ''} · ${tt('margin')} ${MW.sgn(m.margin, 4)}${r.flag === NOMINAL_UNCONFIRMED ? ` · ⚠ ${tt('Nominal unconfirmed')}` : ''}`);
       an.zone = m.dia; return an;
     }
   }
@@ -165,7 +165,7 @@ MW.axisFor = function axisFor(f: FeatureView, C: Control | null): AxisAnalysis {
   let nominal = c && DS.length ? axisNominal(c.kind, simulateDatums(DS, MW.ctx).feats, rb!.basic, f.measured!.normal, f, c.dia) : undefined;
   if (nominal && miss) nominal = { dir: nominal.dir };
   const an = analyzeAxis(f.measured!, pts, nominal, C && C.tolUp > 0 ? C.tolUp : null, 0,
-    `${esc(f.name)}${C ? ` · ${kindName(C.kind)}${c ? ` → ${c.datumIds!.map(MW.nameOf).join('|')}` : ''}` : ` · ${tt('vs. fitted axis')}`}${miss ? ` · ⚠ ${tt('Nominal missing')}` : rb?.unconfirmed.length ? ` · ⚠ ${tt('Nominal unconfirmed')}` : ''}`);
+    `${esc(f.name)}${C ? ` · ${kindName(C.kind)}${c ? ` → ${c.datumIds!.map((i) => esc(MW.nameOf(i))).join('|')}` : ''}` : ` · ${tt('vs. fitted axis')}`}${miss ? ` · ⚠ ${tt('Nominal missing')}` : rb?.unconfirmed.length ? ` · ⚠ ${tt('Nominal unconfirmed')}` : ''}`);
   if (miss) { an.missing = true; an.tol = null; }
   else if (c?.kind === 'Position') {
     // the table value accounts for DOF the datums leave free, datum shift and Ⓜ/Ⓛ bonus → show the same zone and limit
@@ -293,7 +293,7 @@ MW.ctrlPanel = function ctrlPanel(): { html: string; bind: (el: HTMLElement) => 
   const spec = f ? tedSpec(c, f, ds, MW.ctx) : [];
   const st = r.flag === NOMINAL_MISSING ? `<span class="st missing">${tt('Nominal missing')}</span>` : r.measured != null ? `<b>${MW.fmt(r.measured)}</b>${MW.bonusText(c, r)} ${MW.stHtml(r)}` : r.flag ? `<span class="st missing" title="${r.flag}">⚠ ${tt(r.flag)}</span>` : '';
   return {
-    html: `<span class="an-ctrl" title="${tt('Active control – changes recompute the analysis immediately')}"><b>${MW.ctrlTitle(c)}</b>
+    html: `<span class="an-ctrl" title="${tt('Active control – changes recompute the analysis immediately')}"><b>${esc(MW.ctrlTitle(c))}</b>
       <label>${isZoneControl(c.kind) ? tt('Tol') : tt('Tol+')} <input id="an-tol" inputmode="decimal" data-num="${isZoneControl(c.kind) ? 'abs' : 'signed'}" value="${c.tolUp}"></label>${c.datumIds?.length ? '<span data-dsl></span>' : ''}<span data-teds></span><span data-dia></span> ${st}${MW.membersHtml(c, r)}</span>`,
     bind: (el) => {
       const upd = () => { void MW.analyzeControl(c.id, true); };
@@ -419,7 +419,7 @@ MW.axisButton = function axisButton(e: MouseEvent) {
 MW.renderAnPicker = function renderAnPicker() {
   const sel = document.getElementById('an-ctrl') as HTMLSelectElement | null; if (!sel) return;
   const cs = MW.state.controls.filter((c) => MW.ctrlAnalysisKind(c));
-  sel.innerHTML = cs.length ? cs.map((c) => `<option value="${c.id}" ${MW.state.an.ctrl === c.id || MW.state.selControl === c.id ? 'selected' : ''}>${MW.ctrlAnalysisKind(c) === 'axis' ? '⌀ ' : '◐ '}${MW.ctrlTitle(c)}</option>`).join('') : `<option value="">${tt('No analysable controls yet')}</option>`;
+  sel.innerHTML = cs.length ? cs.map((c) => `<option value="${c.id}" ${MW.state.an.ctrl === c.id || MW.state.selControl === c.id ? 'selected' : ''}>${MW.ctrlAnalysisKind(c) === 'axis' ? '⌀ ' : '◐ '}${esc(MW.ctrlTitle(c))}</option>`).join('') : `<option value="">${tt('No analysable controls yet')}</option>`;
   (MW.$('#btn-an-ctrl') as HTMLButtonElement).disabled = !cs.length;
 }
 

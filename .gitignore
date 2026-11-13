@@ -16,3 +16,8 @@ tmp-nurbs/
 
 # Publish pack size: omit regenerable test STLs from the Cursor upload (kept on main).
 tests/fixtures/samples/*.stl.gz
+
+# Publish pack: CI/dev trees (kept on main; omitted from Cursor upload)
+/e2e/
+/tests/
+/scripts/
