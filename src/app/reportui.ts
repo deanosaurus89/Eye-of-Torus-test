@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { esc } from '../core/html'
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -148,7 +148,7 @@ MW.renderReport = function renderReport() {
   const el = MW.$('#report-view'); const r = MW.state.reports.find((x) => x.id === MW.state.openReport);
   if (!r) { el.classList.add('hidden'); el.innerHTML = ''; return; }
   el.classList.remove('hidden');
-  el.innerHTML = `<div class="rv-head">${ICON.report}<b>Bericht: ${r.name}</b><span style="flex:1"></span>
+  el.innerHTML = `<div class="rv-head">${ICON.report}<b>Bericht: ${esc(r.name)}</b><span style="flex:1"></span>
     <button class="btn" id="rv-csv">CSV</button><button class="btn" id="rv-html">HTML</button><button class="btn" id="rv-print">Drucken</button>
     <button class="btn" id="rv-close">✕</button></div><div class="rv-body">${reportTablesHTML(r)}</div>`;
   (MW.$('#rv-csv') as HTMLButtonElement).onclick = () => MW.download(`${r.name.replace(/\s+/g, '_')}.csv`, reportCSV(r));

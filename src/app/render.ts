@@ -4,7 +4,7 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { esc } from '../core/html';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -226,7 +226,7 @@ MW.renderTree = function renderTree() {
     n.title = tt('Data objects');
     if (MW.state.data) n.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openTreeMenu(e.clientX, e.clientY, 'data', null); };
     if (MW.state.data) {
-      const mn = node(`<span class="tw"></span>${ICON.mesh}${MW.state.data.name} <span class="sub">(${tt('polygon model')})</span>`, 'indent2 model-node' + c, () => MW.selectModel(), MW.state.selModel, undefined,
+      const mn = node(`<span class="tw"></span>${ICON.mesh}${esc(MW.state.data.name)} <span class="sub">(${tt('polygon model')})</span>`, 'indent2 model-node' + c, () => MW.selectModel(), MW.state.selModel, undefined,
         MW.eyeBtn(MW.state.modelVisible, () => { MW.state.modelVisible = !MW.state.modelVisible; MW.renderTree(); MW.renderScene(); }));
       mn.ondblclick = () => MW.centerOn(null); MW.attachContext(mn, null);
     }
@@ -255,7 +255,7 @@ MW.renderTree = function renderTree() {
     const ico = f.type === 'Abstand' ? ICON['Abstand 3D'] : ICON[f.type];
     const tag = distSlots.includes(f.id) ? ` <span class="sub">[${distSlots.indexOf(f.id) === 0 ? 'A' : 'B'}]</span>` : '';
     const sel = MW.state.sel.includes(f.id), vis = !MW.state.hidden.has(f.id), lab = !MW.state.hiddenLabels.has(f.id);
-    const fnode = node(`<span class="tw">▾</span><span style="color:${MW.hex(f.color)}">${ico}</span>${f.name}${f.datum ? `<span class="dflag sm" title="${tt('Datum {0}', f.datum)}">${f.datum}</span>` : ''}${f.refs?.length ? ` <span class="chain" title="${tt('Constructed from')}: ${f.refs.map(MW.nameOf).join(', ')}">🔗</span>` : ''}${f.cons?.error || f.derived?.error ? ` <span class="sub" title="${f.cons?.error ?? f.derived?.error}">⚠</span>` : ''}${tag}`,
+    const fnode = node(`<span class="tw">▾</span><span style="color:${MW.hex(f.color)}">${ico}</span>${esc(f.name)}${f.datum ? `<span class="dflag sm" title="${esc(tt('Datum {0}', f.datum))}">${esc(f.datum)}</span>` : ''}${f.refs?.length ? ` <span class="chain" title="${esc(tt('Constructed from') + ': ' + f.refs.map(MW.nameOf).join(', '))}">🔗</span>` : ''}${f.cons?.error || f.derived?.error ? ` <span class="sub" title="${esc(f.cons?.error ?? f.derived?.error)}">⚠</span>` : ''}${tag}`,
       'indent2' + (vis ? '' : ' hidden-feat'), (e) => MW.selectFeature(f.id, e.ctrlKey || e.metaKey || e.shiftKey), sel, f.id,
       MW.eyeBtn(vis, () => { vis ? MW.state.hidden.add(f.id) : MW.state.hidden.delete(f.id); MW.renderTree(); MW.renderScene(); }));
     fnode.appendChild(MW.eyeBtn(lab, () => { lab ? MW.state.hiddenLabels.add(f.id) : MW.state.hiddenLabels.delete(f.id); MW.renderTree(); MW.renderScene(); }, true));
@@ -272,7 +272,7 @@ MW.renderTree = function renderTree() {
       an.title = tt('Measured geometry – right-click or double-click: read-only properties (points, fit results, statistics)');
       an.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openTreeMenu(e.clientX, e.clientY, 'measured', f.id); };
       an.ondblclick = (e) => { e.preventDefault(); MW.showProperties(f); }; }
-    if (parts.includes('aux') && f.aux) node(`<span class="tw"></span>${ICON.aux}${tt('Aux. plane')} <span class="sub">${f.aux.refId ? '(' + MW.nameOf(f.aux.refId) + ')' : ''}</span>`, 'indent4 aux-node', () => MW.selectFeature(f.id));
+    if (parts.includes('aux') && f.aux) node(`<span class="tw"></span>${ICON.aux}${tt('Aux. plane')} <span class="sub">${f.aux.refId ? '(' + esc(MW.nameOf(f.aux.refId)) + ')' : ''}</span>`, 'indent4 aux-node', () => MW.selectFeature(f.id));
   }
   MW.csTree(node);
   if (MW.state.curves.length) {
@@ -281,7 +281,7 @@ MW.renderTree = function renderTree() {
       MW.eyeBtn(cv, () => { MW.state.curves.forEach((c) => (c.visible = !cv)); MW.renderTree(); MW.renderScene(); MW.scheduleAutosave(); }));
     for (const c of MW.state.curves) {
       if (q && !c.name.toLowerCase().includes(q)) continue;
-      const cn = node(`<span class="tw"></span><span style="color:${MW.hex(MW.CURVE_COLOR[c.kind])}">〰</span>${c.name} <span class="sub">${MW.CURVE_KIND_EN[c.kind]} · ${c.length.toFixed(1)} mm</span>`,
+      const cn = node(`<span class="tw"></span><span style="color:${MW.hex(MW.CURVE_COLOR[c.kind])}">〰</span>${esc(c.name)} <span class="sub">${MW.CURVE_KIND_EN[c.kind]} · ${c.length.toFixed(1)} mm</span>`,
         'indent2 curve-node' + (c.visible ? '' : ' hidden-feat'), () => { MW.state.curveSel = MW.state.curveSel === c.id ? null : c.id; MW.renderTree(); MW.renderScene(); MW.renderDialog(); }, MW.state.curveSel === c.id, undefined,
         MW.eyeBtn(c.visible, () => { c.visible = !c.visible; MW.renderTree(); MW.renderScene(); MW.scheduleAutosave(); }));
       cn.dataset.cid = String(c.id);
@@ -292,7 +292,7 @@ MW.renderTree = function renderTree() {
   if (MW.state.reports.length) {
     node(`<span class="tw">▾</span>${ICON.folder}${tt('Reports')} (${MW.state.reports.length})`, 'indent1');
     for (const r of MW.state.reports) {
-      const rn = node(`<span class="tw"></span>${ICON.report}${r.name} <span class="sub">${r.created}</span>`, 'indent2 report-node',
+      const rn = node(`<span class="tw"></span>${ICON.report}${esc(r.name)} <span class="sub">${r.created}</span>`, 'indent2 report-node',
         () => { MW.state.openReport = r.id; MW.renderReport(); MW.renderTree(); if (MW.isPhone()) MW.togglePanel('tree', false); }, MW.state.openReport === r.id);
       rn.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openTreeMenu(e.clientX, e.clientY, 'report', r.id); };
     }
@@ -409,7 +409,7 @@ MW.renderDistDialog = function renderDistDialog(d: HTMLElement) {
   const m = MW.state.mode as DistMode; const p = MW.state.preview;
   if (!m.planeId) MW.proposeDimPlane(false);
   const feats = MW.state.features.filter((f) => f.type !== 'Abstand');
-  const opt = (id: number | null) => `<option value="">…</option>` + feats.map((f) => `<option value="${f.id}" ${f.id === id ? 'selected' : ''}>${f.name.replace(/[<>&"]/g, '')}</option>`).join('');
+  const opt = (id: number | null) => `<option value="">…</option>` + feats.map((f) => `<option value="${f.id}" ${f.id === id ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
   d.innerHTML = `<h3>${ICON['Abstand 3D']} ${tt('Distance')}</h3>${MW.methodSeg('Abstand', 'mesh')}
     <div class="row"><label>${tt('Feature A')}</label><select id="d-slot-a">${opt(m.a)}</select></div>
     <div class="row"><label>${tt('Feature B')}</label><select id="d-slot-b">${opt(m.b)}</select></div>
@@ -473,7 +473,7 @@ MW.renderFitDialog = function renderFitDialog(d: HTMLElement) {
     <div class="row"><label>${tt('Max. normal angle [°]')}</label><input id="d-ang" value="${MW.state.opts.maxAngleDeg}" inputmode="decimal"></div>
     ${MW.usesAuxType(m.type) ? `<h4>${ICON.aux} ${tt('Auxiliary plane (projection plane)')}</h4>
     <div class="row"><select id="d-aux"><option value="auto" ${MW.state.opts.aux === 'auto' ? 'selected' : ''}>${tt('Automatic – full adjacent planar face')}</option><option value="ring" ${MW.state.opts.aux === 'ring' ? 'selected' : ''}>${tt('Local ring around the contour')}</option>
-      ${MW.state.features.filter((f) => f.type === 'Ebene').map((f) => `<option value="${f.id}" ${MW.state.opts.aux === f.id ? 'selected' : ''}>${tt('Existing plane')}: ${f.name}</option>`).join('')}
+      ${MW.state.features.filter((f) => f.type === 'Ebene').map((f) => `<option value="${f.id}" ${MW.state.opts.aux === f.id ? 'selected' : ''}>${tt('Existing plane')}: ${esc(f.name)}</option>`).join('')}
       <option value="none" ${MW.state.opts.aux === 'none' ? 'selected' : ''}>${tt('None (3D fit)')}</option></select></div>
     ${MW.state.opts.aux === 'ring' ? `<div class="row"><label>${tt('Ring gap [mm]')}</label><input id="d-rg" data-num="abs" value="${MW.state.opts.ring.gap}" inputmode="decimal"></div><div class="row"><label>${tt('Ring width [mm]')}</label><input id="d-rw" data-num="abs" value="${MW.state.opts.ring.width}" inputmode="decimal"></div><div class="row"><label>${tt('Band side')}</label><select id="d-band"><option value="auto" ${(MW.state.opts.ring.side ?? 'auto') === 'auto' ? 'selected' : ''}>${tt('Auto')}</option><option value="out" ${MW.state.opts.ring.side === 'out' ? 'selected' : ''}>${tt('Outside')}</option><option value="in" ${MW.state.opts.ring.side === 'in' ? 'selected' : ''}>${tt('Inside')}</option></select></div><p class="note">${tt('The band is a strip of the given width, starting at the offset from the contour. Auto uses the side where the face actually is: inside a counterbore, outside a slot on a top face. Pick Inside or Outside when both sides have a surface.')}</p>` : ''}
     <p class="note">${tt('Click near the edge between the wall and the face. Circle, slot and line use the same auxiliary-plane controls. The feature lies in that plane.')}</p>` : ''}`
@@ -504,8 +504,8 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
   const dk = datumKind(f.type);
   if (f.type === 'Abstand' && f.measured) { const c = f.dim?.comp ?? '3D'; MW.status(tt('{0}: {1} {2} mm', f.name, c, MW.fmt(MW.distValue(f.measured, c), 3))); }
   if (f.type === 'Winkel' && f.measured) { const v = angleVariantOf(f.ang); MW.status(tt('{0}: {1} {2}°', f.name, tt(angleVariantLabel(v)), MW.fmt(angleOfVariant(f.measured.angle ?? 0, v), 3))); }
-  d.innerHTML = `<h3><span style="color:${MW.hex(f.color)}">${ico}</span> ${f.name}${f.refs?.length ? ' <span class="chain" title="' + tt('Depends on other features') + '">🔗</span>' : ''}</h3>
-    <div class="row"><label>${tt('Name')}</label><input id="d-name" value="${f.name}"></div>
+  d.innerHTML = `<h3><span style="color:${MW.hex(f.color)}">${ico}</span> ${esc(f.name)}${f.refs?.length ? ' <span class="chain" title="' + tt('Depends on other features') + '">🔗</span>' : ''}</h3>
+    <div class="row"><label>${tt('Name')}</label><input id="d-name" value="${esc(f.name)}"></div>
     ${f.type === 'Abstand' ? `<div class="row"><label>${tt('Dimension plane')}</label>${MW.dimPlaneSelect(f.dim?.planeId ?? null)}</div>
       <div class="row"><label>${tt('Distance')}</label>${MW.dimCompButtons(f.dim?.comp ?? '3D', f.dim?.plane, f.dim?.planeId)}</div>
       <p class="note">${tt('The dimension plane is fixed on this feature. Change it here; orbiting does not move it. Drag the number to move the dimension, including past the witness lines. Witness lines follow and are not separate handles. The annotation box does not change the value.')}</p>` : ''}
@@ -522,7 +522,7 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
       ${f.datum ? `<div class="row"><button class="btn" id="dt-remove">${tt('Remove datum {0}', f.datum)}</button><span class="note">${tt('{0} control(s) use {1}', MW.dependents(f.id).length, f.datum)}</span></div>` : ''}
       <p class="note">${dk === 'plane' ? tt('Plane as datum: defines a direction (normal) and location.') : dk === 'axis' ? tt('Axis as datum (hole/shaft): defines axis direction and location.') : tt('Center point as datum.')}
         <button class="linkbtn" id="dt-training">🎓 ${tt('Training mode: datums')}</button></p>`, true) : ''}
-    ${MW.dsec('sel', '① ' + tt('Point selection'), `${f.refs && !f.cons ? `<div class="note">${tt('References')}: ${MW.nameOf(f.refs[0])} → ${MW.nameOf(f.refs[1])}</div>` : ''}${MW.conDefinitionHTML(f)}${MW.provenanceHTML(f)}${MW.selectionParamsHTML(f)}`, true)}
+    ${MW.dsec('sel', '① ' + tt('Point selection'), `${f.refs && !f.cons ? `<div class="note">${tt('References')}: ${esc(MW.nameOf(f.refs[0]))} → ${esc(MW.nameOf(f.refs[1]))}</div>` : ''}${MW.conDefinitionHTML(f)}${MW.provenanceHTML(f)}${MW.selectionParamsHTML(f)}`, true)}
     ${reexHTML(f) ? '' : MW.dsec('flt', '② ' + tt('Filters'), MW.filterParamsHTML(f), true)}
     ${f.type !== 'Abstand' && !f.cons ? MW.dsec('fit', (reexHTML(f) ? '② ' : '③ ') + tt('Fit'), MW.fitParamsHTML(f), true) : ''}
     ${reexHTML(f) || TRIM_TYPES.includes(f.type) ? MW.dsec('adv', '⚙ ' + (reexHTML(f) ? tt('Advanced · Re-extraction') : tt('Advanced')), `${TRIM_TYPES.includes(f.type) ? `<div class="row">${MW.smoothCtl('fp-smooth', true)}</div>` : ''}${reexHTML(f) ? `<p class="note">${tt('Rarely needed: re-extract the points of this actual feature with other parameters.')}</p>${reexHTML(f)}` : ''}`, false) : ''}
@@ -620,7 +620,7 @@ MW.selectionParamsHTML = function selectionParamsHTML(f: FeatureView) {
   return `<div id="fp-sel">
     ${grow ? `<div class="row"><label>${tt('Region growing: max. angle [°]')}</label><input id="fp-ang" value="${fp.maxAngleDeg}" inputmode="decimal"></div>` : `<p class="note">${f.method === 'Pinsel' ? tt('Points from brush selection – no region growing.') : tt('Points from project file – no region growing.')}</p>`}
     ${(f.type === 'Kreis' || f.type === 'Langloch' || f.type === 'Linie') && grow ? `<div class="row"><label>${tt('Auxiliary plane')}</label><select id="fp-aux"><option value="auto" ${fp.aux === 'auto' ? 'selected' : ''}>${tt('Automatic')}</option><option value="ring" ${fp.aux === 'ring' ? 'selected' : ''}>${tt('Local ring')}</option>
-      ${planes.map((g) => `<option value="${g.id}" ${fp.aux === g.id ? 'selected' : ''}>${g.name}</option>`).join('')}<option value="none" ${fp.aux === 'none' ? 'selected' : ''}>${tt('None (3D fit)')}</option></select></div>
+      ${planes.map((g) => `<option value="${g.id}" ${fp.aux === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}<option value="none" ${fp.aux === 'none' ? 'selected' : ''}>${tt('None (3D fit)')}</option></select></div>
       ${fp.aux === 'ring' ? `<div class="row"><label>${tt('Ring gap / width [mm]')}</label><input id="fp-rg" data-num="abs" value="${fp.ring?.gap ?? MW.state.opts.ring.gap}" inputmode="decimal" style="width:4em"><input id="fp-rw" data-num="abs" value="${fp.ring?.width ?? MW.state.opts.ring.width}" inputmode="decimal" style="width:4em"></div>` : ''}` : ''}
   </div>`;
 }
@@ -689,7 +689,7 @@ MW.renderTable = function renderTable() {
   const f = MW.state.features.find((x) => x.id === MW.state.sel[0]);
   if (f) MW.state.addFeat = f.id;
   const head = document.createElement('div'); head.className = 'cat-head';
-  head.innerHTML = f ? `<b>${f.name}</b> <span class="note">${tt('Tick = control (shown in the annotation)')}</span>` : '';
+  head.innerHTML = f ? `<b>${esc(f.name)}</b> <span class="note">${tt('Tick = control (shown in the annotation)')}</span>` : '';
   cat.appendChild(head);
   if (!f) { cat.insertAdjacentHTML('beforeend', `<div class="dlg-empty">${tt('Select a feature in the tree or 3D view to edit its controls')}</div>`); }
   else for (const g of controlCatalog(f.type)) {
@@ -816,7 +816,7 @@ MW.labelHTML = function labelHTML(f: FeatureView, fm: Map<number, Feature>): str
     }).join('');
   }
   const table = (value || rowsShown) ? `<table><tr class="lt"><th></th><th>${tt('Act.')}</th><th>${tt('Nom./Tol')}</th><th>${tt('Dev.')}</th></tr>${value}${rowsShown}</table>` : '';
-  return `<div class="lh"><i></i>${f.name}${f.datum ? `<span class="dflag">${f.datum}</span>` : ''}</div>${extra.length ? `<div class="lx">${extra.join(' · ')}</div>` : ''}` + table;
+  return `<div class="lh"><i></i>${esc(f.name)}${f.datum ? `<span class="dflag">${esc(f.datum)}</span>` : ''}</div>${extra.length ? `<div class="lx">${extra.join(' · ')}</div>` : ''}` + table;
 }
 
 

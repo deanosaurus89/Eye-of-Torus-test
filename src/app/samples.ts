@@ -4,7 +4,8 @@ import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmod
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { safeGunzip } from '../core/inflate';
+import { esc } from '../core/html';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -141,7 +142,7 @@ MW.loadSample = async function loadSample(s: SampleInfo) {
   try {
     const r = await fetch('./samples/' + s.file); if (!r.ok) throw new Error('HTTP ' + r.status);
     if (s.cad) { // CAD sample: gzip → IGES/STEP into the CAD trimming module
-      let b = new Uint8Array(await r.arrayBuffer()); if (b[0] === 0x1f && b[1] === 0x8b) b = gunzipSync(b);
+      let b = new Uint8Array(await r.arrayBuffer()); if (b[0] === 0x1f && b[1] === 0x8b) b = safeGunzip(b, 'Sample');
       await cadOpen(new File([b as any], s.file.replace(/\.gz$/, ''))); document.querySelector<HTMLElement>('.tab[data-tab="nuetz"]')?.click();
     } else await MW.loadBuffer(s.file, await r.arrayBuffer());
   } catch (e: any) { MW.toast('Sample could not be loaded: ' + e.message); } finally { MW.$('#busy').classList.add('hidden'); }
@@ -153,8 +154,8 @@ MW.openSamples = async function openSamples() {
   const std = MW.samples!.find((s) => s.key === 'beispielteil');
   if (MW.tour && std) { MW.loadSample(std); return; } // Trainingsmodus: immer das Standard-Beispielteil direkt laden
   d.innerHTML = `<div class="rv-head"><b>${tt('Load sample part')}</b><span class="note">${tt('Demo measurement data (scan/CT-like) – nominal geometry in samples/*.json')}</span><span style="flex:1"></span><button class="btn" id="sd-close" title="${tt('Close')}">✕</button></div>
-    <div class="sd-grid">${MW.samples!.filter((s) => !s.hidden).map((s) => `<button class="sample-card" data-key="${s.key}"><img src="./samples/${s.thumb}" alt="" loading="lazy"><span class="sc-t">${s.name}</span>
-      <span class="sc-d">${s.description}</span><span class="sc-m">${s.kind} · ${(s.triangles / 1000).toFixed(0)} k ${tt('triangles')} · ${(s.bytes / 1048576).toFixed(1)} MB</span></button>`).join('')}</div>`;
+    <div class="sd-grid">${MW.samples!.filter((s) => !s.hidden).map((s) => `<button class="sample-card" data-key="${esc(s.key)}"><img src="./samples/${esc(s.thumb)}" alt="" loading="lazy"><span class="sc-t">${esc(s.name)}</span>
+      <span class="sc-d">${esc(s.description)}</span><span class="sc-m">${esc(s.kind)} · ${(s.triangles / 1000).toFixed(0)} k ${tt('triangles')} · ${(s.bytes / 1048576).toFixed(1)} MB</span></button>`).join('')}</div>`;
   d.classList.remove('hidden');
   (MW.$('#sd-close') as HTMLButtonElement).onclick = () => d.classList.add('hidden');
   if (!d.dataset.ovb) { d.dataset.ovb = '1'; const c = () => d.classList.add('hidden'); bindSwipeClose(d, c); bindEscClose(d, c);

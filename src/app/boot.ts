@@ -5,7 +5,8 @@ import { assignMwApp } from './appapi';
 
 import { pickGesture } from '../ui/pointertap';
 
-import { gunzipSync } from 'fflate';
+import { safeGunzip } from '../core/inflate';
+import { esc } from '../core/html';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
@@ -346,7 +347,7 @@ for (const id of ['#file', '#cad-file']) {
 MW.$('#file').onchange = async (e) => {
   const input = e.target as HTMLInputElement; const f = input.files?.[0]; if (!f) return;
   let raw = new Uint8Array(await f.arrayBuffer());
-  if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw);
+  if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) raw = safeGunzip(raw, 'Mesh');
   const bytes = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
   const hit = sniffImport(f.name, raw);
   input.value = '';
@@ -946,7 +947,7 @@ MW.CURVE_KIND_EN = { Kante: 'edge', Tangente: 'tangent', Übergang: 'transition'
 /** Tol− from its field: plain number = negative deviation, explicit '+' = positive (e.g. +0.2/+0.1) */
 MW.tolLoOf = (x: number | null, raw: string) => (x == null ? 0 : raw.replace(/\s/g, '').startsWith('+') ? Math.abs(x) : -Math.abs(x));
 
-MW.kv = (rows: [string, string][]) => `<div class="kv">${rows.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('')}</div>`;
+MW.kv = (rows: [string, string][]) => `<div class="kv">${rows.map(([k, v]) => `<div>${esc(k)}</div><div>${esc(v)}</div>`).join('')}</div>`;
 
 MW.DIALOGS = [
   { id: 'cad', when: () => cadActive(), render: (d) => cadDialog(d) },
@@ -1164,7 +1165,7 @@ MW.autoTimer = 0;
     }
     if (p && !MW.state.data) {
       const bar = MW.$('#restore-bar');
-      bar.innerHTML = `<span>${tt('Last project from {0} ({1}, {2} features)', new Date(p.savedAt).toLocaleString(), p.json.mesh.name, p.features)}</span>
+      bar.innerHTML = `<span>${esc(tt('Last project from {0} ({1}, {2} features)', new Date(p.savedAt).toLocaleString(), p.json.mesh.name, p.features))}</span>
         <button class="btn primary" id="rb-restore">${tt('Restore last project')}</button><button class="btn" id="rb-discard">${tt('Discard')}</button>`;
       bar.classList.remove('hidden');
       (MW.$('#rb-restore') as HTMLButtonElement).onclick = () => MW.restoreLast();
