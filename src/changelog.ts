@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.68', date: '2026-11-13', items: [
+    'OpenCascade ships with the app again. Glue and wasm load from this origin only, and only on the first CAD import, trim, retess or export. The app does not contact a CDN. If the local files fail to load, the app says so.',
+  ] },
   { version: '2026.0.67', date: '2026-11-13', items: [
     'Veröffentlichungspaket. OpenCascade (glue and wasm, 2.0.0-beta.b5ff984) is downloaded from a pinned CDN only when a CAD file is imported, trimmed, retessellated or exported. It is not in the build. If the download fails, the app says so.',
     'The geometry and mesh-edit workers no longer carry a second and third copy of three.js. The main bundle is split into three.js, the BVH, and the app. The tester checklist is no longer part of the shipped app.',
