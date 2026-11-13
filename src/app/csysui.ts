@@ -367,7 +367,7 @@ MW.openCsContext = function openCsContext(x: number, y: number, id: number) {
   else items.push([`⌖ ${tt('Center on origin')}`, () => { const r = MW.csResult(cs); if (r.frame) { MW.viewer.focus(r.frame.o as [number, number, number], (MW.state.data?.diag ?? 100) / 6); MW.status(tt('{0}: origin centered.', cs.name)); } }]);
   if (cs) items.push(null, [`✕ ${tt('Delete')}`, () => MW.csDelete(id)]);
   MW.ctxMenu.className = 'ctx-menu';
-  MW.ctxMenu.innerHTML = items.map((it, i) => (it ? `<button data-i="${i}">${it[0]}</button>` : '<hr>')).join('');
+  MW.ctxMenu.innerHTML = items.map((it, i) => (it ? `<button data-i="${i}">${esc(it[0])}</button>` : '<hr>')).join('');
   (MW.ctxMenu as Element).querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => { MW.ctxMenu.classList.add('hidden'); items[+b.dataset.i!]![1](); }));
   MW.ctxMenu.style.left = Math.min(x, innerWidth - MW.ctxMenu.offsetWidth - 4) + 'px'; MW.ctxMenu.style.top = Math.min(y, innerHeight - MW.ctxMenu.offsetHeight - 4) + 'px';
 }
@@ -397,15 +397,15 @@ MW.renderCsIndicator = function renderCsIndicator() {
       if (performance.now() - MW.lastCanvasPointer < 500) { e.preventDefault(); e.stopPropagation(); return; }
       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
       const items: [string, () => void][] = [[`${MW.state.activeCs == null ? '● ' : '○ '}${tt('Global (WCS)')}`, () => MW.csActivate(null)],
-        ...MW.state.csys.map((c) => [`${MW.state.activeCs === c.id ? '● ' : '○ '}${esc(c.name)}`, () => MW.csActivate(c.id)] as [string, () => void]), [`＋ ${tt('New 3-2-1 …')}`, () => MW.csNew()]];
+        ...MW.state.csys.map((c) => [`${MW.state.activeCs === c.id ? '● ' : '○ '}${c.name}`, () => MW.csActivate(c.id)] as [string, () => void]), [`＋ ${tt('New 3-2-1 …')}`, () => MW.csNew()]];
       MW.ctxMenu.className = 'ctx-menu';
-      MW.ctxMenu.innerHTML = items.map((it, i) => `<button data-i="${i}">${it[0]}</button>`).join('');
+      MW.ctxMenu.innerHTML = items.map((it, i) => `<button data-i="${i}">${esc(it[0])}</button>`).join('');
       (MW.ctxMenu as Element).querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => { MW.ctxMenu.classList.add('hidden'); items[+b.dataset.i!][1](); }));
       MW.ctxMenu.style.left = Math.max(4, Math.min(r.right - MW.ctxMenu.offsetWidth, innerWidth - MW.ctxMenu.offsetWidth - 4)) + 'px'; MW.ctxMenu.style.top = Math.max(4, r.top - MW.ctxMenu.offsetHeight - 4) + 'px';
     };
   }
   const cs = MW.csById(MW.state.activeCs), err = cs ? MW.csResult(cs).error : undefined;
   el.classList.toggle('hidden', !MW.state.data && !cad.faces.length); el.classList.toggle('local', !!cs);
-  el.innerHTML = `${ICON.csys}<span>${tt('CS')}: <b>${MW.activeCsName()}</b>${err ? ' ⚠' : ''}</span>`;
+  el.innerHTML = `${ICON.csys}<span>${tt('CS')}: <b>${esc(MW.activeCsName())}</b>${err ? ' ⚠' : ''}</span>`;
   el.title = err ? tt('{0}: {1} – global coordinates are used.', cs!.name, tt(err)) : tt('Active coordinate system – click to switch');
 }

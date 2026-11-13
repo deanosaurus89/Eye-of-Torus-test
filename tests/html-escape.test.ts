@@ -14,8 +14,8 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Property access or MW.nameOf(...) dropped straight into an HTML template. */
-const RAW = /^(?:[A-Za-z_$][\w$]*(?:\??\.)?)+(?:name|label|datum|description|message|source|error|reason)$|^MW\.nameOf\(/;
+/** Property access or title helpers dropped straight into an HTML template. */
+const RAW = /^(?:[A-Za-z_$][\w$]*(?:\??\.)?)+(?:name|label|datum|description|message|source|error|reason)$|^MW\.(?:nameOf|ctrlTitle|activeCsName)\(/;
 
 function rawInterpolations(src: string): string[] {
   const hits: string[] = [];
