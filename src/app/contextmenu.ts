@@ -138,7 +138,7 @@ import { MW } from './mw';
 /** Generic popup menu at screen position (null = separator, label with null action = disabled). */
 MW.showMenu = function showMenu(x: number, y: number, items: ([string, (() => void) | null] | null)[]) {
   MW.ctxMenu.className = 'ctx-menu';
-  MW.ctxMenu.innerHTML = items.map((it, i) => (it ? `<button data-i="${i}" ${it[1] ? '' : 'disabled'}>${it[0]}</button>` : '<hr>')).join('');
+  MW.ctxMenu.innerHTML = items.map((it, i) => (it ? `<button data-i="${i}" ${it[1] ? '' : 'disabled'}>${esc(it[0])}</button>` : '<hr>')).join('');
   (MW.ctxMenu as Element).querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => { MW.ctxMenu.classList.add('hidden'); items[+b.dataset.i!]![1]?.(); }));
   const w = MW.ctxMenu.offsetWidth, h = MW.ctxMenu.offsetHeight;
   MW.ctxMenu.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px'; MW.ctxMenu.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px';

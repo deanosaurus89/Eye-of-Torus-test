@@ -1168,7 +1168,7 @@ MW.autoTimer = 0;
     }
     if (p && !MW.state.data) {
       const bar = MW.$('#restore-bar');
-      bar.innerHTML = `<span>${tt('Last project from {0} ({1}, {2} features)', new Date(p.savedAt).toLocaleString(), p.json.mesh.name, p.features)}</span>
+      bar.innerHTML = `<span>${tt('Last project from {0} ({1}, {2} features)', new Date(p.savedAt).toLocaleString(), esc(p.json.mesh.name), p.features)}</span>
         <button class="btn primary" id="rb-restore">${tt('Restore last project')}</button><button class="btn" id="rb-discard">${tt('Discard')}</button>`;
       bar.classList.remove('hidden');
       (MW.$('#rb-restore') as HTMLButtonElement).onclick = () => MW.restoreLast();
