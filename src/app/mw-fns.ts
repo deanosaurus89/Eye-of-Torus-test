@@ -354,6 +354,9 @@ export interface MwFns {
   setDistComp(c: DimComp): any;
   showDistanceComp(f: FeatureView, comp: DimComp): any;
   syncDistanceControl(f: FeatureView, comp: DimComp): any;
+  showAngleVariant(f: FeatureView, variant: import('../core/anglevar').AngleVariant): any;
+  syncAngleControl(f: FeatureView, variant: import('../core/anglevar').AngleVariant): any;
+  syncAngleChoice(): any;
   migrateDistanceControls(): any;
   distSpec(m: DistMode): CtxSpec;
   curveTrimFor(f: FeatureView): any;

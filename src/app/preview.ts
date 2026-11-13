@@ -473,6 +473,7 @@ MW.commitConstruction = function commitConstruction(p: Preview) {
   }
   if (nominal) node.soll = { source: 'constructed', fit: { ...p.fit, residuals: undefined }, method: 'Konstruiert' };
   MW.state.features.push(node); MW.touchProject();
+  if (t === 'Winkel') MW.syncAngleControl(node, angleVariantOf(node.ang));
   if (nominal) MW.seedNominalControls(node);
   MW.state.sel = [node.id]; MW.state.selControl = null; MW.state.addFeat = node.id;
   MW.stayAfterConfirm();
@@ -528,7 +529,7 @@ MW.commitPreview = function commitPreview() {
   if (MW.state.mode?.kind === 'dist') { const m = MW.state.mode; if (!m.plane) MW.proposeDimPlane(false); f.dim = { comp: m.comp, height: m.height, along: m.along, plane: m.plane, planeId: m.planeId, ext1: m.ext1, ext2: m.ext2, extStart: m.extStart, extEnd: m.extEnd }; MW.state.labelOffsets.delete(-1); MW.state.labelOffsets.delete(-11);
     const parents = (p.refs ?? []).map((id) => MW.state.features.find((g) => g.id === id)).filter((g): g is FeatureView => !!g);
     if (constructionIsNominal(parents)) { f.soll = { source: 'constructed', fit: { ...p.fit, residuals: undefined }, method: 'Konstruiert' }; f.measured = undefined; f.pointCount = 0; }
-    MW.refreshNominals(f); MW.state.mode = { kind: 'dist', a: null, b: null, slot: 0, comp: m.comp }; }
+    MW.refreshNominals(f); MW.syncDistanceControl(f, m.comp); MW.state.mode = { kind: 'dist', a: null, b: null, slot: 0, comp: m.comp }; }
   MW.stayAfterConfirm();
   MW.renderAll();
   const node = document.querySelector<HTMLElement>(`#tree [data-fid="${f.id}"]`);

@@ -133,6 +133,25 @@ export function sectorMatching(sectors: RaySector[], variant: 'acute' | 'supplem
     ?? sectors[0];
 }
 
+/** Radians. Inside this band past a leg the current wedge stays, so the preview does not flicker on the boundary. */
+export const SECTOR_DEAD = 8 * Math.PI / 180;
+
+/**
+ * Wedge under the pointer, with a dead zone around the legs.
+ * `current` is kept until the pointer is clearly inside another wedge.
+ */
+export function stableSector(sectors: RaySector[], dir: Vec3, normal: Vec3, legA: Vec3, current?: number | null, dead = SECTOR_DEAD): RaySector {
+  const raw = sectorContaining(sectors, dir, normal, legA);
+  if (current == null || raw.index === current) return raw;
+  const cur = sectors.find((s) => s.index === current);
+  if (!cur) return raw;
+  const rel = wrap(dirAngle(dir, legA, normal) - dirAngle(cur.start, legA, normal));
+  const pastEnd = rel - cur.sweep;
+  const beforeStart = TAU - rel;
+  if (pastEnd < dead || beforeStart < dead) return cur;
+  return raw;
+}
+
 /** Wedge that contains `dir` (a vector from the vertex). On a leg, the wedge that starts on that leg wins. */
 export function sectorContaining(sectors: RaySector[], dir: Vec3, normal: Vec3, legA: Vec3): RaySector {
   if (!sectors.length) {
@@ -170,13 +189,13 @@ export interface AnglePlacement {
  */
 export function anglePlacementFromHit(
   vertex: Vec3, legA: Vec3, legB: Vec3, normal: Vec3, hit: Vec3, scene: number,
-  opts: { alt?: boolean; expLock?: boolean; along?: number },
+  opts: { alt?: boolean; expLock?: boolean; along?: number; current?: number | null },
 ): AnglePlacement {
   const along = opts.along ?? 0.5;
   const radius = freeArcRadius(norm(sub(hit, vertex)), scene);
   if (opts.alt || opts.expLock) return { radius, along, variant: 'explement', supplement: false, flip: false, sector: null };
   const sectors = angleSectors(legA, legB, normal);
-  const sec = sectorContaining(sectors, sub(hit, vertex), normal, legA);
+  const sec = stableSector(sectors, sub(hit, vertex), normal, legA, opts.current);
   return { radius, along, variant: sec.variant, supplement: sec.variant === 'supplement', flip: sec.flip, sector: sec.index };
 }
 
@@ -270,6 +289,36 @@ export function arrowSense(along: number, span: number, minInside = 8): ArrowSen
   if (along < -0.02 || along > 1.02) return 'inward';
   if (Math.abs(span) < minInside) return 'inward';
   return 'outward';
+}
+
+/** One arrowhead, in millimetres. The outside tail is exactly this long and does not grow with the overhang. */
+export const DIM_ARROW = 2.5;
+
+/**
+ * How far the dimension line runs past each witness intersection.
+ * The arrow tips themselves stay on the intersections. Inside, with room, there is no overhang.
+ * Outside, or a short span, the line reaches the value on that side and keeps one arrow length on the other.
+ */
+export function dimensionLine(along: number, span: number, arrow = DIM_ARROW): { sense: ArrowSense; extStart: number; extEnd: number } {
+  const s = Math.max(0, Math.abs(span));
+  const sense = arrowSense(along, s);
+  if (sense === 'outward') return { sense, extStart: 0, extEnd: 0 };
+  const toStart = along < 0 ? -along * s : 0;
+  const toEnd = along > 1 ? (along - 1) * s : 0;
+  return { sense, extStart: Math.max(arrow, toStart), extEnd: Math.max(arrow, toEnd) };
+}
+
+/** Arrow tips are the witness intersections, never the free ends of an overhang. */
+export function arrowTips(d1: Vec3, d2: Vec3): [Vec3, Vec3] {
+  return [[d1[0], d1[1], d1[2]], [d2[0], d2[1], d2[2]]];
+}
+
+/** Arc parameter range. 0 and 1 stay the legs (where the arrowheads sit). A tail is one arrow length of arc. */
+export function arcDrawRange(along: number, sweep: number, radius: number, arrow = DIM_ARROW): [number, number] {
+  const span = Math.abs(radius * sweep);
+  const lay = dimensionLine(along, span, arrow);
+  const s = Math.max(span, 1e-6);
+  return [-lay.extStart / s, 1 + lay.extEnd / s];
 }
 
 /** Push the far end of a witness further along its own direction. */

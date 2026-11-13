@@ -20,6 +20,23 @@ export function angleVariantLabel(variant: AngleVariant): string {
   return 'Acute';
 }
 
+export type AngleControlKind = 'Winkelwert' | 'Winkel 180' | 'Winkel 360';
+
+/** The one Prüfmerkmal that stores the wedge shown on screen. */
+export function angleControlOf(variant: AngleVariant): AngleControlKind {
+  if (variant === 'supplement') return 'Winkel 180';
+  if (variant === 'explement') return 'Winkel 360';
+  return 'Winkelwert';
+}
+
+/** The wedge a ticked angle control draws. Null for every other control. */
+export function angleVariantOfControl(kind: string): AngleVariant | null {
+  if (kind === 'Winkelwert') return 'acute';
+  if (kind === 'Winkel 180') return 'supplement';
+  if (kind === 'Winkel 360') return 'explement';
+  return null;
+}
+
 /** Nominal and actual of one variant, and the deviation (actual − nominal). */
 export function angleVariantResult(actualRaw: number, nominalRaw: number | null, variant: AngleVariant): { actual: number; nominal: number | null; deviation: number | null } {
   const actual = angleOfVariant(actualRaw, variant);

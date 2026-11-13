@@ -7,7 +7,19 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
-  { version: '2026.0.62', date: '2026-11-13', items: [
+  { version: '2026.0.64', date: '2026-11-12', items: [
+    'Creating an angle is steadier. The sector has a dead zone on the legs so it does not flicker, and the arc follows the cursor in the view plane with no size cap, including off the part. A click or Enter keeps the sector you see; Esc cancels.',
+    'The sector on screen is the angle type in the dialog (acute, 180−x, 360−x) and the one Prüfmerkmal that is created. The dialog buttons follow the preview.',
+    'An angle has exactly one ticked check feature, like a distance. Switching it in Control Properties switches the arc and the value. Older projects keep the first ticked angle control.',
+    'The dimension label shows that check feature. Switching Distance 3D to Distance Z, or an angle to 180−x, changes the label text as well as the picture. Nothing from creation is left behind.',
+    'After you pick a dimension plane, dragging the distance keeps that plane and drops the offset from the previous one. Until you pick one, creation still follows the view.',
+  ] },
+  { version: '2026.0.63', date: '2026-11-12', items: [
+    'Arrowheads meet the witness lines, at the intersection with the dimension line. They no longer sit on the free end of an overhang.',
+    'With the number between the witnesses and enough room, the arrows point outward and the line is exactly the witness span. A 3D distance on a tilted plane (tilted circles) no longer keeps a leftover extension.',
+    'With the number outside a witness, or the span too short, the arrows point inward and the line runs only to the number on that side, plus one arrow length on the other. An angle arc follows the same rule; the arrowheads stay on the legs.',
+  ] },
+  { version: '2026.0.62', date: '2026-11-12', items: [
     'The dimension line and the angle arc follow the number exactly. Pulling the number past the witnesses lengthens the line; bringing it back between them shortens the line to the witness span. The same applies to an angle arc and its legs.',
     'The navigation cube snaps to the nearest axis-aligned view of the active coordinate system. A slightly rotated view only turns the small remaining angle, and the up direction keeps the least roll.',
     'A distance has exactly one ticked check feature. Ticking another component unticks the previous one, and the dimension, the tree and the status line switch to that component. Older projects that had several distance controls ticked keep the first one.',

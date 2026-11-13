@@ -11,7 +11,7 @@ import { nominalArcLocal } from './core/trim';
 import { dimLineOpacity } from './core/dim';
 import { angleLegLength, buildAngleGeom } from './core/dimplane';
 import { angleOfVariant, angleVariantOf } from './core/anglevar';
-import { angleSectors, arcEnds, arrowSense, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
+import { DIM_ARROW, angleSectors, arcDrawRange, arrowSense, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
 import { snapAxisView } from './core/viewsnap';
 import { Labels, ViewCube } from './overlay';
 
@@ -716,7 +716,8 @@ export class Viewer {
       if (span > 1e-6) {
         const u = d2.clone().sub(d1).normalize();
         const sense = arrowSense(dim.along ?? 0.5, span);
-        const h = Math.min(this.radius / 40, Math.max(span, 1) / 3), rr = h / 3;
+        const h = DIM_ARROW, rr = h / 3;
+        // Tips sit on the witness intersections (d1, d2), never on the free ends D1/D2 of an overhang.
         // +1 at d2 is "away from the span". Inward arrows sit outside the witnesses and point back in.
         for (const [at, away] of [[d1, -1], [d2, 1]] as [THREE.Vector3, number][]) {
           const pointing = u.clone().multiplyScalar(sense === 'outward' ? away : -away);
@@ -836,7 +837,7 @@ export class Viewer {
         ? sectorByIndex(sectors, opt.sector)
         : sectorMatching(sectors, variant === 'supplement' ? 'supplement' : 'acute', !!opt?.flip);
       const along = opt?.along ?? 0.5;
-      const [t0, t1] = arcEnds(along);
+      const [t0, t1] = arcDrawRange(along, sec.sweep, radius);
       const steps = Math.max(16, Math.ceil((sec.sweep * Math.max(0.2, t1 - t0) * 180 / Math.PI) / 3));
       arcPts = Array.from({ length: steps + 1 }, (_, i) => { const p = sectorPoint(vertex, sec, plane, radius, t0 + (t1 - t0) * (i / steps)); return new THREE.Vector3(p[0], p[1], p[2]); });
       anchor = sectorPoint(vertex, sec, plane, radius, Math.max(0.02, Math.min(0.98, along)));
@@ -848,7 +849,7 @@ export class Viewer {
         const tang = cross(plane, norm(radial) > 1e-8 ? unit(radial) : [1, 0, 0]);
         if (norm(tang) < 1e-8) return;
         const pointing = scale(unit(tang), sense === 'outward' ? away : -away);
-        const h = Math.min(this.radius / 40, Math.max(radius * 0.25, 0.6));
+        const h = DIM_ARROW;
         const tip = new THREE.Vector3(p[0], p[1], p[2]);
         const dir = new THREE.Vector3(pointing[0], pointing[1], pointing[2]);
         const cone = new THREE.Mesh(new THREE.ConeGeometry(h / 3, h, 12), new THREE.MeshBasicMaterial({ color, transparent: op < 0.999, opacity: op, depthTest: false, depthWrite: false }));

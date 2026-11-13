@@ -86,6 +86,7 @@ import {
   Control, ControlKind, Feature, availableControls, computeDistance, controlLabel, controlsCSV,
   defaultTolerance, evaluate, featureCSV, DEG, FORM_NAME, AuxPlane, controlCatalog,
 } from '../core/features';
+import { angleVariantOfControl } from '../core/anglevar';
 
 import { Report, buildReport, reportCSV, reportHTML, reportTablesHTML } from '../core/report';
 
@@ -191,14 +192,19 @@ MW.fitInput = function fitInput(c: Control): HTMLInputElement {
   return i;
 }
 
-/** Katalog-Haken: Prüfmerkmal hinzufügen bzw. entfernen. A distance has exactly one ticked component. */
+/** Katalog-Haken: Prüfmerkmal hinzufügen bzw. entfernen. A distance and an angle each have exactly one ticked component. */
 MW.toggleControl = function toggleControl(kind: ControlKind, id: number, on: boolean) {
   const dist = kind === 'Abstand 3D' || kind === 'Abstand X' || kind === 'Abstand Y' || kind === 'Abstand Z';
+  const ang = angleVariantOfControl(kind);
+  const f = MW.state.features.find((x) => x.id === id);
   if (on && dist) {
     MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === id && (c.kind === 'Abstand 3D' || c.kind === 'Abstand X' || c.kind === 'Abstand Y' || c.kind === 'Abstand Z') && c.kind !== kind));
     if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id);
-    const f = MW.state.features.find((x) => x.id === id);
     if (f?.type === 'Abstand') MW.showDistanceComp(f, kind === 'Abstand 3D' ? '3D' : kind.slice(8) as DimComp);
+  } else if (on && ang) {
+    MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === id && angleVariantOfControl(c.kind) && c.kind !== kind));
+    if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id);
+    if (f?.type === 'Winkel') MW.showAngleVariant(f, ang);
   } else if (on) { if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id); }
   else MW.state.controls = MW.state.controls.filter((c) => !(c.kind === kind && c.featureIds[0] === id));
   MW.renderAll();

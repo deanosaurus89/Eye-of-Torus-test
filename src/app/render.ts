@@ -84,7 +84,7 @@ import { treeMenuIds, type TreeTarget } from '../core/treemenu';
 
 import {
   Control, ControlKind, Feature, availableControls, computeDistance, controlLabel, controlsCSV,
-  defaultTolerance, evaluate, featureCSV, DEG, FORM_NAME, AuxPlane, controlCatalog,
+  defaultTolerance, evaluate, featureCSV, DEG, FORM_NAME, AuxPlane, controlCatalog, distanceCompOf, selectedDistanceComp, selectedAngleVariant,
 } from '../core/features';
 
 import { Report, buildReport, reportCSV, reportHTML, reportTablesHTML } from '../core/report';
@@ -118,9 +118,9 @@ import { Tour, TourStep } from '../training';
 import { type Vec3, sub, scale, dot, norm, add, basis, cross, unit } from '../core/linalg';
 
 import type { LabelSpec } from '../overlay';
-import { angleOfVariant, angleVariantLabel, angleVariantOf } from '../core/anglevar';
+import { angleOfVariant, angleVariantLabel, angleVariantOf, angleVariantOfControl } from '../core/anglevar';
 import { annotationPointCount } from '../core/labelpts';
-import { applyAngleFrame } from '../core/dimplane';
+import { applyAngleFrame, placementAfterPlaneChange, planeNormal, proposePrincipalPlane, type PlaneId } from '../core/dimplane';
 
 import { ICON } from '../icons';
 
@@ -133,7 +133,6 @@ import { NurbsParams, evalSurface, fitFreeform, insideTrim, toIGES, toJSON, toST
 import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalAtPointer, nominalFromCad, nominalOnCad, nominalReexParams, nearerTarget, samplePositions, type SideMode, type TessFace } from '../core/cadnominal';
 
 import { edgeWindowMm } from '../ui/cadpick';
-import { planeNormal, proposePrincipalPlane, type PlaneId } from '../core/dimplane';
 import type { FitMode, DimComp, DistMode, ConMode, AnchorMode, Mode, FitParamsUI, FeatureView, PreviewAux, Preview, V3, CurveView, PeTool, SampleInfo, AnKind, CposView, AnResult, DialogProvider, PointMark, CsField } from './types';
 import { MW } from './mw';
 
@@ -510,7 +509,7 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
     ${f.type === 'Abstand' ? `<div class="row"><label>${tt('Dimension plane')}</label>${MW.dimPlaneSelect(f.dim?.planeId ?? null)}</div>
       <div class="row"><label>${tt('Distance')}</label>${MW.dimCompButtons(f.dim?.comp ?? '3D', f.dim?.plane, f.dim?.planeId)}</div>
       <p class="note">${tt('The dimension plane is fixed on this feature. Change it here; orbiting does not move it. Drag the number to move the dimension, including past the witness lines. Witness lines follow and are not separate handles. The annotation box does not change the value.')}</p>` : ''}
-    ${f.type === 'Winkel' ? `<div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Orbiting and dragging do not move the vertex or the plane.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(f.ang ?? {})}</div><p class="note">${tt('The vertex stays on the intersection. The measured angle stays the wedge chosen here (acute, opposite or 180−x). Dragging the number changes only where it sits: the radius, and past either leg. The arc and the legs follow. The box can be placed freely and does not change the value.')}</p>` : ''}
+    ${f.type === 'Winkel' ? `<div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Orbiting and dragging do not move the vertex or the plane.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(f.ang ?? {})}</div><p class="note">${tt('Only one angle check feature is ticked. Switching it here or in Control Properties switches the arc, the value and the label. Dragging the number changes only where it sits.')}</p>` : ''}
     ${MW.creationHtml(f)}
     ${f.soll?.fit ? `<div class="note" data-soll="1"><b>${tt('nominal')}</b> · ${typeName(f.soll.fit.type)} · ${featureClassWord(f.soll.fit.type)} · ${f.soll.source === 'constructed' ? tt('Construction') : tt('From CAD')}${f.soll.faceId != null ? ` · ${tt('CAD face')} ${f.soll.faceId + 1}` : ''}</div>
       <div class="row"><button class="btn primary" id="d-from-soll" ${MW.state.data ? '' : 'disabled'} title="${tt('Collect scan points near this nominal and fit the actual. The scan and the CAD model must already share one coordinate system (alignment is not changed here).')}">${tt('Extract actual from nominal')}</button></div>
@@ -544,8 +543,8 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
       const comp = f.dim?.comp ?? '3D';
       const allow = MW.dimComps(undefined, id);
       const next = allow.includes(comp) ? comp : '3D';
-      f.dim = { ...(f.dim ?? { comp: next }), comp: next, planeId: id, plane: planeNormal(MW.dimFrame(), id) };
-      if (next !== comp) { f.dim.along = 0.5; f.dim.extStart = 0; f.dim.extEnd = 0; }
+      const seated = placementAfterPlaneChange(f.dim ?? { comp: next }, id);
+      f.dim = { ...(f.dim ?? { comp: next }), ...seated, comp: next, plane: planeNormal(MW.dimFrame(), id) };
       MW.syncDistanceControl(f, next);
       MW.renderAll(); MW.scheduleAutosave();
     };
@@ -558,7 +557,11 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
     }));
   }
   if (f.type === 'Winkel') {
-    MW.bindAngleSeg(d, () => f.ang ?? {}, (p: { supplement?: boolean; variant?: 'acute' | 'supplement' | 'explement'; flip?: boolean }) => { f.ang = { ...f.ang, ...p }; MW.scheduleAutosave(); });
+    MW.bindAngleSeg(d, () => f.ang ?? {}, (p: { supplement?: boolean; variant?: 'acute' | 'supplement' | 'explement'; flip?: boolean }) => {
+      f.ang = { ...f.ang, ...p };
+      MW.syncAngleControl(f, angleVariantOf(f.ang));
+      MW.scheduleAutosave();
+    });
   }
   (MW.$('#d-color') as HTMLInputElement).oninput = (e) => { f.color = parseInt((e.target as HTMLInputElement).value.slice(1), 16); f.colorSet = true; MW.renderTree(); MW.renderScene(); MW.scheduleAutosave(); };
   (MW.$('#d-vis') as HTMLInputElement).onchange = (e) => { (e.target as HTMLInputElement).checked ? MW.state.hidden.delete(f.id) : MW.state.hidden.add(f.id); MW.renderTree(); MW.renderScene(); };
@@ -790,18 +793,29 @@ MW.labelHTML = function labelHTML(f: FeatureView, fm: Map<number, Feature>): str
   if (m && MW.state.annot.std) extra.push(`σ ${MW.fmt(m.nurbs?.std ?? m.rms, 4)}`);
   if (!f.measured && f.soll) extra.push(tt('nominal'));
   let value = '';
+  let rowsShown = rows;
   if (m && f.type === 'Abstand') {
-    const comp = f.dim?.comp ?? '3D';
+    const comp = selectedDistanceComp(cs.map((c) => c.kind), f.dim?.comp ?? '3D');
     const act = MW.distValue(m, comp);
     const nom = f.soll?.fit ? MW.distValue(f.soll.fit, comp) : null;
-    value = `<tr><td>↔ ${comp}</td><td>${MW.fmt(act, 3)}</td><td>${nom == null ? '—' : MW.fmt(nom, 3)}</td><td>${nom == null ? '' : MW.sgn(act - nom, 3)}</td></tr>`;
+    value = `<tr><td>↔ ${tt('Distance')} ${comp}</td><td>${MW.fmt(act, 3)}</td><td>${nom == null ? '—' : MW.fmt(nom, 3)}</td><td>${nom == null ? '' : MW.sgn(act - nom, 3)}</td></tr>`;
+    rowsShown = cs.filter((c) => !distanceCompOf(c.kind)).map((c) => {
+      const r = evaluate(c, fm, MW.ctx), z = isZoneControl(c.kind);
+      return `<tr class="${r.status === '—' ? '' : r.status}"><td>${MW.CTRL_SYMBOL(c, f)} ${controlLabel(c, f)}${c.datumIds?.length ? ` |${datumText(c, fm)}|` : ''}${r.flag ? ' ⚠' : ''}</td><td>${MW.fmt(r.measured, 3)}</td>`
+        + `<td>${z ? '≤ ' + MW.fmt(c.tolUp + (c.mod ? (r.members?.[r.worst ?? 0]?.bonus ?? r.bonus ?? 0) : 0), 3) : c.nominal == null ? '—' : MW.fmt(c.nominal, 3)}</td><td>${z || r.deviation == null ? '' : MW.sgn(r.deviation, 3)}</td></tr>`;
+    }).join('');
   } else if (m && f.type === 'Winkel') {
-    const variant = angleVariantOf(f.ang);
+    const variant = selectedAngleVariant(cs.map((c) => c.kind), angleVariantOf(f.ang));
     const act = angleOfVariant(m.angle ?? 0, variant);
     const nomRaw = f.soll?.fit?.angle, nom = nomRaw == null ? null : angleOfVariant(nomRaw, variant);
     value = `<tr><td>∠ ${tt(angleVariantLabel(variant))}</td><td>${MW.fmt(act, 3)}°</td><td>${nom == null ? '—' : MW.fmt(nom, 3) + '°'}</td><td>${nom == null ? '' : MW.sgn(act - nom, 3)}</td></tr>`;
+    rowsShown = cs.filter((c) => !angleVariantOfControl(c.kind)).map((c) => {
+      const r = evaluate(c, fm, MW.ctx), z = isZoneControl(c.kind);
+      return `<tr class="${r.status === '—' ? '' : r.status}"><td>${MW.CTRL_SYMBOL(c, f)} ${controlLabel(c, f)}${c.datumIds?.length ? ` |${datumText(c, fm)}|` : ''}${r.flag ? ' ⚠' : ''}</td><td>${MW.fmt(r.measured, 3)}</td>`
+        + `<td>${z ? '≤ ' + MW.fmt(c.tolUp + (c.mod ? (r.members?.[r.worst ?? 0]?.bonus ?? r.bonus ?? 0) : 0), 3) : c.nominal == null ? '—' : MW.fmt(c.nominal, 3)}</td><td>${z || r.deviation == null ? '' : MW.sgn(r.deviation, 3)}</td></tr>`;
+    }).join('');
   }
-  const table = (value || cs.length) ? `<table><tr class="lt"><th></th><th>${tt('Act.')}</th><th>${tt('Nom./Tol')}</th><th>${tt('Dev.')}</th></tr>${value}${rows}</table>` : '';
+  const table = (value || rowsShown) ? `<table><tr class="lt"><th></th><th>${tt('Act.')}</th><th>${tt('Nom./Tol')}</th><th>${tt('Dev.')}</th></tr>${value}${rowsShown}</table>` : '';
   return `<div class="lh"><i></i>${f.name}${f.datum ? `<span class="dflag">${f.datum}</span>` : ''}</div>${extra.length ? `<div class="lx">${extra.join(' · ')}</div>` : ''}` + table;
 }
 

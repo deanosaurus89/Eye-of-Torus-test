@@ -51,6 +51,21 @@ export function proposePrincipalPlane(viewDir: Vec3, frame: AxisFrame, current: 
   return current;
 }
 
+/**
+ * Plane a distance drag uses. A plane the user picked in the dialog wins.
+ * Until then, creation follows the plane the view faces.
+ */
+export function planeOnDrag(chosen: PlaneId | null, view: PlaneId, userChose: boolean): PlaneId {
+  if (userChose && chosen) return chosen;
+  return view;
+}
+
+/** Changing the dimension plane drops the offset that belonged to the previous plane. */
+export function placementAfterPlaneChange<T extends { planeId?: PlaneId | null; height?: number; along?: number; extStart?: number; extEnd?: number }>(prev: T, next: PlaneId): T {
+  if (prev.planeId === next) return { ...prev, planeId: next };
+  return { ...prev, planeId: next, height: undefined, along: 0.5, extStart: 0, extEnd: 0 };
+}
+
 /** 3D plus the two axes that lie in the plane. The axis along the normal is absent. */
 export function compsForPlane(id: PlaneId): DimComp[] {
   if (id === 'XY') return ['3D', 'X', 'Y'];
@@ -149,8 +164,12 @@ export function buildProjectedDim(
   const anchor = scale(add(meas1, meas2), 0.5);
   const proj = (p: Vec3): Vec3 => sub(p, scale(n, dot(sub(p, anchor), n)));
   const a = proj(meas1), b = proj(meas2);
-  // The drawn length is the reported component, not the raw distance between the projected points.
-  const span = L;
+  // In the plane the line has the calculated length. Out of the plane (a 3D value on XZ, tilted
+  // circles) the witnesses meet the line at the projected separation, which is shorter than L.
+  // Drawing L anyway leaves a residual overhang with the arrowheads past the witnesses.
+  const dirU = unit(norm(u) > 1e-12 ? u : [1, 0, 0]);
+  const inPlane = Math.abs(dot(dirU, n)) < 1e-3;
+  const span = inPlane ? L : dot(sub(b, a), up);
   const d1 = add(a, scale(side, height));
   const d2 = add(d1, scale(up, span));
   const label = add(d1, scale(sub(d2, d1), Math.max(-0.65, Math.min(1.65, along))));
