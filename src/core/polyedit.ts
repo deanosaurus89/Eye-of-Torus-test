@@ -1,8 +1,8 @@
 // Polygonbearbeitung: Dreiecksreduktion (Kantenkollaps mit Quadrik-Fehler und harter Toleranz),
 // Unterteilung (Loop, toleranzbegrenzt), Glättung (Taubin, toleranzbegrenzt), magischer Radierer (Loch stanzen + füllen + fairen)
 // und Abweichungsvergleich zum Original (BVH-Abstand, vorzeichenbehaftet).
-import * as THREE from 'three';
-import { MeshBVH } from 'three-mesh-bvh';
+import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
+import { MeshBVH } from 'three-mesh-bvh/src/core/MeshBVH.js';
 import { axisFromNormals, fitCylinder, fitPlane, fitSphere } from './fit';
 import { basis, solve, type Vec3 } from './linalg';
 
@@ -164,7 +164,7 @@ export function decimate(m: RawMesh, o: DecimateOptions): DecimateResult {
   // als verkettete Listen in typisierten Feldern (keine Allokation je Kollaps)
   const ownH = new Int32Array(nt).fill(-1), ownN = new Int32Array(R.positions.length / 3).fill(-1);
   if (!o.ref) { for (let v = 0; v < nv; v++) if (vf[v].length) { const t = vf[v][0]; ownN[v] = ownH[t]; ownH[t] = v; } }
-  else { const bc = buildBVH(m); const q = new THREE.Vector3(); const tg: any = {}; const RPs = R.positions;
+  else { const bc = buildBVH(m); const q = new Vector3(); const tg: any = {}; const RPs = R.positions;
     for (let v = 0; v < RPs.length / 3; v++) { q.set(RPs[3 * v], RPs[3 * v + 1], RPs[3 * v + 2]); const h = bc.closestPointToPoint(q, tg); if (!h) continue; const t = h.faceIndex!; ownN[v] = ownH[t]; ownH[t] = v; } }
   const O = R.positions; // Original (unverändert)
   // Originalnormalen (flächengewichtet, geglättet) für die Normalenabweichung – je Knoten eines Netzes
@@ -202,7 +202,7 @@ export function decimate(m: RawMesh, o: DecimateOptions): DecimateResult {
       if (o2 === undefined) em.set(kk, t); else if (Math.abs(fn[3 * t] * fn[3 * o2] + fn[3 * t + 1] * fn[3 * o2 + 1] + fn[3 * t + 2] * fn[3 * o2 + 2]) < cosF) feat.add(kk);
     } }
   const fdeg = new Uint8Array(nv); for (const kk of feat) { const a = Math.floor(kk / nv), b = kk % nv; if (fdeg[a] < 255) fdeg[a]++; if (fdeg[b] < 255) fdeg[b]++; }
-  const twoSided = o.twoSided ?? true; let bvh: MeshBVH | null = null; const qv = new THREE.Vector3(); const qt: any = {};
+  const twoSided = o.twoSided ?? true; let bvh: MeshBVH | null = null; const qv = new Vector3(); const qt: any = {};
   if (twoSided) bvh = buildBVH({ positions: R.positions, indices: R.indices });
   const farFromOrig = (x: number, y: number, z: number) => { qv.set(x, y, z); const r = bvh!.closestPointToPoint(qv, qt, 0, o.tol * 1.0001); return !r || r.distance > o.tol; };
   const stamp = new Int32Array(nv);
@@ -624,13 +624,13 @@ function stitch(a: number[], b: number[], idx: number[]) {
 
 // ---------------------------------------------------------------- Vergleich zum Original
 export function buildBVH(m: RawMesh): MeshBVH {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3)); g.setIndex(new THREE.BufferAttribute(m.indices, 1));
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(m.positions, 3)); g.setIndex(new BufferAttribute(m.indices, 1));
   return new MeshBVH(g, { indirect: true });
 }
 /** Vorzeichenbehafteter Abstand der Punkte zu einem Netz (positiv = in Normalenrichtung außen). */
 export function signedDistances(pts: Float32Array, target: RawMesh, bvh: MeshBVH = buildBVH(target)): { d: Float32Array; tri: Int32Array } {
-  const n = pts.length / 3, d = new Float32Array(n), tri = new Int32Array(n), p = new THREE.Vector3(), tgt: any = {}, nn = [0, 0, 0];
+  const n = pts.length / 3, d = new Float32Array(n), tri = new Int32Array(n), p = new Vector3(), tgt: any = {}, nn = [0, 0, 0];
   const T = target.indices, Q = target.positions;
   for (let i = 0; i < n; i++) {
     p.set(pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]);

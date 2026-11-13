@@ -11,7 +11,7 @@ import { autoExtract, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane
 import { computeNormals } from './core/mesh';
 import { NurbsParams, boundaryLoop, evalSurface, fitFreeform } from './core/nurbs';
 import { buildBVH, compareToOriginal } from './core/polyedit';
-import * as THREE from 'three';
+import { Vector3 } from 'three';
 import { EdgeGraph, detectCurves, layout as curveLayout, makeCurve, pathThrough, curveFromCtrl, splitCurve, joinCurves, CurveKind, DetectOptions, LayoutOptions, CleanOptions } from './core/curves';
 
 /** Freiformfläche aus Auswahl (Indizes) oder Klick (Regionenwachstum; Krümmungsband/Knickprüfung stoppen an Verrundungen). */
@@ -50,7 +50,7 @@ function layoutOut(chains: number[][], opts: LayoutOptions = {}) {
 function setMesh(positions: Float32Array, indices: Uint32Array, remap: (Uint32Array | null)[]) {
   const old = mesh!;
   const nm: MeshData = { name: old.name, positions, indices }; computeNormals(nm);
-  const bvh = buildBVH(nm); const p = new THREE.Vector3(); const tgt: any = {};
+  const bvh = buildBVH(nm); const p = new Vector3(); const tgt: any = {};
   const cache = new Map<number, number>();
   const nearest = (v: number) => {
     let r = cache.get(v); if (r !== undefined) return r;
@@ -185,7 +185,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       const remap = setMesh(req.positions, req.indices, req.remap);
       let curves: any[] | undefined;
       if (req.chains) {
-        const { g, bvh } = curveCtx(); const q = new THREE.Vector3(), tg: any = {};
+        const { g, bvh } = curveCtx(); const q = new Vector3(), tg: any = {};
         const nearestV = (p: number[]) => { q.set(p[0], p[1], p[2]); const h = bvh.closestPointToPoint(q, tg)!; let b = mesh!.indices[3 * h.faceIndex], bd = Infinity; for (let k = 0; k < 3; k++) { const w = mesh!.indices[3 * h.faceIndex + k]; const d = (mesh!.positions[3 * w] - p[0]) ** 2 + (mesh!.positions[3 * w + 1] - p[1]) ** 2 + (mesh!.positions[3 * w + 2] - p[2]) ** 2; if (d < bd) { bd = d; b = w; } } return b; };
         curves = chainPts.map((pts, i) => { const step = Math.max(1, Math.floor(pts.length / 40)); const vs: number[] = []; for (let k = 0; k < pts.length; k += step) vs.push(nearestV(pts[k])); vs.push(nearestV(pts[pts.length - 1]));
           const dedup = vs.filter((v, k) => k === 0 || v !== vs[k - 1]); return slim(makeCurve(g, bvh, pathThrough(g, dedup), (req.kinds?.[i] ?? 'Benutzer') as CurveKind)); });

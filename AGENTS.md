@@ -6,7 +6,7 @@ This Cursor Origin repository is the only source of truth. The former GitHub rep
 
 Hosting is being moved off GitHub Pages. A future host (for example Vercel) should serve the Vite build at the domain root. `npm run build` uses base `/`. Override with `VITE_BASE` (trailing slash), for example `VITE_BASE=./` when asset URLs must stay relative. The old `PAGES_BASE` variable is still read only if `VITE_BASE` is unset; do not set it for GitHub Pages.
 
-`deploy.sh` is still in the tree. Its GitHub Pages steps (version bump, commit, push to `main`, build with `/messwerk-3d/`, force-push of `dist/` to `gh-pages` on `github.com/deanosaurus89/messwerk-3d`) are kept so that logic is not deleted without a record, and the script exits before any of them run. Deploy via GitHub Pages is retired. Do not re-enable that script. Connecting the new host is a separate step and is not done in this repository yet.
+`deploy.sh` was removed. It only exited before the old GitHub Pages steps (version bump, push to `main`, build with `/messwerk-3d/`, force-push of `dist/` to `gh-pages`). Do not add that script back. Connecting a host is a separate step and is not done in this repository yet. The tester checklist is `e2e/test-checklist.html` and is not part of the published app.
 
 ## One topic per release
 
@@ -58,6 +58,6 @@ Each release has one topic, and there is at most one release per day. A cleanup 
 
 `src/core/` is the DOM-free geometry kernel and is what vitest covers. `src/viewer.ts` is the three.js scene. In-app help images are `public/docs/`. Sample parts the app loads are `public/samples/` (formdemo, multifeature, cad-sample only). Test meshes that are not shipped — `pruefplatte`, `freiform`, `flansch`, `inseldemo`, `beispielteil` as `tests/fixtures/samples/*.stl.gz` — are not in git (`.gitignore`). The publish pack includes every tracked file, and `.cursorignore` does not drop them from that pack, so they must not be committed. Vitest skips those cases only when the meshes are absent; with the local files present, the cases run. Martin's private scans stay in `tests/fixtures/real/` and `private-testdata/`, which are gitignored.
 
-Cursor app publish: the security scan must finish on the packed tree. On a publish-only branch it is OK to `git rm --cached -r e2e tests scripts` (and optionally `public/test.html`) so those trees leave the pack while files stay on disk. Do not merge those index deletions into `main` — keep `e2e/`, `tests/`, and `scripts/` tracked there.
+Cursor app publish: the security scan must finish on the packed tree. On a publish-only branch it is OK to `git rm --cached -r e2e tests scripts` so those trees leave the pack while files stay on disk. The tester checklist is already outside `public/`. Do not merge those index deletions into `main` — keep `e2e/`, `tests/`, and `scripts/` tracked there.
 
 Screenshots written by Playwright (`docs/*.png`, `docs/*.jpg`) are local output and are gitignored. Do not commit them.

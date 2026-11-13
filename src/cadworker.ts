@@ -1,4 +1,5 @@
-// CAD-Worker: OpenCascade (WASM, ~50 MB, gzip ~14 MB) wird erst beim ersten CAD-Import geladen.
+// CAD worker. OpenCascade is downloaded on the first CAD import, trim, retess or export.
+// The pinned files stay on the CDN and are not part of the published build.
 import * as C from './cad/occcore';
 import type { TrimOp } from './cad/occcore';
 import type { TessTol } from './cad/tesspolicy';
@@ -11,10 +12,20 @@ export type CadReq =
 
 let oc: any = null, orig: any[] = [], shape: any = null, diag = 100;
 const cache = new Map<number, { key: string; shape: any; area: number }>();
+/** Exact build the app was written against. Glue and wasm both come from this origin. */
+const OC_VERSION = '2.0.0-beta.b5ff984';
+const OC_BASE = `https://cdn.jsdelivr.net/npm/opencascade.js@${OC_VERSION}/dist`;
+const OC_OFFLINE = `OpenCascade could not be downloaded (${OC_VERSION}). Check the network connection and try the CAD import again.`;
 async function getOC() {
   if (oc) return oc;
-  const [{ default: mainJS }, { default: wasmUrl }] = await Promise.all([import('opencascade.js/dist/opencascade.full.js' as any), import('opencascade.js/dist/opencascade.full.wasm?url' as any)]);
-  oc = await new mainJS({ locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p) });
+  try {
+    const mod = await import(/* @vite-ignore */ `${OC_BASE}/opencascade.full.js`);
+    const mainJS = mod.default;
+    oc = await new mainJS({ locateFile: (p: string) => (p.endsWith('.wasm') ? `${OC_BASE}/opencascade.full.wasm` : `${OC_BASE}/${p}`) });
+  } catch {
+    oc = null;
+    throw new Error(OC_OFFLINE);
+  }
   return oc;
 }
 const post = (m: any, tr: Transferable[] = []) => (self as any).postMessage(m, tr);

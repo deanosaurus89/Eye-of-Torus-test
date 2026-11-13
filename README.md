@@ -81,7 +81,7 @@ Die App ist rein statisch (`dist/`). Sie kann auf jedem Webserver liegen und dan
 Im lokalen Netz: auf dem PC `npx serve dist -l 8080` starten und am iPad `http://<PC-IP>:8080` aufrufen.
 
 ### Veröffentlichen
-Hosting zieht von GitHub Pages weg; ein künftiger Host (zum Beispiel Vercel) soll den Build an der Domain-Wurzel ausliefern. `npm run build` setzt den Vite-Basispfad auf `/`. Ein anderer Pfad geht über `VITE_BASE` (mit abschließendem Schrägstrich), zum Beispiel `VITE_BASE=./ npm run build` für relative Asset-URLs. `./deploy.sh` ist stillgelegt: die früheren Schritte (Versionsbump, Push nach `main`, Build mit `/messwerk-3d/`, Force-Push von `dist/` nach `gh-pages`) stehen noch in der Datei, werden aber nicht ausgeführt. Nichts wird nach GitHub geschoben.
+Hosting zieht von GitHub Pages weg; ein künftiger Host (zum Beispiel Vercel) soll den Build an der Domain-Wurzel ausliefern. `npm run build` setzt den Vite-Basispfad auf `/`. Ein anderer Pfad geht über `VITE_BASE` (mit abschließendem Schrägstrich), zum Beispiel `VITE_BASE=./ npm run build` für relative Asset-URLs. `deploy.sh` ist entfernt. Nichts wird nach GitHub geschoben. Die Test-Checkliste liegt unter `e2e/test-checklist.html` und wird nicht mit der App ausgeliefert.
 
 ### Entwicklung
 ```

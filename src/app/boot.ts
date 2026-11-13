@@ -1131,8 +1131,6 @@ MW.$('#btn-options').onclick = () => MW.openOptions();
 
 MW.$('#btn-whatsnew').onclick = () => showWhatsNew();
 
-MW.$('#btn-testlist').onclick = () => { window.open('test.html', '_blank', 'noopener'); };
-
 MW.$('#btn-toggle-zone').onclick = () => MW.setShowZone(!MW.showZone);
 
 { // dialog closed/opened (pane ✕, phone sheet) → zone visibility follows at once

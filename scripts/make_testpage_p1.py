@@ -1,7 +1,8 @@
-"""Phase-1 section of public/test.html: ONE feature/change per item, grouped by release (Martin 19.10. 15:42).
-Ids of earlier items are kept where the item continues (recorded results stay attached; F4/F5 = retests in 0.33)."""
+"""Phase-1 section of e2e/test-checklist.html: ONE feature/change per item, grouped by release (Martin 19.10. 15:42).
+Ids of earlier items are kept where the item continues (recorded results stay attached; F4/F5 = retests in 0.33).
+The checklist is not shipped with the app."""
 import re, html
-P = 'public/test.html'
+P = 'e2e/test-checklist.html'
 R = [  # (release, [(id, title, steps, expected, note)])
  ('0.28', 'Datenmodell', [
   ('R1', 'Umbau Merkmal-Datenmodell (Merkmal → Ist) – nichts darf sich ändern', 'Ein mit 0.27 oder älter gespeichertes Projekt (.mw3d) öffnen bzw. „Letztes Projekt wiederherstellen“; Werte in Tabelle/Bericht vergleichen; neu speichern und wieder öffnen.', 'Alle Merkmale, Prüfmerkmale, Bezüge, KS, Beschriftungen und Berichtswerte exakt wie vorher; nach erneutem Speichern/Öffnen identisch.', 'Regressionscheck'),

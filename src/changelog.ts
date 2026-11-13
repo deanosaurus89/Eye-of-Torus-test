@@ -3,10 +3,14 @@ import { bindEscClose, bindSwipeClose } from './ui/overlay';
 import { t } from './i18n';
 declare const __BUILD__: { version: string; rev: string; date: string } | undefined;
 export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: 'dev', rev: 'dev', date: new Date().toISOString().slice(0, 10) };
-/** Semantic version YEAR.MAJOR.DEPLOY (package.json; deploy.sh bumps the last number). */
+/** Semantic version YEAR.MAJOR.DEPLOY (package.json). */
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.67', date: '2026-11-13', items: [
+    'Veröffentlichungspaket. OpenCascade (glue and wasm, 2.0.0-beta.b5ff984) is downloaded from a pinned CDN only when a CAD file is imported, trimmed, retessellated or exported. It is not in the build. If the download fails, the app says so.',
+    'The geometry and mesh-edit workers no longer carry a second and third copy of three.js. The main bundle is split into three.js, the BVH, and the app. The tester checklist is no longer part of the shipped app.',
+  ] },
   { version: '2026.0.66', date: '2026-11-13', items: [
     'Beispielteile reduziert für Veröffentlichung. Load sample keeps three parts: Form deviation demo, Multi-Feature plate, and the CAD surface model. The training block, shaft/flange and islands demo are no longer shipped.',
   ] },
