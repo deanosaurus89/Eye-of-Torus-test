@@ -323,7 +323,8 @@ MW.keepVisiblePreview = async function keepVisiblePreview() {
   if (vis.length === pv.indices.length && aux === pv.aux) return;
   if (vis.length < (pv.fit.type === 'Punkt' ? 1 : 3)) { MW.state.preview = null; MW.status(tt('No visible points on this surface.')); return; }
   try {
-    const q = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: vis, type: pv.fit.type, crit: MW.state.opts.crit }));
+    const inPlane = pv.fit.type === 'Kreis' || pv.fit.type === 'Langloch' || pv.fit.type === 'Linie';
+    const q = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: vis, type: pv.fit.type, crit: MW.state.opts.crit, plane: inPlane ? aux?.plane : undefined }));
     if (MW.state.preview !== pv) return;
     const indices = q.indices instanceof Uint32Array ? q.indices : Uint32Array.from(q.indices as ArrayLike<number>);
     MW.state.preview = { ...pv, fit: q.fit, indices, aux };
@@ -419,9 +420,12 @@ MW.previewFromBrush = async function previewFromBrush() {
   if ((MW.state.mode as FitMode).type === 'Freiformfläche') { await MW.previewNurbs({ indices: idx }, 'Pinsel'); return; }
   try {
     const aux = MW.state.preview?.aux, asked = (MW.state.mode as FitMode).type;
+    const ref = typeof MW.state.opts.aux === 'number' ? MW.state.features.find((f) => f.id === MW.state.opts.aux) : undefined;
+    const plane = aux?.plane ?? ref?.measured;
     const type = aux && asked === 'auto' ? MW.state.preview!.fit.type : asked;
-    const r = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: idx, type, plane: aux?.plane }));
-    MW.state.preview = { fit: r.fit, indices: r.indices, candidates: r.candidates, method: 'Pinsel', aux };
+    const r = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: idx, type, plane }));
+    const kept = plane ? { plane, indices: aux?.indices ?? new Uint32Array(0), source: ref ? ref.name : (aux?.source ?? ''), refId: ref?.id ?? aux?.refId, locked: true, bandSide: aux?.bandSide } : aux;
+    MW.state.preview = { fit: r.fit, indices: idx, candidates: r.candidates, method: 'Pinsel', aux: kept };
   } catch (e: any) { MW.status(tt('Fit failed: {0}', e.message)); }
   MW.renderAll();
 }

@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'dist-offline');
-const HTML_NAME = 'Eye-of-Torus-0.71-offline.html';
-const ZIP_NAME = 'eye-of-torus-2026.0.71-offline.zip';
+const HTML_NAME = 'Eye-of-Torus-0.71.1-offline.html';
+const ZIP_NAME = 'eye-of-torus-2026.0.71.1-offline.zip';
 const LIMIT = 25 * 1024 * 1024;
 const CAD_NOTE = 'CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.';
 
@@ -111,7 +111,7 @@ if (wasm) throw new Error('OpenCascade wasm leaked into the offline build: ' + w
 const withSamples = pack(builtHtml, jsByRel, css, mainRel, true);
 const withoutSamples = pack(builtHtml, jsByRel, css, mainRel, false);
 const readme = [
-  'Double-click Eye-of-Torus-0.71-offline.html. It opens in the browser. Quickstart opens in its own window.',
+  'Double-click Eye-of-Torus-0.71.1-offline.html. It opens in the browser. Quickstart opens in its own window.',
   CAD_NOTE + ' This file has no CAD sample.',
   'Mesh import, features, constructions, distances, angles, the view, and tolerances run on this computer. Nothing is uploaded.',
 ].join('\n') + '\n';

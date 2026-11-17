@@ -58,7 +58,7 @@ import { bindSwipeClose, bindEscClose, scrollWithin, pinLayout } from '../ui/ove
 
 import { showWhatsNew, versionText, maybeShowWhatsNew } from '../changelog';
 
-import { initProgress, progressBegin, progressEnd, progressUpdate } from '../progress';
+import { initProgress, progressBegin, progressEnd, progressUpdate, setProgressCancel } from '../progress';
 
 import { Engine, PolyEngine } from '../engine';
 
@@ -149,3 +149,18 @@ MW.busy = async function busy<T>(p: Promise<T>, label = tt('Computing …')): Pr
   progressBegin(label);
   try { return await p; } finally { progressEnd(); }
 }
+/** Stop the worker and put the mesh back so the next click works. */
+MW.cancelCompute = async function cancelCompute() {
+  MW.engine.cancel();
+  progressEnd();
+  const g = MW.viewer.model?.geometry;
+  const pos = g?.getAttribute('position')?.array as ArrayLike<number> | undefined;
+  const idx = g?.index?.array as ArrayLike<number> | undefined;
+  if (pos && idx && MW.state.data) {
+    const positions = new Float32Array(pos.length); for (let i = 0; i < pos.length; i++) positions[i] = pos[i];
+    const indices = new Uint32Array(idx.length); for (let i = 0; i < idx.length; i++) indices[i] = idx[i];
+    try { await MW.engine.call({ op: 'loadRaw', name: MW.state.data.name, positions, indices }); } catch { /* a second cancel */ }
+  }
+  MW.status('Cancelled.');
+};
+setProgressCancel(() => { void MW.cancelCompute(); });

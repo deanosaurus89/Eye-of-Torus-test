@@ -5,17 +5,28 @@ export class Engine {
   private w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private seq = 0;
   private pending = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
-  constructor() {
+  onProgress: (label: string) => void = () => {};
+  private bind() {
     this.w.onmessage = (e) => {
       const p = this.pending.get(e.data.id); if (!p) return;
+      if (typeof e.data.progress === 'string') { this.onProgress(e.data.progress); return; }
       this.pending.delete(e.data.id);
       e.data.error ? p.rej(new Error(e.data.error)) : p.res(e.data.result);
     };
   }
+  constructor() { this.bind(); }
   get idle() { return this.pending.size === 0; }
   call<T = any>(req: Req, transfer: Transferable[] = []): Promise<T> {
     const id = ++this.seq;
     return new Promise((res, rej) => { this.pending.set(id, { res, rej }); this.w.postMessage({ id, req }, transfer); });
+  }
+  /** Stop the current calculation. The worker is replaced; the caller reloads the mesh. */
+  cancel() {
+    for (const p of this.pending.values()) p.rej(new Error('Cancelled'));
+    this.pending.clear();
+    this.w.terminate();
+    this.w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    this.bind();
   }
 }
 

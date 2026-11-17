@@ -286,7 +286,24 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
       el.querySelectorAll<HTMLButtonElement>('[data-side]').forEach((b) => (b.onclick = async () => { MW.state.opts.lineSide = Number(b.dataset.side) as 0 | 1;
         if (MW.state.preview?.hit && MW.state.preview.fit.type === 'Linie') { try { await MW.previewWithAux(MW.state.preview.hit, 'Linie'); } catch (e: any) { MW.toast(e.message); } } MW.renderAll(); }));
       const tp = el.querySelector<HTMLSelectElement>('#cp-type'); if (tp) tp.onchange = (e) => { const v = (e.target as HTMLSelectElement).value as GeomType | 'auto'; (MW.state.mode as FitMode).type = v; if (MW.state.preview) MW.refitPreview(v); else MW.renderAll(); };
-      const auxRefresh = () => { const pv = MW.state.preview; if (pv?.hit && pv.aux && AUXT.includes(pv.fit.type)) MW.previewWithAux(pv.hit, pv.fit.type as 'Kreis' | 'Langloch' | 'Linie').catch((e) => MW.toast(e.message)).then(() => MW.renderAll()); else MW.renderAll(); };
+      const auxRefresh = () => {
+        const pv = MW.state.preview;
+        const type = pv?.fit.type;
+        const mode = MW.state.mode;
+        if (pv && AUXT.includes(type as string) && mode?.kind === 'fit' && mode.method === 'Pinsel' && pv.indices.length >= 8) {
+          const ref = typeof MW.state.opts.aux === 'number' ? MW.state.features.find((f) => f.id === MW.state.opts.aux) : undefined;
+          const plane = ref?.measured ?? pv.aux?.plane;
+          if (plane) {
+            MW.busy(MW.engine.call<any>({ op: 'fit', indices: pv.indices, type: type as GeomType, plane, crit: MW.state.opts.crit })).then((q) => {
+              if (!MW.state.preview) return;
+              MW.state.preview = { ...MW.state.preview, indices: pv.indices, fit: q.fit, aux: { plane, indices: pv.aux?.indices ?? new Uint32Array(0), source: ref ? ref.name : (pv.aux?.source ?? ''), refId: ref?.id, locked: true } };
+            }).catch((e) => MW.toast(e.message)).then(() => MW.renderAll());
+            return;
+          }
+        }
+        if (pv?.hit && pv.aux && AUXT.includes(type as string)) MW.previewWithAux(pv.hit, type as 'Kreis' | 'Langloch' | 'Linie').catch((e) => MW.toast(e.message)).then(() => MW.renderAll());
+        else MW.renderAll();
+      };
       el.querySelectorAll<HTMLButtonElement>('button[data-aux]').forEach((b) => (b.onclick = () => { const a = b.dataset.aux!;
         if (a === 'plane') { const pls = MW.state.features.filter((f) => f.type === 'Ebene' && f.measured); const last = pls.find((f) => f.id === MW.lastAuxPlane) ?? pls.at(-1);
           if (!last) { MW.toast(tt('Measure the plane first (Plane), then assign it here.')); return; } MW.state.opts.aux = last.id; MW.lastAuxPlane = last.id; }

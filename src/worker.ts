@@ -7,7 +7,7 @@ import { MeshTopology, brushSelect, gather } from './core/region';
 import { FitCrit, applyCrit, critSupported, formByCrit } from './core/chebyshev';
 import { autoFit, fitLine, fitType, FitResult, GeomType, modelNormal, normalFilter, NormalFilter, signedDistance } from './core/fit';
 import type { Vec3 } from './core/linalg';
-import { autoExtract, curveFromPlaneAndWall, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane , mergeAuxWall } from './core/aux';
+import { autoExtract, circleInPlane, curveFromPlaneAndWall, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane , mergeAuxWall } from './core/aux';
 import { computeNormals } from './core/mesh';
 import { NurbsParams, boundaryLoop, evalSurface, fitFreeform } from './core/nurbs';
 import { buildBVH, compareToOriginal } from './core/polyedit';
@@ -124,10 +124,10 @@ function fitWithParams(idx: Uint32Array, type: GeomType, prm: FitParams) {
 /** Refit the final selection without outlier rejection (only if the robust fit had dropped points – otherwise identical). */
 function rawFinal(result: any) {
   const f = result.fit as FitResult; if (!f || f.type === 'Freiformfläche' || f.type === 'Punkt' || (f as any).nurbs) return;
-  const ax = result.aux as { plane: FitResult; indices: Uint32Array } | undefined;
+  const ax = result.aux as { plane: FitResult; indices: Uint32Array; locked?: boolean } | undefined;
   if (ax?.plane && (f.type === 'Kreis' || f.type === 'Langloch')) {
     let changed = !!f.outliers;
-    if (ax.plane.outliers && ax.indices?.length) { // own aux plane: raw too (an assigned existing plane stays as it is)
+    if (!ax.locked && ax.plane.outliers && ax.indices?.length) { // own aux plane: raw too (an assigned existing plane stays as it is)
       const g = gather(mesh!, ax.indices); let pl = fitType('Ebene', g.p, g.n, 0); if (dot3(pl.normal, ax.plane.normal) < 0) pl = { ...pl, normal: [-pl.normal[0], -pl.normal[1], -pl.normal[2]] as Vec3 };
       delete pl.residuals; pl.n = ax.indices.length; pl.outliers = 0; ax.plane = pl; changed = true; }
     if (!changed) return;
@@ -151,6 +151,7 @@ function doFit(idx: Uint32Array, type: GeomType | 'auto'): { fit: FitResult; can
 self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
   const { id, req } = e.data;
   const t0 = performance.now();
+  const step = (label: string) => { (self as any).postMessage({ id, progress: label }); };
   try {
     let result: any, transfer: Transferable[] = [];
     if (req.op === 'load' || req.op === 'loadRaw') {
@@ -206,7 +207,9 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
     } else if (req.op === 'grow') {
       if (!topo) throw new Error('Region growing needs a polygon model (triangles). Use the brush for point clouds.');
       if (req.type === 'auto') {
+        step('Finding the surface…');
         const r = autoExtract(mesh!, topo, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: req.radius, seedR: req.seedR }, bounds(mesh!).diag);
+        step(r.aux ? 'Fitting circle…' : 'Fitting the feature…');
         delete r.fit.residuals; r.fit.n = r.indices.length; if (r.aux) delete r.aux.plane.residuals;
         result = r;
       } else {
@@ -217,11 +220,31 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       }
     } else if (req.op === 'aux') {
       if (!topo) throw new Error('The auxiliary plane needs a polygon model (triangles).');
+      step('Collecting wall points…');
+      if (req.plane) {
+        const quick = circleInPlane(mesh!, topo, req.tri, req.point, req.plane, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR });
+        if (quick) { result = { indices: quick.wallIdx, fit: quick.fit, candidates: [], aux: { plane: quick.plane, indices: quick.planeIdx, locked: true } }; }
+      }
+      if (result) { /* chosen plane already applied */ }
+      else {
       let r = req.plane ? extractWithAuxPlane(mesh!, topo, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR }, req.type, req.plane, Infinity, req.ring)
         : extractAtRim(mesh!, topo, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR }, req.type, bounds(mesh!).diag, req.ring);
       const af = auxFill(r, req);
       if (af) r = { ...extractWithAuxPlane(mesh!, topo, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0 }, req.type, af.plane, Infinity), plane: af.plane, planeIdx: af.indices };
-      result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: r.plane, indices: r.planeIdx, bandSide: r.bandSide, raised: af?.raised, contour: af?.contour, filled: af?.added } };
+      step('Fitting circle…');
+      result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: req.plane ?? r.plane, indices: r.planeIdx, bandSide: r.bandSide, raised: af?.raised, contour: af?.contour, filled: af?.added, locked: !!req.plane } };
+      }
+      if (req.plane && result?.fit && (result.fit.type === 'Kreis' || result.fit.type === 'Langloch')) {
+        const g = gather(mesh!, result.indices);
+        const fit = fitInPlane(result.fit.type, g.p, req.plane, false);
+        delete fit.residuals; fit.n = result.indices.length; fit.outliers = 0;
+        result.fit = fit; result.aux.plane = req.plane; result.aux.locked = true;
+      }
+    } else if (req.op === 'fit') {
+      step(req.plane ? 'Fitting circle…' : 'Fitting the feature…');
+      result = req.params && req.type !== 'auto' ? fitWithParams(req.indices, req.type, req.params) : req.plane && (req.type === 'Kreis' || req.type === 'Langloch' || req.type === 'Linie')
+        ? (() => { const g = gather(mesh!, req.indices); const fit = req.type === 'Linie' ? fitLine(g.p, req.plane!) : fitInPlane(req.type, g.p, req.plane!, false); delete fit.residuals; fit.n = req.indices.length; fit.outliers = 0; return { indices: req.indices, fit, candidates: [] }; })()
+        : { indices: req.indices, ...doFit(req.indices, req.type) };
     } else if (req.op === 'auxMerge') {
       const r = mergeAuxWall(mesh!, topo!, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR }, req.type, req.plane, req.indices);
       result = { indices: r.wallIdx, fit: r.fit, candidates: [] };
@@ -249,14 +272,8 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       if (!topo) throw new Error('A curve in an auxiliary plane needs a polygon model.');
       const r = curveFromPlaneAndWall(mesh!, topo, req.planeTri, req.planePoint, req.wallTri, req.wallPoint, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR });
       if (!r) throw new Error('No circle, slot or line in that auxiliary plane');
-      result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: r.plane, indices: r.planeIdx } };
-    } else if (req.op === 'fit' && req.plane && (req.type === 'Kreis' || req.type === 'Langloch' || req.type === 'Linie')) {
-      const g = gather(mesh!, req.indices);
-      const fit = req.type === 'Linie' ? fitLine(g.p, req.plane) : fitInPlane(req.type, g.p, req.plane, false);
-      delete fit.residuals; fit.n = req.indices.length; fit.outliers = 0;
-      result = { indices: req.indices, fit, candidates: [] };
-    } else if (req.op === 'fit') {
-      result = req.params && req.type !== 'auto' ? fitWithParams(req.indices, req.type, req.params) : { indices: req.indices, ...doFit(req.indices, req.type) };
+      step('Fitting circle…');
+      result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: r.plane, indices: r.planeIdx, locked: true } };
     }
     // Phase 1 step 3 (0.30): Create uses the selection as-is – the final fit of a new selection (Click & grow, Auto, aux plane,
     // brush) is a RAW fit of all selected points; the robust fits above only steer detection/growing. Explicit filters

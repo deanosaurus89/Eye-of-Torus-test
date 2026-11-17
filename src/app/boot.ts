@@ -167,6 +167,7 @@ MW.ANCHOR_N = { Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 5, K
 MW.$ = (<T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T);
 
 MW.engine = new Engine();
+MW.engine.onProgress = (label) => progressUpdate({ label });
 
 MW.viewer = new Viewer(MW.$('#scene'));
 MW.viewer.afterModel = () => MW.applyInterior();
@@ -1078,6 +1079,7 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
   const g = document.createElement('div'); g.id = 'view-gear';
   g.innerHTML = `<button class="vg-btn" title="${tt('View')}" aria-label="${tt('View menu')}">⚙</button><div class="vg-menu">
     <button data-vg="center">⌖ ${tt('Center')}</button><button data-vg="fit">⤢ ${tt('Fit all')}</button>
+    <div class="vg-sub vg-head">${tt('Transparency')}</div>
     <div class="vg-sub vg-pair"><button data-vg="trans" title="${tt('Data object transparency. Separate from the CAD model. Same switch as Analyze and Home › Options.')}">◌ ${tt('Data object')}</button>
     <label class="vg-amt" title="${tt('How transparent the data object is (5–95 %).')}"><input id="vg-trans" type="range" min="5" max="95" step="5" value="${MW.viewTrans.amt}"></label></div>
     <div class="vg-sub vg-pair"><button data-vg="cadtrans" title="${tt('CAD model transparency. Separate from the data object. Default is opaque.')}">◌ ${tt('CAD model')}</button>

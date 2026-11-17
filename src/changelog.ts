@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.71.1', date: '2026-11-17', items: [
+    'A circle, slot, or line with an auxiliary plane keeps that plane’s height, including when the click or the brush is on the bore wall and when an existing plane is chosen. Brushed points stay the feature points. The status names the step and the calculation can be cancelled. Recognition on the demo part is much faster. The view menu labels Transparency above Data object and CAD model.',
+  ] },
   { version: '2026.0.71', date: '2026-11-17', items: [
     'Smart Detect shows the recognised type after the first click and after every further click. A plane plus a wall, in either order, becomes a circle, slot, or line in the plane you selected, with the normal on that side. Switching to Brush keeps that auxiliary plane.',
     'Quickstart has its own icon and opens in a separate window. The guide describes the current tools, including coordinate systems and five special features. The offline test file has no CAD sample.',

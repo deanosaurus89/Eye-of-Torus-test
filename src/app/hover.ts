@@ -363,8 +363,10 @@ MW.scheduleBrushFit = function scheduleBrushFit() {
   MW.brushLiveT = window.setTimeout(async () => { const seq = ++MW.brushLiveSeq, idx = MW.brushIndices();
     try {
       const aux = MW.state.preview?.aux, asked = (MW.state.mode as FitMode).type;
+      const ref = typeof MW.state.opts.aux === 'number' ? MW.state.features.find((f) => f.id === MW.state.opts.aux) : undefined;
+      const plane = aux?.plane ?? ref?.measured;
       const type = aux && asked === 'auto' ? MW.state.preview!.fit.type : asked;
-      const r = await MW.engine.call<any>({ op: 'fit', indices: idx, type, plane: aux?.plane });
+      const r = await MW.engine.call<any>({ op: 'fit', indices: idx, type, plane });
       if (seq !== MW.brushLiveSeq) return; MW.brushLive = { fit: r.fit, indices: r.indices, candidates: r.candidates, method: 'Pinsel', aux }; }
     catch { MW.brushLive = null; } MW.renderModeBar(); }, 150);
 }
