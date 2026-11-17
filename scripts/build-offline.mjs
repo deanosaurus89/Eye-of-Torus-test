@@ -1,15 +1,15 @@
 // One HTML file for a double-click test. No server, no OpenCascade.
 // The HTML and the zip are not committed. npm run build:offline
 import { build } from 'vite';
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'dist-offline');
-const HTML_NAME = 'MessWerk-3D-0.70-offline.html';
-const ZIP_NAME = 'messwerk-3d-2026.0.70-offline.zip';
+const HTML_NAME = 'Eye-of-Torus-0.71-offline.html';
+const ZIP_NAME = 'eye-of-torus-2026.0.71-offline.zip';
 const LIMIT = 25 * 1024 * 1024;
 const CAD_NOTE = 'CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.';
 
@@ -44,7 +44,7 @@ function docsMap() {
 function samples(includeMeshes) {
   const index = JSON.parse(readFileSync(join(root, 'public/samples/index.json'), 'utf8'));
   const files = {};
-  const listed = index.map((s) => {
+  const listed = index.filter((s) => !s.cad).map((s) => {
     const thumbPath = join(root, 'public/samples', s.thumb);
     const copy = { ...s, thumb: dataUri(s.thumb, readFileSync(thumbPath)) };
     if (includeMeshes && !s.cad) files[s.file] = b64(readFileSync(join(root, 'public/samples', s.file)));
@@ -111,9 +111,9 @@ if (wasm) throw new Error('OpenCascade wasm leaked into the offline build: ' + w
 const withSamples = pack(builtHtml, jsByRel, css, mainRel, true);
 const withoutSamples = pack(builtHtml, jsByRel, css, mainRel, false);
 const readme = [
-  'Double-click MessWerk-3D-0.70-offline.html. It opens in the browser.',
-  CAD_NOTE,
-  'Everything else runs on this computer. Nothing is uploaded.',
+  'Double-click Eye-of-Torus-0.71-offline.html. It opens in the browser. Quickstart opens in its own window.',
+  CAD_NOTE + ' This file has no CAD sample.',
+  'Mesh import, features, constructions, distances, angles, the view, and tolerances run on this computer. Nothing is uploaded.',
 ].join('\n') + '\n';
 
 function zipOf(html) {
@@ -122,6 +122,7 @@ function zipOf(html) {
   writeFileSync(join(dir, HTML_NAME), html);
   writeFileSync(join(dir, 'README.txt'), readme);
   const zip = dir + '.zip';
+  try { unlinkSync(zip); } catch { /* first build */ }
   const z = spawnSync('zip', ['-j', '-q', '-X', zip, join(dir, HTML_NAME), join(dir, 'README.txt')], { encoding: 'utf8' });
   if (z.status !== 0) throw new Error(z.stderr || 'zip failed');
   return { zip, bytes: statSync(zip).size, htmlBytes: Buffer.byteLength(html) };

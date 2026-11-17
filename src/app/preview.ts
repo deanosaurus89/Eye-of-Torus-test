@@ -194,6 +194,7 @@ MW.previewByClick = async function previewByClick(h: Hit, add = false) {
   const pv = MW.state.preview;
   if (MW.state.opts.addIsl && pv && pv.fit.type === 'Ebene' && !pv.aux) { MW.state.opts.fill.man.push({ c: [...h.point] as Vec3, r: MW.state.opts.brush }); MW.state.opts.addIsl = false; await MW.applyExtract(); MW.renderAll(); MW.status(tt('Island added (Ø {0} mm = brush diameter).', MW.fmt(2 * MW.state.opts.brush, 1))); return; }
   if (MW.state.opts.sub && pv && !pv.aux) { await MW.removeRegion(h); return; }
+  if ((add || MW.state.opts.multi) && m.type === 'auto' && pv?.hit && await MW.combineAutoClick(pv, h)) { armAdd(); MW.renderAll(); return; }
   if ((add || MW.state.opts.multi) && pv?.aux && (pv.fit.type === 'Kreis' || pv.fit.type === 'Langloch') && (m.type === pv.fit.type || m.type === 'auto')) { await MW.addAuxRegion(h); return; }
   if ((add || MW.state.opts.multi) && pv && MW.MULTI_TYPES.includes(pv.fit.type) && !pv.aux && (m.type === pv.fit.type || m.type === 'auto')) { await MW.addPlaneRegion(h); return; }
   if (m.type === 'Punkt') { await MW.previewMeasuredPoint(h, add || MW.state.opts.multi || pv?.fit.type === 'Punkt'); return; }
@@ -329,6 +330,35 @@ MW.keepVisiblePreview = async function keepVisiblePreview() {
   } catch { if (MW.state.preview === pv) { MW.state.preview = null; MW.status(tt('No visible points on this surface.')); } }
 };
 
+/** Second Auto click: a selected plane plus a wall is a circle, slot or line in that plane, in either order. */
+MW.combineAutoClick = async function combineAutoClick(pv: Preview, h: Hit): Promise<boolean> {
+  let g: { fit: { type: string; normal: number[] }; aux?: unknown };
+  try {
+    g = await MW.busy(MW.engine.call<any>({ op: 'grow', tri: h.tri, point: h.point, maxAngleDeg: MW.state.opts.maxAngleDeg, radius: MW.state.opts.radius, type: 'auto', seedR: MW.state.opts.pick }));
+  } catch { return false; }
+  const pvPlane = pv.fit.type === 'Ebene' && !pv.aux;
+  const gPlane = g.fit.type === 'Ebene' && !g.aux;
+  const parallel = pvPlane && gPlane && Math.abs(pv.fit.normal[0] * g.fit.normal[0] + pv.fit.normal[1] * g.fit.normal[1] + pv.fit.normal[2] * g.fit.normal[2]) > 0.85;
+  if (parallel) return false;
+  let planeTri: number, planePoint: Vec3, wallTri: number, wallPoint: Vec3;
+  if (pvPlane && !gPlane) { planeTri = pv.hit!.tri; planePoint = pv.hit!.point; wallTri = h.tri; wallPoint = h.point; }
+  else if (!pvPlane && pv.aux && gPlane) { planeTri = h.tri; planePoint = h.point; wallTri = pv.hit!.tri; wallPoint = pv.hit!.point; }
+  else if (pvPlane && gPlane) {
+    const auxFirst = pv.indices.length >= ((g as { indices?: Uint32Array }).indices?.length ?? 0);
+    planeTri = auxFirst ? pv.hit!.tri : h.tri; planePoint = auxFirst ? pv.hit!.point : h.point;
+    wallTri = auxFirst ? h.tri : pv.hit!.tri; wallPoint = auxFirst ? h.point : pv.hit!.point;
+  } else return false;
+  try {
+    const r = await MW.busy(MW.engine.call<any>({ op: 'curvePair', planeTri, planePoint, wallTri, wallPoint, maxAngleDeg: MW.state.opts.maxAngleDeg, seedR: MW.state.opts.pick }));
+    MW.regionOps.push('add'); MW.regionSnaps.push(pv);
+    MW.state.preview = { fit: r.fit, indices: r.indices, candidates: [], method: 'Klick', hit: { tri: wallTri, point: wallPoint, normal: h.normal },
+      aux: { plane: r.aux.plane, indices: r.aux.indices, source: tt('selected auxiliary plane') } };
+    MW.status(tt('Recognised: {0}. It lies in the selected auxiliary plane ({1} wall points).', typeName(r.fit.type), r.indices.length));
+    await MW.keepVisiblePreview();
+    return true;
+  } catch { return false; }
+};
+
 MW.addPlaneRegion = async function addPlaneRegion(h: Hit) {
   const pv = MW.state.preview!, type = pv.fit.type as GeomType, keep = pv.indices;
   try {
@@ -388,8 +418,10 @@ MW.previewFromBrush = async function previewFromBrush() {
   MW.state.brushMask.forEach((v, i) => { if (v) idx[k++] = i; });
   if ((MW.state.mode as FitMode).type === 'Freiformfläche') { await MW.previewNurbs({ indices: idx }, 'Pinsel'); return; }
   try {
-    const r = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: idx, type: (MW.state.mode as FitMode).type }));
-    MW.state.preview = { fit: r.fit, indices: r.indices, candidates: r.candidates, method: 'Pinsel' };
+    const aux = MW.state.preview?.aux, asked = (MW.state.mode as FitMode).type;
+    const type = aux && asked === 'auto' ? MW.state.preview!.fit.type : asked;
+    const r = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: idx, type, plane: aux?.plane }));
+    MW.state.preview = { fit: r.fit, indices: r.indices, candidates: r.candidates, method: 'Pinsel', aux };
   } catch (e: any) { MW.status(tt('Fit failed: {0}', e.message)); }
   MW.renderAll();
 }
@@ -643,5 +675,17 @@ MW.removeRegion = async function removeRegion(h: Hit) {
   catch (e: any) { MW.removedSets.pop(); MW.regionOps.pop(); MW.regionSnaps.pop(); MW.state.preview = pv; MW.toast(tt('Fit failed: {0}', e.message)); MW.renderAll(); return; }
   MW.status(tt('Region removed: {0} points – {1} points left.', hit.length, MW.state.preview!.indices.length)); MW.renderAll();
 }
+
+MW.showRecognised = function showRecognised() {
+  let el = document.getElementById('recog-badge');
+  if (!el) {
+    const host = document.getElementById('scene'); if (!host) return;
+    el = document.createElement('div'); el.id = 'recog-badge'; el.className = 'hidden'; host.appendChild(el);
+  }
+  const t = MW.state.mode?.kind === 'fit' ? MW.state.preview?.fit.type : '';
+  if (!t) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  el.textContent = tt('Recognised: {0}', typeName(t));
+};
 
 MW.discardPreview = function discardPreview() { MW.state.preview = null; MW.clearBrush(); MW.resetIslands(); MW.status(tt('Preview discarded.')); MW.renderAll(); }

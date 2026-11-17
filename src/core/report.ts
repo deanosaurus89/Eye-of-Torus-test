@@ -82,12 +82,12 @@ export function reportTablesHTML(r: Report): string {
 }
 
 export function reportHTML(r: Report): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(r.name)} – MessWerk 3D</title><style>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(r.name)} – Eye of Torus</title><style>
   body{font-family:"Segoe UI",system-ui,sans-serif;font-size:12px;color:#1d2833;margin:18px}
   h2{margin:0 0 4px}h3{margin:16px 0 6px}.meta{color:#55626f}table{border-collapse:collapse;width:100%}
   th,td{border:1px solid #c9d0d8;padding:3px 6px;text-align:left}th{background:#eef2f6}td.n{text-align:right;font-variant-numeric:tabular-nums}
   .io{color:#1a9b3c}.nio{color:#d32f2f}td.IO{color:#1a9b3c;font-weight:600}td.NIO{color:#d32f2f;font-weight:600}
   .st{color:#fff;border-radius:3px;padding:1px 6px;font-weight:600}.st.IO{background:#1a9b3c}.st.NIO{background:#d32f2f}.st.none{background:#9aa5b1}
   .aux{color:#55626f;font-size:11px}@media print{body{margin:8mm}}</style></head><body>
-  <div style="font-weight:600;color:#1f5fa8">◆ MessWerk 3D – Inspection report</div>${reportTablesHTML(r)}</body></html>`;
+  <div style="font-weight:600;color:#1f5fa8">◆ Eye of Torus – Inspection report</div>${reportTablesHTML(r)}</body></html>`;
 }

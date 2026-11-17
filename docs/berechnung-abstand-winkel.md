@@ -1,6 +1,6 @@
 # Distance and angle calculation
 
-As of MessWerk 3D, version 2026.0.70.1. This note describes what the code computes and how the dimension is drawn. The numbers are in `src/core/dimpair.ts` (`measurePair`), `src/core/features.ts` (`computeDistance`, `measuredValue`) and `src/core/construct.ts` (angle `an-2`). The dimension plane is in `src/core/dimplane.ts`. Free placement (four angle sectors, pulling out, the four handles) is in `src/core/dimplace.ts`. Distances lie in a principal plane. The angle arc lies in the plane perpendicular to the intersection line. The drag direction picks the sector; the radius follows the pointer with no upper limit. The vertex stays put.
+As of Eye of Torus, version 2026.0.71. This note describes what the code computes and how the dimension is drawn. The numbers are in `src/core/dimpair.ts` (`measurePair`), `src/core/features.ts` (`computeDistance`, `measuredValue`) and `src/core/construct.ts` (angle `an-2`). The dimension plane is in `src/core/dimplane.ts`. Free placement (four angle sectors, pulling out, the four handles) is in `src/core/dimplace.ts`. Distances lie in a principal plane. The angle arc lies in the plane perpendicular to the intersection line. The drag direction picks the sector; the radius follows the pointer with no upper limit. The vertex stays put.
 
 ## Dimension plane
 

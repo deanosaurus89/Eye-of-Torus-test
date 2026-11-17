@@ -1,4 +1,4 @@
-# MessWerk 3D
+# Eye of Torus
 
 Browser app for inspecting a scanned polygon model: features, constructions, distances and angles, and tolerances. The measurement runs in the browser. Files stay on this computer.
 
@@ -23,6 +23,10 @@ npm run preview
 ## Offline test file
 
 `npm run build:offline` writes one HTML file that opens from the file system, without a server and without OpenCascade. CAD import is temporarily unavailable in that file. The regular web build is unchanged and still includes OpenCascade. The HTML and the zip are build output; they are not committed.
+
+## Quickstart
+
+Home and Help open the Quickstart in its own window. It covers import, Smart Detect (the recognised type, and a circle in the plane you selected), constructions, distances and angles, coordinate systems, Hide back faces, tolerances including theoretically exact dimensions without a CAD model, size limits, torus, triangle reduction, editing a coordinate system, and fitting a surface to brushed points.
 
 ## Samples
 

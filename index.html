@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M8 1l7 7-7 7-7-7z%22 fill=%22%231f5fa8%22/%3E%3C/svg%3E" />
-<title>MessWerk 3D – Inspection</title>
+<title>Eye of Torus – Inspection</title>
 <link rel="stylesheet" href="./src/style.css" />
 </head>
 <body>
 <div id="app">
-  <header id="titlebar"><span class="logo">◆ MessWerk 3D</span><span class="qat" id="qat" title="Quick Access Toolbar"><button id="q-undo" disabled title="Undo (Ctrl+Z) – for now: the last mesh edit; later: every operation">↶</button><button id="q-redo" disabled title="Redo (Ctrl+Y) – comes with the global undo (later)">↷</button><button type="button" id="btn-new-title" data-act="new" title="Start a new, empty project (asks before discarding unsaved changes)">📄</button></span><span id="projname">New project</span>
+  <header id="titlebar"><span class="logo">◆ Eye of Torus</span><span class="qat" id="qat" title="Quick Access Toolbar"><button id="q-undo" disabled title="Undo (Ctrl+Z) – for now: the last mesh edit; later: every operation">↶</button><button id="q-redo" disabled title="Redo (Ctrl+Y) – comes with the global undo (later)">↷</button><button type="button" id="btn-new-title" data-act="new" title="Start a new, empty project (asks before discarding unsaved changes)">📄</button></span><span id="projname">New project</span>
     <input id="search" placeholder="Search tree …" /></header>
   <nav id="ribbon-tabs">
     <button type="button" id="btn-new-tab" data-act="new" title="Start a new, empty project (asks before discarding unsaved changes)">📄</button>
@@ -42,7 +42,7 @@
       </div><div class="glabel">Report</div></div>
       <div class="group"><div class="btns">
         <button class="big" id="btn-options" title="Options: feature colors, annotation contents and view settings"><span class="ico">⚙</span>Options</button>
-        <button class="big" id="btn-quickstart" title="Short guide: the first steps"><span class="ico">?</span>Quickstart</button>
+        <button class="big" id="btn-quickstart" title="Short guide: the first steps"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 0-3 3z"/><path d="M5 4.5A3 3 0 0 0 8 7.5"/><path d="M9 9h6M9 13h6"/></svg></span>Quickstart</button>
         <button class="big" id="btn-docs" title="Documentation: key functions and workflows"><span class="ico">📖</span>Documentation</button>
       </div><div class="glabel">Settings &amp; help</div></div>
     </div>
@@ -141,7 +141,7 @@
     </div>
     <div class="panel hidden" data-tab="hilfe">
       <div class="group"><div class="btns">
-        <button class="big" id="btn-quickstart2" title="Short guide: the first steps"><span class="ico">?</span>Quickstart</button>
+        <button class="big" id="btn-quickstart2" title="Short guide: the first steps"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 0-3 3z"/><path d="M5 4.5A3 3 0 0 0 8 7.5"/><path d="M9 9h6M9 13h6"/></svg></span>Quickstart</button>
         <button class="big" id="btn-training" title="Guided training: datums and datum systems"><span class="ico">🎓</span>Training: datums</button>
         <button class="big" id="btn-help" title="Help on datums (ISO 5459)"><span class="ico">?</span>Help datums</button>
         <button class="big" id="btn-docs2" title="Documentation: key functions and workflows"><span class="ico">📖</span>Documentation</button>

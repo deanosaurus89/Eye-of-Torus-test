@@ -284,7 +284,10 @@ export function tryExtractWithAuxPlane(mesh: MeshData, topo: MeshTopology, seedT
     if (!wall && CONTOUR && type === 'Langloch') { const pl = planeNearWall(60); if (pl && Math.abs(dot(isPlanar(pl).normal, p1.normal)) < 0.2) { wall = r1; planeReg = pl; } }
     if (!wall) { if (isFinite(maxDist)) return null; throw new Error('No wall (hole/slot) found next to the clicked plane'); }
   } else if (p1.ok && givenPlane) {
-    wall = findAround(r1, (r) => !isPlanar(r).ok && prismatic(r, givenPlane.normal), maxDist, { prismAxis: givenPlane.normal });
+    // A flat wall (a cylinder facet, or one side of a slot) is perpendicular to the selected plane.
+    // Use that face as the wall; the contour walk completes the circle or the slot.
+    wall = Math.abs(dot(p1.normal, givenPlane.normal)) < 0.5 ? r1
+      : findAround(r1, (r) => !isPlanar(r).ok && prismatic(r, givenPlane.normal), maxDist, { prismAxis: givenPlane.normal });
     if (!wall) { if (isFinite(maxDist)) return null; } if (!wall) throw new Error('No matching wall found next to the clicked face');
   } else {
     wall = r1;
@@ -574,6 +577,47 @@ export function extractLine(mesh: MeshData, topo: MeshTopology, seedTri: number,
   fit.outliers = wallR.p.length - pts.length; fit.n = wallR.verts.length;
   delete fit.residuals; delete plane.residuals;
   return { fit, plane, wallIdx: wallR.verts, planeIdx, bandSide: lineSide, faces: [r1.verts, r2 ? r2.verts : new Uint32Array(0)] };
+}
+
+/** Circle, slot or line in a plane the user selected, from a second click on the wall.
+ *  The plane click and the wall click are independent: the feature lies in the selected plane,
+ *  and its normal points to the same side as that face. */
+export function curveFromPlaneAndWall(mesh: MeshData, topo: MeshTopology, planeTri: number, planePoint: Vec3, wallTri: number, wallPoint: Vec3, o: GrowOptions): AuxResult | null {
+  H = topo.localEdge(planeTri) * 0.4;
+  const tris = topo.growRegion(planeTri, planePoint, { ...o, radius: 0 });
+  if (!tris.length) return null;
+  const v = topo.regionVertices(tris);
+  const verts = v.interior.length >= 20 ? v.interior : v.all;
+  if (verts.length < 8) return null;
+  const g = gather(mesh, verts, 20000);
+  let plane = fitType('Ebene', g.p, g.n);
+  const fn = mesh.faceNormals;
+  if (fn) {
+    let sx = 0, sy = 0, sz = 0;
+    for (const t of tris) { sx += fn[3 * t]; sy += fn[3 * t + 1]; sz += fn[3 * t + 2]; }
+    if (sx * plane.normal[0] + sy * plane.normal[1] + sz * plane.normal[2] < 0) plane = { ...plane, normal: scale(plane.normal, -1) };
+  }
+  if (plane.rms > Math.max(0.2, 0.01 * (plane.form || 1))) return null;
+  delete plane.residuals;
+  let hit: AuxResult | null = null;
+  try { hit = tryExtractWithAuxPlane(mesh, topo, wallTri, wallPoint, { ...o, radius: 0 }, 'auto', plane); }
+  catch { hit = null; }
+  if (hit && (hit.fit.type === 'Kreis' || hit.fit.type === 'Langloch')) {
+    const wg = gather(mesh, hit.wallIdx, 4000);
+    const wallPlane = fitType('Ebene', wg.p, wg.n);
+    const straight = wallPlane.rms < Math.max(0.05, 0.002 * (wallPlane.form || 1)) && Math.abs(dot(wallPlane.normal, plane.normal)) < 0.5;
+    if (!straight) {
+      const fit = { ...hit.fit, normal: plane.normal, center: projOnPlane(plane, hit.fit.center) };
+      delete fit.residuals;
+      return { fit, plane, wallIdx: hit.wallIdx, planeIdx: verts, bandSide: hit.bandSide };
+    }
+  }
+  try {
+    const line = extractLine(mesh, topo, wallTri, wallPoint, { ...o, radius: 0 }, 0, plane);
+    const fit = { ...line.fit, normal: plane.normal, center: projOnPlane(plane, line.fit.center) };
+    delete fit.residuals;
+    return { fit, plane, wallIdx: line.wallIdx, planeIdx: verts };
+  } catch { return null; }
 }
 
 /** 0.39 Add Region für Kreis/Langloch: Wand an der neuen Klickstelle (in der bestehenden Hilfsebene) bestimmen, mit der

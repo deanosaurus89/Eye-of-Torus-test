@@ -3,7 +3,7 @@
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
 
-const file = process.argv[2] || '/tmp/mw-offline-with/MessWerk-3D-0.70-offline.html';
+const file = process.argv[2] || '/tmp/mw-offline-with/Eye-of-Torus-0.71-offline.html';
 if (!existsSync(file)) { console.error('missing ' + file); process.exit(1); }
 const url = 'file://' + file;
 const bad = [];
@@ -42,10 +42,14 @@ try {
   if (plane !== 'ok') fail('plane was not created: ' + plane);
   const confirm = page.locator('#confirm-dlg [data-c="cancel"]');
   if (await confirm.count()) await confirm.click();
+  const popupPromise = page.waitForEvent('popup');
   await page.click('#btn-quickstart');
-  await page.waitForSelector('#qs-1', { timeout: 10000 });
-  const img = await page.evaluate(() => {
-    const el = document.querySelector('#help-view img');
+  const popup = await popupPromise;
+  await popup.waitForSelector('#qs-1', { timeout: 10000 });
+  const cadCard = await page.locator('.sample-card[data-key="cadsample"]').count();
+  if (cadCard) fail('the offline build still lists the CAD sample');
+  const img = await popup.evaluate(() => {
+    const el = document.querySelector('img');
     return el ? { src: el.src.slice(0, 30), w: el.naturalWidth, complete: el.complete } : null;
   });
   if (!img || !img.src.startsWith('data:') || img.w < 50) fail('quickstart image did not load: ' + JSON.stringify(img));

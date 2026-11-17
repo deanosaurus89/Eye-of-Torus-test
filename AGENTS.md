@@ -1,4 +1,4 @@
-# MessWerk 3D — agent notes
+# Eye of Torus — agent notes
 
 All UI text and documentation is English only.
 

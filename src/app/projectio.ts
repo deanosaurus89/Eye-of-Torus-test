@@ -139,7 +139,7 @@ import { MW } from './mw';
 MW.projectJSON = function projectJSON() {
   const feats = MW.state.features.map((f) => nodeToJSON(f)); // node + ist (runtime point sets go to the index blob)
   return {
-    savedAt: new Date().toISOString(), app: 'MessWerk 3D', featureModel: FEATURE_MODEL,
+    savedAt: new Date().toISOString(), app: 'Eye of Torus', featureModel: FEATURE_MODEL,
     mesh: { name: MW.state.data!.name, vertexCount: MW.state.data!.vertexCount, triCount: MW.state.data!.triCount },
     state: {
       features: feats, controls: MW.state.controls, typeCount: MW.state.typeCount, nextId: MW.state.nextId, nextCtrl: MW.state.nextCtrl, nextReport: MW.state.nextReport,

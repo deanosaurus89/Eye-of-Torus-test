@@ -5,9 +5,9 @@ import { parseByName } from './core/io';
 import { MeshData, bounds } from './core/mesh';
 import { MeshTopology, brushSelect, gather } from './core/region';
 import { FitCrit, applyCrit, critSupported, formByCrit } from './core/chebyshev';
-import { autoFit, fitType, FitResult, GeomType, modelNormal, normalFilter, NormalFilter, signedDistance } from './core/fit';
+import { autoFit, fitLine, fitType, FitResult, GeomType, modelNormal, normalFilter, NormalFilter, signedDistance } from './core/fit';
 import type { Vec3 } from './core/linalg';
-import { autoExtract, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane , mergeAuxWall } from './core/aux';
+import { autoExtract, curveFromPlaneAndWall, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane , mergeAuxWall } from './core/aux';
 import { computeNormals } from './core/mesh';
 import { NurbsParams, boundaryLoop, evalSurface, fitFreeform } from './core/nurbs';
 import { buildBVH, compareToOriginal } from './core/polyedit';
@@ -79,7 +79,8 @@ export type Req =
   | { op: 'grow'; tri: number; point: Vec3; maxAngleDeg: number; radius: number; type: GeomType | 'auto'; seedR?: number }
   | { op: 'brush'; center: Vec3; radius: number; facing: Vec3 }
   | { op: 'nurbs'; indices?: Uint32Array; seed?: { tri: number; point: Vec3; maxAngleDeg: number; radius: number }; params: NurbsParams }
-  | { op: 'fit'; indices: Uint32Array; type: GeomType | 'auto'; params?: FitParams; crit?: FitCrit; formBy?: boolean }
+  | { op: 'fit'; indices: Uint32Array; type: GeomType | 'auto'; params?: FitParams; crit?: FitCrit; formBy?: boolean; plane?: FitResult }
+  | { op: 'curvePair'; planeTri: number; planePoint: Vec3; wallTri: number; wallPoint: Vec3; maxAngleDeg: number; seedR?: number }
   | { op: 'aux'; tri: number; point: Vec3; maxAngleDeg: number; type: 'Kreis' | 'Langloch'; plane?: FitResult; ring?: { gap: number; width: number }; fill?: FillParams | null; seedR?: number }
   | { op: 'auxMerge'; tri: number; point: Vec3; maxAngleDeg: number; type: 'Kreis' | 'Langloch'; plane: FitResult; indices: Uint32Array; seedR?: number }
   | { op: 'dev'; indices: Uint32Array; fit: FitResult }
@@ -244,13 +245,23 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
     } else if (req.op === 'reex') {
       const r = reextract(req.fit, mesh!.positions, mesh!.vertexNormals ?? null, req.indices, req.params, req.seedPts ?? [], mesh!.indices, req.auxPlane ?? null);
       result = { ...r, fit: { ...r.fit, residuals: undefined } };
+    } else if (req.op === 'curvePair') {
+      if (!topo) throw new Error('A curve in an auxiliary plane needs a polygon model.');
+      const r = curveFromPlaneAndWall(mesh!, topo, req.planeTri, req.planePoint, req.wallTri, req.wallPoint, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR });
+      if (!r) throw new Error('No circle, slot or line in that auxiliary plane');
+      result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: r.plane, indices: r.planeIdx } };
+    } else if (req.op === 'fit' && req.plane && (req.type === 'Kreis' || req.type === 'Langloch' || req.type === 'Linie')) {
+      const g = gather(mesh!, req.indices);
+      const fit = req.type === 'Linie' ? fitLine(g.p, req.plane) : fitInPlane(req.type, g.p, req.plane, false);
+      delete fit.residuals; fit.n = req.indices.length; fit.outliers = 0;
+      result = { indices: req.indices, fit, candidates: [] };
     } else if (req.op === 'fit') {
       result = req.params && req.type !== 'auto' ? fitWithParams(req.indices, req.type, req.params) : { indices: req.indices, ...doFit(req.indices, req.type) };
     }
     // Phase 1 step 3 (0.30): Create uses the selection as-is – the final fit of a new selection (Click & grow, Auto, aux plane,
     // brush) is a RAW fit of all selected points; the robust fits above only steer detection/growing. Explicit filters
     // (Parameters: outliers / normal angle) go through req.params (fitWithParams) and stay as chosen.
-    if (['grow', 'aux', 'fit'].includes(req.op) && !(req as any).params && result?.fit && result.indices?.length) rawFinal(result);
+    if (['grow', 'aux', 'fit', 'curvePair'].includes(req.op) && !(req as any).params && result?.fit && result.indices?.length) rawFinal(result);
     // fit criterion (minimum zone / tangential circumscribed / inscribed) on the final points; form under every criterion
     const crit = (req as any).crit as FitCrit | undefined;
     if (crit && result?.fit && result?.indices?.length && ['fit', 'aux', 'auxLine', 'reex', 'grow'].includes(req.op)) {

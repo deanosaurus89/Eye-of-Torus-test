@@ -398,6 +398,8 @@ export interface MwFns {
   clearSelectionAll(): any;
   brushAddToPreview(): any;
   setMethod(m: 'Klick' | 'Pinsel'): any;
+  showRecognised(): void;
+  combineAutoClick(pv: Preview, h: Hit): Promise<boolean>;
   sizeRows(f: FitResult): [string, string][];
   previewStats(p: Preview): string;
   renderModeBar(): any;

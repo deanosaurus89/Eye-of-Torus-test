@@ -1,5 +1,5 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MessWerk 3D – Testliste</title><style>
+<title>Eye of Torus – Testliste</title><style>
 body{font-family:-apple-system,system-ui,sans-serif;margin:0;padding:12px;background:#f3f5f8;color:#1b2633}h1{font-size:18px}
 .it{background:#fff;border-radius:10px;padding:10px;margin:10px 0;box-shadow:0 1px 3px #0002}.v{color:#789;font-size:12px}.t{margin:6px 0}
 .s label{display:inline-block;margin:4px 10px 4px 0;font-size:15px}textarea{width:100%;box-sizing:border-box;min-height:44px;font-size:15px}textarea.cm{display:none}
@@ -12,7 +12,7 @@ details.bug{margin-top:6px;font-size:14px}h3.rel{font-size:15px;margin:16px 0 2p
 #send{background:#2e7d32;color:#fff;border:0;width:auto}button.archbtn{width:auto;font-size:13px;padding:4px 8px;background:#eceff1;color:#37474f;margin-left:8px}
 #counts{font-size:13px;color:#567}.it.arch-hide,.rel-hide{display:none}
 #toast{position:fixed;bottom:12px;left:12px;right:12px;background:#1b2633;color:#fff;padding:10px 12px;border-radius:8px;display:none;z-index:9}</style></head><body>
-<h1>MessWerk 3D – Testliste <span id="ver">…</span></h1><p>Je Punkt Status wählen. Bei ⚠️/❌ bitte kurz notieren, was nicht passt; für Fehler „🐞 Fehler melden“ mit Schweregrad. Eingaben werden lokal im Browser gespeichert. ✅ archiviert den Punkt automatisch – er verlässt die aktive Liste. Archivierte Punkte bleiben erhalten und sind ausgeblendet, bis „Archivierte anzeigen“ an ist. Die aktive Liste sind die offenen Punkte aus 2026.0.41 plus die Prüfungen dieses Releases.</p>
+<h1>Eye of Torus – Testliste <span id="ver">…</span></h1><p>Je Punkt Status wählen. Bei ⚠️/❌ bitte kurz notieren, was nicht passt; für Fehler „🐞 Fehler melden“ mit Schweregrad. Eingaben werden lokal im Browser gespeichert. ✅ archiviert den Punkt automatisch – er verlässt die aktive Liste. Archivierte Punkte bleiben erhalten und sind ausgeblendet, bis „Archivierte anzeigen“ an ist. Die aktive Liste sind die offenen Punkte aus 2026.0.41 plus die Prüfungen dieses Releases.</p>
 <div class="filters" id="filters">
 <label>Status <select id="f-status"><option value="all">Alle</option><option value="skip">Nicht getestet</option><option value="ok">Bestanden</option><option value="bad">Nicht bestanden</option><option value="note">Mit Rückmeldung</option></select></label>
 <label>Release <select id="f-rel"><option value="all">Alle Releases</option></select></label>
@@ -513,6 +513,11 @@ details.bug{margin-top:6px;font-size:14px}h3.rel{font-size:15px;margin:16px 0 2p
 <div class="s"><label><input type="radio" name="E701a" value="ok">✅ Vollständig</label><label><input type="radio" name="E701a" value="warn">⚠️ Eingeschränkt</label><label><input type="radio" name="E701a" value="fail">❌ Geht nicht</label><label><input type="radio" name="E701a" value="skip" checked>⏸ Nicht getestet</label></div><label class="sevl">Schweregrad <select class="sev"><option value="">–</option><option>Blocker</option><option>Major</option><option>Minor</option></select></label>
 <textarea class="cm" placeholder="Kommentar (Pflicht bei ⚠️/❌)"></textarea>
 <details class="bug"><summary>🐞 Fehler melden</summary><textarea class="bt" placeholder="Was passiert? Schritte, Gerät (Desktop/iPhone), erwartet vs. tatsächlich"></textarea></details></div>
+<h3 class="rel">Release 0.71 – Auto Detect and Quickstart</h3>
+<div class="it" data-id="A71a" data-grp="p1" data-from="0.71"><div class="h"><b>A71a</b> <span class="na">noch nicht verfügbar</span></div><div class="t"><b>Auto shows the recognised type, and a circle stays in the selected plane</b></div><div class="steps">▶ Smart Detect. Click the top face of a bore, then the wall. Repeat with the wall first. Switch to Brush.</div><div class="exp">✔ Erwartet: Nach jedem Klick steht “Recognised:” mit dem Typ. Kreis, Langloch oder Linie liegen in der gewählten Ebene, Normale zu dieser Seite. Brush behält die Hilfsebene. Quickstart öffnet ein eigenes Fenster und hat ein Buch-Icon.</div>
+<div class="s"><label><input type="radio" name="A71a" value="ok">✅ Vollständig</label><label><input type="radio" name="A71a" value="warn">⚠️ Eingeschränkt</label><label><input type="radio" name="A71a" value="fail">❌ Geht nicht</label><label><input type="radio" name="A71a" value="skip" checked>⏸ Nicht getestet</label></div><label class="sevl">Schweregrad <select class="sev"><option value="">–</option><option>Blocker</option><option>Major</option><option>Minor</option></select></label>
+<textarea class="cm" placeholder="Kommentar (Pflicht bei ⚠️/❌)"></textarea>
+<details class="bug"><summary>🐞 Fehler melden</summary><textarea class="bt" placeholder="Was passiert? Schritte, Gerät (Desktop/iPhone), erwartet vs. tatsächlich"></textarea></details></div>
 <details class="sec" id="arch"><summary>Archiv (frühere Releases) – nicht erforderlich</summary><p class="note">Offene Punkte aus früheren Releases. Nicht mehr Pflicht; Ergebnis enthält nur Punkte, die du hier änderst. Überholte Punkte sind markiert.</p>
 <div class="it" data-id="C" data-grp="arch"><div class="h"><b>C</b> <span class="v">0.14/0.16</span></div><div class="t">Analyze über Baum, Ribbon und ◐; Live-Edit Toleranz/TED mit OK/NOK-Wechsel; fremde Beschriftungen aus, „Show other annotations“</div>
 <div class="s"><label><input type="radio" name="C" value="ok">✅ Vollständig</label><label><input type="radio" name="C" value="warn">⚠️ Eingeschränkt</label><label><input type="radio" name="C" value="fail">❌ Geht nicht</label><label><input type="radio" name="C" value="skip" checked>⏸ Nicht getestet</label></div>
@@ -735,7 +740,7 @@ const K='mw3d-test-0.17b',PHASE='p1',P_START=Date.parse('2026-10-19T00:00:00+02:
 const vnum=(s)=>{const m=String(s||'').match(/(?:\d{4}\.)?0\.(\d+)/);return m?+m[1]:0};
 const st=JSON.parse(localStorage.getItem(K)||'{}');
 function avail(){document.querySelectorAll('.it[data-from]').forEach(el=>{const ok=VNUM>=vnum(el.dataset.from);el.classList.toggle('unavail',!ok);el.querySelector('.na').style.display=ok?'none':'';el.querySelectorAll('input,select,textarea').forEach(i=>i.disabled=!ok)})}
-fetch('./version.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{if(v&&v.version){VER=v.version+(v.rev?' ('+v.rev+')':'');VNUM=vnum(v.version);document.getElementById('ver').textContent=VER;document.title='MessWerk 3D – Testliste '+v.version}avail()}).catch(()=>avail());
+fetch('./version.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{if(v&&v.version){VER=v.version+(v.rev?' ('+v.rev+')':'');VNUM=vnum(v.version);document.getElementById('ver').textContent=VER;document.title='Eye of Torus – Testliste '+v.version}avail()}).catch(()=>avail());
 avail();
 const relSel=document.getElementById('f-rel');
 document.querySelectorAll('h3.rel').forEach(h=>{const m=h.textContent.match(/0\.\d+/);if(!m)return;const o=document.createElement('option');o.value=m[0];o.textContent=m[0];relSel.appendChild(o)});
@@ -778,7 +783,7 @@ document.getElementById('send').onclick=()=>{
  (navigator.clipboard?navigator.clipboard.writeText(body):Promise.reject()).then(()=>toast('Copied — paste into chat or notes.'),()=>toast('Select the result box below and copy.'));
 };
 const L={ok:'✅',warn:'⚠️',fail:'❌',skip:'⏸'}; // used by the copy button and by Send results
-document.getElementById('go').onclick=()=>{let bad=false;const lines=['Testergebnis MessWerk 3D '+VER,'Phase 1 – Merkmalerzeugung (je Release)'],extra=[];
+document.getElementById('go').onclick=()=>{let bad=false;const lines=['Testergebnis Eye of Torus '+VER,'Phase 1 – Merkmalerzeugung (je Release)'],extra=[];
  document.querySelectorAll('.it[data-id]').forEach(el=>{const id=el.dataset.id,g=el.dataset.grp,s=el.querySelector('input:checked').value,c=el.querySelector('textarea.cm').value.trim(),b=el.querySelector('textarea.bt').value.trim(),v=el.querySelector('select.sev').value;
   if(el.classList.contains('unavail'))return;
   const changed=g===PHASE||(st[id]&&st[id].t>=P_START&&(s!=='skip'||c||b));if(!changed)return;

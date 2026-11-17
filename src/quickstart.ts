@@ -27,12 +27,12 @@ export function quickstartHtml(first: boolean): string {
   return `<nav class="qs-nav">
     <a href="#qs-1">1 Overview</a><a href="#qs-2">2 Import</a><a href="#qs-3">3 Features</a>
     <a href="#qs-4">4 Construct</a><a href="#qs-5">5 Distance/angle</a><a href="#qs-6">6 View</a>
-    <a href="#qs-7">7 Tolerances</a><a href="#qs-8">8 Limits</a>
+    <a href="#qs-7">7 Tolerances</a><a href="#qs-8">8 Limits</a><a href="#qs-9">9 Special</a>
   </nav>
   ${first ? `<p class="note">This project is empty. You can open this guide again any time from <b>Quickstart</b>.</p>
     <p><label><input type="checkbox" id="qs-nomore" checked> Do not show this automatically again</label></p>` : ''}
   <h3 id="qs-1">1. Overview</h3>
-  <p>MessWerk 3D measures a scanned polygon model in the browser: surfaces and geometry, features constructed from them, distances and angles, and tolerances. Everything stays on this computer. Nothing is uploaded.</p>
+  <p>Eye of Torus measures a scanned polygon model in the browser: surfaces and geometry, features constructed from them, distances and angles, and tolerances. Everything stays on this computer. Nothing is uploaded.</p>
   ${fig('qs-ueberblick.webp', 'Layout: ribbon at the top, tree on the left, 3D view in the centre, properties below')}
   <ol>
     <li><b>Ribbon</b> at the top: import, feature type, distance, view, help.</li>
@@ -44,16 +44,16 @@ export function quickstartHtml(first: boolean): string {
   ${fig('qs-import.webp', 'Load a sample part or import your own STL file')}
   <ol>
     <li><b>Home › Import</b> opens an STL, PLY, or OBJ file (gzip is fine). The unit (mm, cm, m, inch) is suggested from the size.</li>
-    <li><b>Home › Load sample</b> loads a shipped example: Form deviation demo or the Multi-Feature plate. The third card is a CAD surface model; CAD references are not part of this guide.</li>
-    <li>The mesh appears as the data object in the tree. A project stores the mesh, features, and controls as .mw3d.</li>
+    <li><b>Home › Load sample</b> loads a shipped example: Form deviation demo or the Multi-Feature plate. The regular web version also has a CAD surface model. The offline test file does not include that CAD sample, because CAD import is temporarily unavailable there.</li>
+    <li>The mesh appears as the data object in the tree. <b>Home › Save project</b> writes .mw3d (the mesh, features, and controls). Autosave keeps the last project in this browser.</li>
   </ol>
   <h3 id="qs-3">3. Create features</h3>
   ${fig('qs-merkmal.webp', 'A plane from one click; the points used in the fit are coloured')}
   <ol>
-    <li><b>Start › Features</b>: plane, cylinder, or circle. The method is Click &amp; grow.</li>
-    <li>One click on the surface selects the connected region. Further clicks with Add region are added.</li>
-    <li>Orange, or the feature colour, shows the points used in the fit. The bar shows point count, form, and standard deviation.</li>
-    <li><b>✓</b> creates the feature. It then appears in the tree.</li>
+    <li><b>Start › Features</b>. <b>Smart Detect</b> (Auto) grows a region from the pick circle and names the type. A click in the middle of a face stays a surface (plane, cylinder, cone, sphere, torus). A click that covers both a wall and the neighbouring face can be a circle, slot, or line.</li>
+    <li>Right after the click, the panel and a blue <b>Recognised:</b> label show the type (Plane, Circle, …). Another click updates that label. Add region adds a further face. Aux-plane points plus wall points become a circle, slot, or line in the plane you selected, whichever click came first. The normal points to the same side as that plane.</li>
+    <li><b>Brush</b> paints exactly the points to use, with no growing. Switching from Smart Detect to Brush keeps the auxiliary plane, so further points stay in that plane.</li>
+    <li>Orange points are the fit; blue points are the auxiliary plane. The bar shows point count, form, and standard deviation. <b>✓</b> creates the feature.</li>
   </ol>
   <h3 id="qs-4">4. Construct features</h3>
   ${fig('qs-konstruktion.webp', 'Midpoint constructed from two existing planes')}
@@ -76,16 +76,17 @@ export function quickstartHtml(first: boolean): string {
   <ol>
     <li>The <b>cube</b> and <b>View</b> in the ribbon set iso, top, front, and the other directions. ⌖ centres the selection.</li>
     <li><b>⚙</b> on the view: transparency of the data object and of the CAD model, geometries, annotations, and mesh edges.</li>
-    <li><b>Hide back faces</b> does not draw triangles whose back side faces the camera. A room scanned from the inside can be seen from outside. Off by default. The scan only. It is not saved into the measurement.</li>
+    <li><b>Hide back faces</b> does not draw triangles whose back side faces the camera. A room scanned from the inside can be seen from outside. Off by default. The scan only. It is not saved into the measurement. Section tools are not in this menu.</li>
     <li>With back faces hidden, a click hits the surface that is actually visible.</li>
+    <li><b>Coordinate systems.</b> Start › New 3-2-1 builds a system from three features (primary, secondary, tertiary). It only changes how X/Y/Z are reported. Activate makes it current; Global (WCS) in the tree returns to the world. Right-click the system, or double-click it, and choose Edit to change the features or rotate it by 90° afterwards.</li>
   </ol>
   <h3 id="qs-7">7. Tolerances</h3>
   ${fig('qs-toleranz.webp', 'A control with nominal, tolerances, and IO or NIO status')}
   <ol>
     <li>Select a feature in the tree. In the dialog add a control, for example form, diameter, or distance.</li>
     <li><b>Nominal</b> is the target value. <b>Tol+</b> and <b>Tol−</b> are the deviations. Form uses a zone from 0 to t.</li>
-    <li>The status is <b>IO</b> (inside) or <b>NIO</b> (outside), coloured in the table and on the feature.</li>
-    <li>Options can turn on general tolerances from ISO 2768 / ISO 286. Otherwise the values are typed by hand.</li>
+    <li>The status is <b>IO</b> (inside) or <b>NIO</b> (outside), coloured in the table and on the feature. A form control uses a zone from 0 to t. Other controls use nominal ± tolerances.</li>
+    <li>Options can turn on general tolerances from ISO 2768 / ISO 286. Otherwise the values are typed by hand. A position or other datum control can ask for theoretically exact dimensions: type them from the drawing. No CAD model is required.</li>
   </ol>
   <h3 id="qs-8">8. Limits and notes</h3>
   <p>The app runs entirely in the browser on this computer. Files are not uploaded.</p>
@@ -96,5 +97,17 @@ export function quickstartHtml(first: boolean): string {
     <li><b>Recommended maximum</b>: ${esc(L.recommend)}. Decimate the mesh above that.</li>
     <li><b>Phone</b>: noticeably lower, about ${esc(L.mobileNote)} of these amounts. Measure large scans on a desktop.</li>
   </ul>
-  <p class="note">These steps were measured in desktop Chrome on a typical machine. They are estimates, not a guarantee for every device. CAD reference surfaces (STEP/IGES) are not described in this guide.</p>`;
+  <p class="note">These steps were measured in desktop Chrome on a typical machine. They are estimates, not a guarantee for every device. CAD reference surfaces (STEP/IGES) are not described in this guide.</p>
+  <h3 id="qs-9">9. Special features</h3>
+  <p>These are in the app and are not the usual PolyWorks Inspector set. Each one is what the current version actually does.</p>
+  <h4>Torus</h4>
+  <p>Start › Features › More › <b>Torus</b>. Click the tube surface, or paint it with the brush. The fit is a torus: centre, axis, centre-circle diameter, and tube diameter. ✓ creates it like any other feature. Smart Detect can also name a torus when the click is on that surface.</p>
+  <h4>Reduce the triangle count</h4>
+  <p>Start › Mesh editing › <b>Reduce</b>. Quadric edge collapse removes triangles while the new surface stays within the tolerance of the original, both ways, and normals stay close. Flat areas shrink more than edges and radii. Run it from the dialog. Compare colours the result against the original. Restore original puts the mesh back. Reduction does not change features you already created until you refit them.</p>
+  <h4>Edit a coordinate system later</h4>
+  <p>A system you built with New 3-2-1 stays in the tree. Right-click it, or double-click it, and choose <b>Edit</b>. Change the primary, secondary, or tertiary feature, or rotate the frame by 90°. Activate still chooses which system reports X/Y/Z. The mesh itself is not moved.</p>
+  <h4>Fit a surface to the points you selected</h4>
+  <p><b>Brush</b> paints the points and does not grow a region. The feature type in the panel (plane, cylinder, cone, sphere, torus, or freeform) is fitted to exactly those points. Changing the type refits the same points. Freeform fits a B-spline surface. ✓ creates the feature from that fit.</p>
+  <h4>Datum tolerances without a CAD nominal</h4>
+  <p>A control such as position can use a datum and theoretically exact dimensions while the feature itself was measured from the scan. Add the control, pick the datum letters, and type the nominal coordinates from the drawing into the TED fields. The measured geometry is compared with those numbers. You can confirm a value suggested from the actual part, but only when it matches the drawing. A CAD model is not required for this.</p>`;
 }

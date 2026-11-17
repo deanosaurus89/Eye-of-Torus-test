@@ -1,7 +1,7 @@
 {
   "name": "metrology-web",
-  "version": "2026.0.70.1",
-  "description": "",
+  "version": "2026.0.71",
+  "description": "Eye of Torus",
   "main": "index.js",
   "scripts": {
     "dev": "vite",

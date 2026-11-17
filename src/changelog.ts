@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.71', date: '2026-11-17', items: [
+    'Smart Detect shows the recognised type after the first click and after every further click. A plane plus a wall, in either order, becomes a circle, slot, or line in the plane you selected, with the normal on that side. Switching to Brush keeps that auxiliary plane.',
+    'Quickstart has its own icon and opens in a separate window. The guide describes the current tools, including coordinate systems and five special features. The offline test file has no CAD sample.',
+    'The product name shown in the app, reports, and guides is Eye of Torus.',
+  ] },
   { version: '2026.0.70.1', date: '2026-11-17', items: [
     'The whole interface and the in-app documentation are English. Hide back faces stays in the view menu. Section plane and section box are hidden until that feature is reworked. Quickstart stays on Home and Help, and is no longer in the view menu. The view menu is compact so it fits a desktop screen without scrolling. Internal feature names in project files are unchanged.',
     'npm run build:offline writes a separate single-file test build without OpenCascade. The regular web build still includes it.',

@@ -361,8 +361,11 @@ MW.scheduleBrushFit = function scheduleBrushFit() {
   window.clearTimeout(MW.brushLiveT); MW.brushLive = null;
   if (!MW.state.brushMask || !MW.state.brushCount || MW.state.mode?.kind !== 'fit' || (MW.state.mode as FitMode).type === 'Freiformfläche') { MW.renderModeBar(); return; }
   MW.brushLiveT = window.setTimeout(async () => { const seq = ++MW.brushLiveSeq, idx = MW.brushIndices();
-    try { const r = await MW.engine.call<any>({ op: 'fit', indices: idx, type: (MW.state.mode as FitMode).type });
-      if (seq !== MW.brushLiveSeq) return; MW.brushLive = { fit: r.fit, indices: r.indices, candidates: r.candidates, method: 'Pinsel' }; }
+    try {
+      const aux = MW.state.preview?.aux, asked = (MW.state.mode as FitMode).type;
+      const type = aux && asked === 'auto' ? MW.state.preview!.fit.type : asked;
+      const r = await MW.engine.call<any>({ op: 'fit', indices: idx, type, plane: aux?.plane });
+      if (seq !== MW.brushLiveSeq) return; MW.brushLive = { fit: r.fit, indices: r.indices, candidates: r.candidates, method: 'Pinsel', aux }; }
     catch { MW.brushLive = null; } MW.renderModeBar(); }, 150);
 }
 
@@ -389,5 +392,15 @@ MW.brushAddToPreview = function brushAddToPreview() {
 MW.setMethod = function setMethod(m: 'Klick' | 'Pinsel') {
   if (MW.state.mode?.kind !== 'fit') return;
   if (m === 'Pinsel' && MW.state.opts.side === 'soll') { MW.status(tt('A CAD nominal is picked with the pointer, not the brush.')); return; }
-  MW.state.mode.method = m; MW.state.preview = null; MW.clearBrush(); MW.brushErase = false; MW.viewer.showCursor(null, 1); MW.clearAuxHover(); MW.renderAll();
+  const prev = MW.state.preview;
+  const keep = m === 'Pinsel' && prev?.aux ? prev : null;
+  MW.state.mode.method = m; MW.clearBrush(); MW.brushErase = false; MW.viewer.showCursor(null, 1); MW.clearAuxHover();
+  if (keep && MW.state.brushMask) {
+    (MW.state.mode as FitMode).type = keep.fit.type as GeomType;
+    for (const v of keep.indices) if (v < MW.state.brushMask.length) MW.state.brushMask[v] = 1;
+    MW.state.brushCount = keep.indices.length;
+    MW.state.preview = { ...keep, method: 'Pinsel' };
+    MW.status(tt('Brush keeps the auxiliary plane. Further points stay in that plane.'));
+  } else MW.state.preview = null;
+  MW.renderAll();
 }
