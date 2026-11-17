@@ -1085,7 +1085,7 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
     <button data-vg="spread" data-vt="aspread" title="${tt('Maximize: spread annotations so more of them fit on screen without covering each other. A label you have dragged stays where you put it.')}">⤢ ${tt('Maximize')}</button>
     <button data-vg="grid" data-vt="agrid" title="${tt('Grid: snap annotations onto a screen raster. A label you have dragged stays fixed and is not moved onto the grid.')}">⊞ ${tt('Grid')}</button>
     <button data-vg="zone" title="${tt('Show the extraction zone of the feature whose dialog is open (global preference, remembered)')}">⬚ ${tt('Extraction zone')}</button><button data-vg="wire" data-vt="wire">▦ ${tt('Mesh edges')}</button><button data-vg="curves" data-vt="curves" class="on">〰 ${tt('Curves/CAD edges')}</button>
-    <button data-vg="opts">⚙ ${tt('Options …')}</button></div>`;
+    <button data-vg="opts">⚙ ${tt('Options …')}</button><button data-vg="qs">? ${tt('Quickstart')}</button></div>`;
   g.addEventListener('pointerdown', (e) => e.stopPropagation());
   g.querySelector<HTMLButtonElement>('.vg-btn')!.onclick = () => { g.classList.toggle('open'); MW.placeGear(); };
   g.addEventListener('mouseenter', () => MW.placeGear());
@@ -1093,7 +1093,7 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
   g.querySelector('[data-vg="cadtrans"]')!.classList.toggle('on', MW.cadTrans.on);
   g.querySelectorAll<HTMLButtonElement>('[data-vg]').forEach((b) => (b.onclick = () => { const a = b.dataset.vg;
     if (a === 'center') MW.centerOn(); else if (a === 'iso') MW.viewer.view('iso'); else if (a === 'fit') { MW.viewer.view('fit'); MW.status(tt('Fitted to view.')); }
-    else if (a === 'wire') MW.toggleWire(); else if (a === 'prims') MW.$('#btn-toggle-prims').click(); else if (a === 'labels') MW.$('#btn-toggle-labels').click(); else if (a === 'relabel') MW.resetLabelPositions(); else if (a === 'spread') MW.setAnnotLayout('spread'); else if (a === 'grid') MW.setAnnotLayout('grid'); else if (a === 'zone') MW.setShowZone(!MW.showZone); else if (a === 'trans') MW.setViewTrans(!MW.viewTrans.on); else if (a === 'cadtrans') MW.setCadTrans(!MW.cadTrans.on); else if (a === 'opts') MW.openOptions(); else MW.toggleCurves();
+    else if (a === 'wire') MW.toggleWire(); else if (a === 'prims') MW.$('#btn-toggle-prims').click(); else if (a === 'labels') MW.$('#btn-toggle-labels').click(); else if (a === 'relabel') MW.resetLabelPositions(); else if (a === 'spread') MW.setAnnotLayout('spread'); else if (a === 'grid') MW.setAnnotLayout('grid'); else if (a === 'zone') MW.setShowZone(!MW.showZone); else if (a === 'trans') MW.setViewTrans(!MW.viewTrans.on); else if (a === 'cadtrans') MW.setCadTrans(!MW.cadTrans.on); else if (a === 'opts') MW.openOptions(); else if (a === 'qs') MW.showQuickstart(); else MW.toggleCurves();
     if (a !== 'trans' && a !== 'cadtrans') g.classList.remove('open'); }));
   g.querySelector<HTMLInputElement>('#vg-trans')!.oninput = (e) => { e.stopPropagation(); MW.setViewTrans(MW.viewTrans.on, Number((e.target as HTMLInputElement).value)); };
   g.querySelector<HTMLInputElement>('#vg-cad-trans')!.oninput = (e) => { e.stopPropagation(); MW.setCadTrans(MW.cadTrans.on, Number((e.target as HTMLInputElement).value)); };
@@ -1166,6 +1166,7 @@ MW.autoTimer = 0;
     if (!p && !MW.state.data && !new URLSearchParams(location.search).has('nodemo')) {
       // first start / no saved project: load the default demo model (formdemo)
       try { MW.samples ??= await (await fetch('./samples/index.json')).json(); const d = MW.samples!.find((s) => s.default); if (d && !MW.state.data) await MW.loadSample(d); } catch { /* offline */ }
+      MW.maybeQuickstart();
     }
     if (p && !MW.state.data) {
       const bar = MW.$('#restore-bar');
@@ -1191,6 +1192,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-act="new"]').forEach((b) => 
 MW.$('#btn-restore').onclick = () => MW.restoreLast();
 
 document.querySelectorAll<HTMLButtonElement>('#btn-docs, #btn-docs2').forEach((b) => (b.onclick = () => MW.showDocs()));
+document.querySelectorAll<HTMLButtonElement>('#btn-quickstart, #btn-quickstart2').forEach((b) => (b.onclick = () => MW.showQuickstart()));
 
 MW.$('#btn-help').onclick = () => {
   const el = MW.$('#help-view'); el.classList.remove('hidden');

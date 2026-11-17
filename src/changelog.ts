@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.70', date: '2026-11-17', items: [
+    'Quickstart. A short German guide (Start and Help › Quickstart, also in the ⚙ menu) with screenshots: import, features, constructions, distance and angle, the view including back faces and the section, tolerances, and measured size limits. An empty project can offer it once; it can be closed and opened again. The app still runs only in the browser.',
+  ] },
   { version: '2026.0.69', date: '2026-11-17', items: [
     'Innenansicht bei umschließenden Scans. The view menu (and Options › Display) has Rückseiten ausblenden: back faces of the scan are not drawn, so a room can be seen from outside. Schnittebene and Schnittbox cut the scan and the CAD model from any side. Picking lands on the surface that is still visible. Fits and Prüfmerkmale are unchanged; the section is not saved into the measurement.',
   ] },

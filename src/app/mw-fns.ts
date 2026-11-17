@@ -375,6 +375,8 @@ export interface MwFns {
   featNormals(fid: number): Vec3[] | null;
   setShowZone(on: boolean): any;
   showDocs(sec?: string): any;
+  showQuickstart(first?: boolean): void;
+  maybeQuickstart(): void;
   clearAuxHover(): any;
   edgeTol(touch?: any): number;
   nominalPointerNote(): string;

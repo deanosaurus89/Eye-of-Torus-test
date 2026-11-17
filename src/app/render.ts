@@ -1052,6 +1052,7 @@ MW.emptyProject = function emptyProject() {
   MW.$('#projname').textContent = tt('New project'); MW.$('#stats').textContent = '';
   MW.meshKey = ''; MW.markClean(); void idbDel('project'); void idbDel('mesh');
   MW.renderAll();
+  MW.maybeQuickstart();
 }
 
 MW.newProject = async function newProject() { if (!(await MW.confirmDiscard())) return; MW.emptyProject(); }
