@@ -12,6 +12,11 @@ function pageCss(): string {
   for (const sheet of document.styleSheets) {
     try { for (const rule of sheet.cssRules) css += rule.cssText + '\n'; } catch { /* a cross-origin sheet is skipped */ }
   }
+  // The app locks the page to the viewport. The standalone guide is a normal document and must scroll.
+  css += `html{height:auto !important;overflow-y:auto !important;overflow-x:hidden !important;-webkit-overflow-scrolling:touch}
+body{height:auto !important;overflow:visible !important;margin:16px auto;max-width:52rem;background:#fff;touch-action:pan-y pinch-zoom;-webkit-user-select:text;user-select:text}
+@media print{h3,h4,figure,.doc-fig{break-inside:avoid;page-break-inside:avoid}h3,h4{break-after:avoid;page-break-after:avoid}img{max-width:100%;height:auto}p,li{orphans:3;widows:3}}
+@page{margin:14mm}`;
   return css;
 }
 
@@ -48,7 +53,7 @@ function sheet(first: boolean) {
 
 MW.showQuickstart = function showQuickstart(first = false) {
   const end = '<' + '/script>';
-  const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Eye of Torus – Quickstart</title><style>${pageCss()}body{margin:16px auto;max-width:52rem;background:#fff}</style></head><body>${absoluteDocs(quickstartHtml(first))}<script>
+  const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Eye of Torus – Quickstart</title><style>${pageCss()}</style></head><body>${absoluteDocs(quickstartHtml(first))}<script>
 document.getElementById('qs-nomore')&&document.getElementById('qs-nomore').addEventListener('change',function(){if(window.opener)window.opener.postMessage({mwQs:this.checked},'*');});
 document.querySelectorAll('a[href^="#"]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();var id=a.getAttribute('href').slice(1);var n=document.getElementById(id);if(n)n.scrollIntoView({behavior:'smooth'});});});
 ${end}</body></html>`;

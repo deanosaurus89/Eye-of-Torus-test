@@ -2,6 +2,7 @@
 // node e2e/offline-file.mjs [path-to-html]
 import { chromium } from 'playwright';
 import { existsSync } from 'node:fs';
+import { assertQuickstartScrolls } from './quickstart-scroll.mjs';
 
 const file = process.argv[2] || '/tmp/mw-offline-with/Eye-of-Torus-0.71-offline.html';
 if (!existsSync(file)) { console.error('missing ' + file); process.exit(1); }
@@ -53,6 +54,7 @@ try {
     return el ? { src: el.src.slice(0, 30), w: el.naturalWidth, complete: el.complete } : null;
   });
   if (!img || !img.src.startsWith('data:') || img.w < 50) fail('quickstart image did not load: ' + JSON.stringify(img));
+  await assertQuickstartScrolls(popup);
 } catch (e) {
   fail(e && e.stack ? e.stack : String(e));
 }

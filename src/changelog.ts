@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.71.2', date: '2026-11-17', items: [
+    'The Quickstart window scrolls with the wheel, the touchpad, the keyboard, and a finger on a phone, in the web app and in the offline file.',
+  ] },
   { version: '2026.0.71.1', date: '2026-11-17', items: [
     'A circle, slot, or line with an auxiliary plane keeps that plane’s height, including when the click or the brush is on the bore wall and when an existing plane is chosen. Brushed points stay the feature points. The status names the step and the calculation can be cancelled. Recognition on the demo part is much faster. The view menu labels Transparency above Data object and CAD model.',
   ] },
