@@ -1,7 +1,7 @@
 // One HTML file for a double-click test. No server, no OpenCascade.
 // The HTML and the zip are not committed. npm run build:offline
 import { build } from 'vite';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,6 @@ const outDir = join(root, 'dist-offline');
 const VERSION = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const HTML_NAME = `Eye-of-Torus-${VERSION.replace(/^2026\./, '')}-offline.html`;
 const ZIP_NAME = `eye-of-torus-${VERSION}-offline.zip`;
-const PDF_NAME = `Eye-of-Torus-Quickstart-${VERSION}.pdf`;
 const LIMIT = 25 * 1024 * 1024;
 const CAD_NOTE = 'CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.';
 
@@ -113,13 +112,10 @@ if (wasm) throw new Error('OpenCascade wasm leaked into the offline build: ' + w
 const withSamples = pack(builtHtml, jsByRel, css, mainRel, true);
 const withoutSamples = pack(builtHtml, jsByRel, css, mainRel, false);
 const readme = [
-  `Double-click ${HTML_NAME}. It opens in the browser. Quickstart opens in its own window and scrolls. The PDF in this folder is the same guide.`,
+  `Double-click ${HTML_NAME}. It opens in the browser. Quickstart opens in its own window and scrolls.`,
   CAD_NOTE + ' This file has no CAD sample.',
   'Mesh import, features, constructions, distances, angles, the view, and tolerances run on this computer. Nothing is uploaded.',
 ].join('\n') + '\n';
-
-const pdfSrc = process.env.QS_PDF || join('/opt/cursor/artifacts', PDF_NAME);
-if (!existsSync(pdfSrc)) throw new Error('Quickstart PDF is missing. Generate it before the offline zip: ' + pdfSrc);
 
 function zipOf(html) {
   const dir = join('/tmp', 'mw-offline-' + (html === withSamples ? 'with' : 'without'));
@@ -128,7 +124,7 @@ function zipOf(html) {
   writeFileSync(join(dir, 'README.txt'), readme);
   const zip = dir + '.zip';
   try { unlinkSync(zip); } catch { /* first build */ }
-  const z = spawnSync('zip', ['-j', '-q', '-X', zip, join(dir, HTML_NAME), join(dir, 'README.txt'), pdfSrc], { encoding: 'utf8' });
+  const z = spawnSync('zip', ['-j', '-q', '-X', zip, join(dir, HTML_NAME), join(dir, 'README.txt')], { encoding: 'utf8' });
   if (z.status !== 0) throw new Error(z.stderr || 'zip failed');
   return { zip, bytes: statSync(zip).size, htmlBytes: Buffer.byteLength(html) };
 }

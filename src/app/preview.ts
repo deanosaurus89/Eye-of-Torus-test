@@ -591,7 +591,7 @@ MW.commitPreview = function commitPreview() {
   if (MW.state.opts.newDatum && !MW.state.features.some((g) => g.datum === MW.state.opts.newDatum)) MW.setDatum(f, MW.state.opts.newDatum);
   MW.state.opts.newDatum = '';
   MW.state.sel = [f.id]; MW.state.selControl = null; MW.state.addFeat = f.id;
-  if (MW.state.mode?.kind === 'dist') { const m = MW.state.mode; if (!m.plane) MW.proposeDimPlane(false); f.dim = { comp: m.comp, height: m.height, along: m.along, plane: m.plane, planeId: m.planeId, ext1: m.ext1, ext2: m.ext2, extStart: m.extStart, extEnd: m.extEnd }; MW.state.labelOffsets.delete(-1); MW.state.labelOffsets.delete(-11);
+  if (MW.state.mode?.kind === 'dist') { const m = MW.state.mode; if (!m.plane) MW.proposeDimPlane(false); f.dim = { comp: m.comp, height: m.height, along: m.along, labelAlong: m.labelAlong, plane: m.plane, planeId: m.planeId, ext1: m.ext1, ext2: m.ext2, extStart: m.extStart, extEnd: m.extEnd }; MW.state.labelOffsets.delete(-1); MW.state.labelOffsets.delete(-11);
     const parents = (p.refs ?? []).map((id) => MW.state.features.find((g) => g.id === id)).filter((g): g is FeatureView => !!g);
     if (constructionIsNominal(parents)) { f.soll = { source: 'constructed', fit: { ...p.fit, residuals: undefined }, method: 'Konstruiert' }; f.measured = undefined; f.pointCount = 0; }
     MW.refreshNominals(f); MW.syncDistanceControl(f, m.comp); MW.state.mode = { kind: 'dist', a: null, b: null, slot: 0, comp: m.comp }; }

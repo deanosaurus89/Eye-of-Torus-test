@@ -44,3 +44,35 @@ export function snapAxisView(clicked: Vec3, fromTarget: Vec3, camUp: Vec3, axes?
   if (norm(proj) > 1e-6) up = unit(proj);
   return { dir, up };
 }
+
+const WORLD_AXES: AxisTrio = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+
+/** True when the triad is the world frame, within a small tolerance. */
+export function isWorldAxes(axes?: AxisTrio | null): boolean {
+  if (!axes) return true;
+  for (let i = 0; i < 3; i++) {
+    const d = Math.abs(axes[i][0] - WORLD_AXES[i][0]) + Math.abs(axes[i][1] - WORLD_AXES[i][1]) + Math.abs(axes[i][2] - WORLD_AXES[i][2]);
+    if (d > 1e-6) return false;
+  }
+  return true;
+}
+
+/**
+ * Camera offset (target → eye) and up for a named view of the active coordinate system.
+ * +Z looks down the CS Z axis. Iso is the same corner as the world isometric, in that frame.
+ */
+export function standardViewDir(name: '+X' | '-X' | '+Y' | '-Y' | '+Z' | '-Z' | 'iso', axes?: AxisTrio | null): { dir: Vec3; up: Vec3 } {
+  const A = (axes && !isWorldAxes(axes) ? axes : WORLD_AXES).map((a) => unit(norm(a) > 1e-8 ? a : [0, 0, 1])) as AxisTrio;
+  const signed = (i: 0 | 1 | 2, s: number): Vec3 => scale(A[i], s);
+  let dir: Vec3;
+  if (name === 'iso') dir = unit(add(add(signed(0, 1), scale(signed(1, 1), -1.3)), scale(signed(2, 1), 1.1)));
+  else {
+    const sign = name.startsWith('-') ? -1 : 1;
+    const axis = name.endsWith('X') ? 0 : name.endsWith('Y') ? 1 : 2;
+    dir = signed(axis as 0 | 1 | 2, sign);
+  }
+  let up: Vec3 = Math.abs(dot(dir, A[2])) > 0.9 ? A[1] : A[2];
+  const proj = sub(up, scale(dir, dot(up, dir)));
+  up = norm(proj) > 1e-6 ? unit(proj) : A[0];
+  return { dir, up };
+}

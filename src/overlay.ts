@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { Viewer } from './viewer';
 import { placeLabels, separateOverlaps, type LabelLayoutMode } from './ui/labellayout';
+import { isWorldAxes } from './core/viewsnap';
 import { esc } from './core/html';
 
 type V3 = [number, number, number];
@@ -43,6 +44,8 @@ export class ViewCube {
   cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
   cube: THREE.Mesh;
   el: HTMLDivElement;
+  /** Rotates the cube and its axis triad into the active coordinate system. Identity is the world frame. */
+  private rig = new THREE.Group();
   private hl: THREE.Mesh;
   constructor(private v: Viewer) {
     const mats = FACES.map(([t]) => {
@@ -61,23 +64,24 @@ export class ViewCube {
     this.cube = new THREE.Mesh(chamferedCube(0.32), [...local, edgeMat]);
     this.cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(this.cube.geometry, 10), new THREE.LineBasicMaterial({ color: 0x6f7f90 })));
     this.cube.rotation.x = Math.PI / 2;
-    this.scene.add(this.cube);
+    this.rig.add(this.cube);
+    this.scene.add(this.rig);
     // Achsenkreuz: kräftige Pfeile mit Beschriftung an den Spitzen, Ursprung an der hinteren unteren linken Würfelecke
     const O = new THREE.Vector3(-1.15, -1.15, -0.9);
     for (const [txt, d, col] of [['X', [1, 0, 0], 0xd32f2f], ['Y', [0, 1, 0], 0x2e9d3a], ['Z', [0, 0, 1], 0x1f5fa8]] as const) {
       const dir = new THREE.Vector3(...d); const L = 2.2;
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, L - 0.35, 10), new THREE.MeshBasicMaterial({ color: col }));
-      shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); shaft.position.copy(O).addScaledVector(dir, (L - 0.35) / 2); this.scene.add(shaft);
+      shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); shaft.position.copy(O).addScaledVector(dir, (L - 0.35) / 2); this.rig.add(shaft);
       const tip = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.4, 14), new THREE.MeshBasicMaterial({ color: col }));
-      tip.quaternion.copy(shaft.quaternion); tip.position.copy(O).addScaledVector(dir, L - 0.2); this.scene.add(tip);
+      tip.quaternion.copy(shaft.quaternion); tip.position.copy(O).addScaledVector(dir, L - 0.2); this.rig.add(tip);
       const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
       g.fillStyle = '#ffffffd0'; g.beginPath(); g.arc(32, 32, 26, 0, 7); g.fill();
       g.fillStyle = '#' + col.toString(16).padStart(6, '0'); g.font = 'bold 42px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 32, 35);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) })); sp.renderOrder = 5;
-      sp.position.copy(O).addScaledVector(dir, L + 0.25); sp.scale.setScalar(0.55); this.scene.add(sp);
+      sp.position.copy(O).addScaledVector(dir, L + 0.25); sp.scale.setScalar(0.55); this.rig.add(sp);
     }
     this.hl = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x1f5fa8, transparent: true, opacity: 0.45, depthTest: false }));
-    this.hl.visible = false; this.scene.add(this.hl);
+    this.hl.visible = false; this.cube.add(this.hl);
     this.el = document.createElement('div'); this.el.id = 'navcube'; this.el.title = 'Navigation cube: click a face, edge or corner';
     v.el.appendChild(this.el);
     const dirAt = (e: PointerEvent): V3 | null => {
@@ -86,14 +90,29 @@ export class ViewCube {
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.cam);
       const h = ray.intersectObject(this.cube, false)[0]; if (!h) return null;
-      const q = h.point; const s = (x: number) => (Math.abs(x) > 0.55 ? Math.sign(x) : 0);
+      const q = this.cube.worldToLocal(h.point.clone());
+      const s = (x: number) => (Math.abs(x) > 0.55 ? Math.sign(x) : 0);
       const d: V3 = [s(q.x), s(q.y), s(q.z)];
       return d[0] || d[1] || d[2] ? d : null;
     };
     this.el.addEventListener('pointermove', (e) => { const d = dirAt(e); this.highlight(d); this.el.style.cursor = d ? 'pointer' : 'default'; });
     this.el.addEventListener('pointerleave', () => this.highlight(null));
     this.el.addEventListener('pointerdown', (e) => e.stopPropagation());
-    this.el.addEventListener('click', (e) => { const d = dirAt(e as PointerEvent); if (d) { v.viewDir(d); this.highlight(e.pointerType === 'mouse' ? d : null); } });
+    this.el.addEventListener('click', (e) => {
+      const d = dirAt(e as PointerEvent); if (!d) return;
+      this.cube.updateMatrixWorld();
+      const w = new THREE.Vector3(d[0], d[1], d[2]).transformDirection(this.cube.matrixWorld);
+      v.viewDir([w.x, w.y, w.z]);
+      this.highlight(e.pointerType === 'mouse' ? d : null);
+    });
+  }
+  /** Point the cube's axes along the active coordinate system. A world frame leaves the cube as built. */
+  setAxes(axes: [V3, V3, V3] | null) {
+    const X = new THREE.Vector3(...(axes?.[0] ?? [1, 0, 0]));
+    const Y = new THREE.Vector3(...(axes?.[1] ?? [0, 1, 0]));
+    const Z = new THREE.Vector3(...(axes?.[2] ?? [0, 0, 1]));
+    if (isWorldAxes(axes) || X.lengthSq() < 1e-8 || Y.lengthSq() < 1e-8 || Z.lengthSq() < 1e-8) { this.rig.quaternion.identity(); return; }
+    this.rig.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X.normalize(), Y.normalize(), Z.normalize()));
   }
   highlight(d: V3 | null) {
     if (!d) { this.hl.visible = false; return; }
@@ -152,7 +171,7 @@ export class Labels {
     window.addEventListener('pointermove', (e) => this.drag(e));
     window.addEventListener('pointerup', () => {
       const d = this.dragging; this.dragging = null;
-      if (d) this.onDragEnd(d.id, d.moved);
+      if (d) { this.items.get(d.id)?.el.classList.remove('dim-drag'); this.onDragEnd(d.id, d.moved); }
       if (d && !d.moved) this.onSelect(d.id);
     });
   }
@@ -163,11 +182,14 @@ export class Labels {
       let it = this.items.get(s.id);
       if (!it) {
         const el = document.createElement('div'); el.className = 'lbl'; el.dataset.fid = String(s.id);
+        el.addEventListener('pointerenter', () => { if (s.bare) el.classList.add('dim-hot'); });
+        el.addEventListener('pointerleave', () => el.classList.remove('dim-hot'));
         el.addEventListener('pointerdown', (e) => {
           e.stopPropagation(); e.preventDefault();
           if ((e.target as HTMLElement).closest('.lbl-pin')) { this.onUnpin(s.id); return; }
           const r = el.getBoundingClientRect();
           this.dragging = { id: s.id, dx: e.clientX - (r.left + r.width / 2), dy: e.clientY - (r.top + r.height / 2), moved: false, x0: e.clientX, y0: e.clientY };
+          if (s.bare) el.classList.add('dim-drag');
         });
         this.root.appendChild(el);
         it = { spec: s, el, w: 0, h: 0, choice: -1, cx: 0, cy: 0 }; this.items.set(s.id, it);

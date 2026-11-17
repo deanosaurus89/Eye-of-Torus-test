@@ -163,7 +163,8 @@ MW.setConstruction = function setConstruction(key: string) {
 
 MW.conPick = function conPick(id: number) {
   const m = MW.state.mode as ConMode, c = conByKey(m.key)!, f = MW.state.features.find((x) => x.id === id); if (!f) return;
-  const s = slotFor(c, m.slot);
+  let s = slotFor(c, m.slot);
+  if (!s && c.slots.length) { m.slot = c.slots.length - 1; s = slotFor(c, m.slot); }
   if (!s) { MW.status(tt('All inputs are set – ✓ to create, or remove one first.')); return; }
   if (featureBuilderHost(localStorage.getItem('mw3d-fb-layout')) === 'dialog' && !geometryForSide(f, MW.state.opts.side, false)) {
     MW.toast(MW.state.opts.side === 'soll' ? tt('{0} has no nominal geometry.', f.name) : tt('{0} has no measured geometry.', f.name)); return;

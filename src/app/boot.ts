@@ -1043,8 +1043,11 @@ window.addEventListener('pointermove', (e) => {
   if (MW.dimGesture) { MW.moveDimGesture(e.clientX, e.clientY, e.altKey); return; }
   if (MW.state.mode?.kind === 'fit' || MW.pe.tool) return;
   const hit = MW.viewer.pickDim(e.clientX, e.clientY);
-  if (hit) MW.canvas.style.cursor = 'grab';
-  else if (MW.canvas.style.cursor === 'grab') MW.canvas.style.cursor = '';
+  const hot = hit ? hit.kind + ':' + hit.id : '';
+  const prev = MW.viewer.dimHot ? MW.viewer.dimHot.kind + ':' + MW.viewer.dimHot.id : '';
+  if (hot !== prev) { MW.viewer.dimHot = hit ? { kind: hit.kind, id: hit.id } : null; MW.renderScene(); }
+  if (hit) MW.canvas.style.cursor = hit.kind === 'anchor' ? 'crosshair' : 'grab';
+  else if (MW.canvas.style.cursor === 'grab' || MW.canvas.style.cursor === 'crosshair') MW.canvas.style.cursor = '';
 });
 
 window.addEventListener('pointerup', () => { if (MW.dimGesture) MW.endDimGesture(); });

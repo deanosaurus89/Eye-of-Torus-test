@@ -418,7 +418,7 @@ MW.renderDistDialog = function renderDistDialog(d: HTMLElement) {
     <div class="row"><label>${tt('Dimension plane')}</label>${MW.dimPlaneSelect(m.planeId)}</div>
     <div class="row"><label>${tt('Distance')}</label>${MW.dimCompButtons(m.comp, m.plane, m.planeId)}</div>
     ${p ? `<h4>${tt('Result (actual)')}</h4>${MW.kv([[tt('Distance') + ' ' + m.comp, MW.fmt(MW.distValue(p.fit, m.comp), 3) + ' mm'], ...(p.fit.rule ? [[tt('Rule'), p.fit.rule] as [string, string]] : [])])}` : `<p class="note">${m.a == null ? tt('Pick the first feature') : tt('Pick the second feature')}</p>`}
-    <p class="note">${tt('The dimension plane is XY, XZ or YZ of the active coordinate system: the one you are looking at. It changes only when another plane faces you more, and you can pick it here. After ✓ it stays with the feature. Drag the number off the dimension line, including past the witness lines; the line and the witnesses follow. The witness lines themselves are not separate handles. They start at the reference point and are dashed only on the drop into the plane. The box can be placed freely and does not change the value.')}</p>
+    <p class="note">${tt('The dimension plane is XY, XZ or YZ of the active coordinate system: the one you are looking at. It changes only when another plane faces you more, and you can pick it here. After ✓ it stays with the feature. Drag the number along the line; it does not move the anchor. Drag the anchor point on its own. A short span flips the arrows to the outside. The witness lines follow the line and are not separate handles.')}</p>
     <div class="row"><button type="button" class="btn" id="d-dist-undo" ${m.a == null && m.b == null ? 'disabled' : ''}>↶</button><button type="button" class="btn" id="d-dist-cancel">✕</button><button type="button" class="btn primary" id="d-dist-ok" ${p ? '' : 'disabled'}>✓</button></div>`;
   MW.bindMethodSeg(d, 'Abstand');
   const pick = (slot: 0 | 1, value: string) => {
@@ -1068,7 +1068,8 @@ MW.pointMarks = function pointMarks(): PointMark[] {
   }
   if (!peOn) for (const f of MW.state.features) {
     if (f.type === 'Abstand' || !vis(f) || !(MW.state.colorPts || MW.state.usedPts.has(f.id)) || !f.indices.length) continue;
-    const c = MW.rgb(f.color), s = MW.state.sel.includes(f.id);
+    const modePick = MW.state.mode?.kind === 'dist' ? [MW.state.mode.a, MW.state.mode.b] : MW.state.mode?.kind === 'con' ? MW.state.mode.refs : null;
+    const c = MW.rgb(f.color), s = modePick ? modePick.includes(f.id) : MW.state.sel.includes(f.id);
     const dev = s && f.dev && MW.state.devMap && f.dev.length === f.indices.length ? f.dev : undefined;
     out.push({ idx: f.indices, rgb: s ? c : c.map((v) => 0.55 * v + 0.45 * 0.68), label: tt('Used points'), dev, devR: dev ? MW.devRange(dev) : undefined });
   }
@@ -1140,7 +1141,7 @@ MW.renderScene = function renderScene() {
   }
   if (!MW.state.data) { MW.viewer.clearPointMarks(); document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove(); }
   MW.ovm().sync();
-  { const fr = MW.dimFrame(); MW.viewer.csAxes = [fr.X, fr.Y, fr.Z]; }
+  { const fr = MW.dimFrame(); MW.viewer.csAxes = [fr.X, fr.Y, fr.Z]; MW.viewer.cube.setAxes(MW.viewer.csAxes); }
   const vis = (f: FeatureView) => !MW.state.hidden.has(f.id);
   const present = new Set(MW.state.features.map((g) => g.id));
   const shown = (f: FeatureView) => dimensionVisible(MW.state.hidden, f, present);
@@ -1167,7 +1168,9 @@ MW.renderScene = function renderScene() {
   const angleAt = new Map<number, { anchor: V3; value: V3 }>();
   if (MW.state.showPrims) for (const f of MW.state.features) {
     if (!shown(f)) continue;
-    const sel = MW.state.sel.includes(f.id);
+    const mode = MW.state.mode;
+    const picked = mode?.kind === 'dist' ? [mode.a, mode.b] : mode?.kind === 'con' ? mode.refs : null;
+    const sel = picked ? picked.includes(f.id) : MW.state.sel.includes(f.id);
     const mShown = MW.shownFit(f); if (!mShown) continue;
     if (f.type === 'Winkel') {
       const parents = MW.dimParents(f.refs);
@@ -1185,7 +1188,7 @@ MW.renderScene = function renderScene() {
       }
       const parents = MW.dimParents(f.refs);
       const g = MW.dimGeometry(mShown, place.comp, place, parents);
-      MW.viewer.addDistance(mShown.p1 ?? mShown.center, mShown.p2 ?? mShown.center, f.color, sel, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: f.id, along: place.along ?? 0.5 });
+      MW.viewer.addDistance(mShown.p1 ?? mShown.center, mShown.p2 ?? mShown.center, f.color, sel, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: f.id, along: place.labelAlong ?? place.along ?? 0.5 });
       continue;
     }
     if (!f.measured || !MW.viewer.model) {
@@ -1218,12 +1221,12 @@ MW.renderScene = function renderScene() {
       const cm = MW.state.mode?.kind === 'con' ? MW.state.mode : null;
       const parents = MW.dimParents(p.refs);
       const shownFit = parents ? applyAngleFrame(p.fit, parents[0], parents[1]) : p.fit;
-      angleAt.set(-2, MW.viewer.addAngle(shownFit, MW.PREVIEW_COLOR, true, cm ? { supplement: cm.supplement, variant: cm.variant, flip: cm.flip, along: cm.along, radius: cm.radius, plane: shownFit.normal, leg: cm.leg, sector: cm.sector, pickId: -2 } : { plane: shownFit.normal, pickId: -2 }));
+      angleAt.set(-2, MW.viewer.addAngle(shownFit, MW.PREVIEW_COLOR, true, cm ? { supplement: cm.supplement, variant: cm.variant, flip: cm.flip, along: cm.along, labelAlong: cm.labelAlong, radius: cm.radius, plane: shownFit.normal, leg: cm.leg, sector: cm.sector, pickId: -2 } : { plane: shownFit.normal, pickId: -2 }));
     } else if (p.fit.type === 'Abstand' && MW.state.mode?.kind === 'dist') {
       const dm = MW.state.mode as DistMode;
       if (!dm.plane) MW.proposeDimPlane(false);
       const g = MW.dimGeometry(p.fit, dm.comp, dm, MW.dimParents(p.refs));
-      MW.viewer.addDistance(p.fit.p1 ?? p.fit.center, p.fit.p2 ?? p.fit.center, MW.PREVIEW_COLOR, true, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: -1, along: dm.along ?? 0.5 });
+      MW.viewer.addDistance(p.fit.p1 ?? p.fit.center, p.fit.p2 ?? p.fit.center, MW.PREVIEW_COLOR, true, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: -1, along: dm.labelAlong ?? dm.along ?? 0.5 });
     }
     else if (p.fit.nurbs) MW.viewer.addFreeform(p.fit.nurbs, MW.PREVIEW_COLOR, true, MW.state.ctrlNet);
     else if (p.role === 'soll' || p.cadFace != null) MW.drawNominalGeom(p.fit, p.loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity);

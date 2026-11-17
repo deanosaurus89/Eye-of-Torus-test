@@ -37,7 +37,7 @@ export function quickstartHtml(first: boolean): string {
   <ol>
     <li><b>Ribbon</b> at the top: import, feature type, distance, view, help.</li>
     <li><b>Tree</b> on the left: data object, features, controls, coordinate systems.</li>
-    <li><b>3D view</b>: the mesh. Drag with the left button to orbit, the wheel to zoom, the middle button to pan. The cube jumps to a standard view.</li>
+    <li><b>3D view</b>: the mesh. Drag with the left button to orbit, the wheel to zoom, the middle button to pan. The cube and Top, Front and Right follow the active coordinate system.</li>
     <li><b>Properties</b> and the bar below show the selected feature, the point count, and ✓ to create it.</li>
   </ol>
   <h3 id="qs-2">2. Import a data object</h3>
@@ -66,9 +66,9 @@ export function quickstartHtml(first: boolean): string {
   <h3 id="qs-5">5. Distances and angles</h3>
   ${fig('qs-abstand.webp', 'Distance between two features with the value shown in the view')}
   <ol>
-    <li><b>Start › Distance</b> or <b>Angle</b>.</li>
-    <li>Click the two features one after the other. The value appears in the view.</li>
-    <li>In the dialog choose the component (3D, X, Y, Z) and, for an angle, the type (acute, 180−x, 360−x).</li>
+    <li><b>Start › Distance</b> or <b>Angle</b>. Two features already selected in the tree fill both slots. Clicking another feature replaces the current slot. Those features are highlighted in the 3D view.</li>
+    <li>The dimension plane starts as the principal plane of the active coordinate system that faces you (XY, XZ or YZ). The value is the 3D length or the X, Y or Z component in that system.</li>
+    <li>Drag the number along the dimension line, including past the witness lines. The anchor point on the line moves on its own: the number does not follow it, and moving the number does not move the anchor. When the span is short, or the number sits outside the witnesses, the arrows flip to the outside and point inward.</li>
     <li><b>✓</b> creates the feature. A control on it carries the nominal and the tolerance; the value in the view is the same number.</li>
   </ol>
   <h3 id="qs-6">6. View settings</h3>
@@ -78,7 +78,7 @@ export function quickstartHtml(first: boolean): string {
     <li><b>⚙</b> on the view: transparency of the data object and of the CAD model, geometries, annotations, and mesh edges.</li>
     <li><b>Hide back faces</b> does not draw triangles whose back side faces the camera. A room scanned from the inside can be seen from outside. Off by default. The scan only. It is not saved into the measurement. Section tools are not in this menu.</li>
     <li>With back faces hidden, a click hits the surface that is actually visible.</li>
-    <li><b>Coordinate systems.</b> Start › New 3-2-1 builds a system from three features (primary, secondary, tertiary). It only changes how X/Y/Z are reported. Activate makes it current; Global (WCS) in the tree returns to the world. Right-click the system, or double-click it, and choose Edit to change the features or rotate it by 90° afterwards.</li>
+    <li><b>Coordinate systems.</b> Start › New 3-2-1 builds a system from three features (primary, secondary, tertiary). It only changes how X/Y/Z are reported: values, controls, the view cube and Top/Front/Right. The mesh does not move. Rotate 90° about the primary axis swaps the other two axes, with a sign change. Activate makes it current. Global (WCS) in the tree restores the world numbers. Right-click the system, or double-click it, and choose Edit to change the features afterwards.</li>
   </ol>
   <h3 id="qs-7">7. Tolerances</h3>
   ${fig('qs-toleranz.webp', 'A control with nominal, tolerances, and IO or NIO status')}

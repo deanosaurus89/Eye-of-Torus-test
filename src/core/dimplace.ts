@@ -262,6 +262,21 @@ function arcFraction(along0: number, hit0: Vec3, hit: Vec3, vertex: Vec3, legA: 
   return along0 + d / Math.max(sweep, 0.2);
 }
 
+/**
+ * The number and the anchor are different handles.
+ * Dragging the number slides only `labelAlong`. Dragging the anchor slides only `along`.
+ * Dragging the dimension line changes only its offset. Neither handle moves the other.
+ */
+export function applyHandleDrag(
+  kind: 'value' | 'anchor' | 'line',
+  state: { along: number; labelAlong: number; height: number },
+  delta: Vec3, u: Vec3, side: Vec3, span: number,
+): { along: number; labelAlong: number; height: number } {
+  if (kind === 'value') return { ...state, labelAlong: moveValueAlong(state.labelAlong, delta, u, span) };
+  if (kind === 'anchor') return { ...state, along: moveAnchor(state.along, delta, u, span) };
+  return { ...state, height: state.height + dot(delta, side) };
+}
+
 /** The number slides along the dimension line and may pass either witness. */
 export function moveValueAlong(along0: number, delta: Vec3, u: Vec3, span: number): number {
   const s = Math.max(Math.abs(span), 1e-6);

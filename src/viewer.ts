@@ -12,7 +12,7 @@ import { dimLineOpacity } from './core/dim';
 import { angleLegLength, buildAngleGeom } from './core/dimplane';
 import { angleOfVariant, angleVariantOf } from './core/anglevar';
 import { DIM_ARROW, angleSectors, arcDrawRange, arrowSense, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
-import { snapAxisView } from './core/viewsnap';
+import { isWorldAxes, snapAxisView, standardViewDir } from './core/viewsnap';
 import { acceptHit, frontFacing, keepPoint, type ClipPlane } from './core/section';
 import { Labels, ViewCube } from './overlay';
 
@@ -41,6 +41,8 @@ export class Viewer {
   private ray = new THREE.Raycaster();
   /** Dimension handles rebuilt with the primitives. */
   dimHits: DimHit[] = [];
+  /** Handle under the pointer, so the anchor or the line can light up before the drag. */
+  dimHot: { kind: string; id: number } | null = null;
   radius = 100;
   center = new THREE.Vector3();
   /** Active coordinate-system axes in world coordinates. The navigation cube snaps to these. */
@@ -561,16 +563,23 @@ export class Viewer {
   view(dir: 'iso' | '+X' | '-X' | '+Y' | '-Y' | '+Z' | '-Z' | 'fit') {
     const d = new THREE.Vector3();
     const cur = this.camera.position.clone().sub(this.controls.target).normalize();
-    switch (dir) {
-      case '+X': d.set(1, 0, 0); break; case '-X': d.set(-1, 0, 0); break;
-      case '+Y': d.set(0, 1, 0); break; case '-Y': d.set(0, -1, 0); break;
-      case '+Z': d.set(0, 0, 1); break; case '-Z': d.set(0, 0, -1); break;
-      case 'iso': d.set(1, -1.3, 1.1).normalize(); break; default: d.copy(cur);
+    const cs = !isWorldAxes(this.csAxes);
+    if (dir !== 'fit' && cs && this.csAxes) {
+      const pose = standardViewDir(dir, this.csAxes);
+      d.set(pose.dir[0], pose.dir[1], pose.dir[2]);
+      this.camera.up.set(pose.up[0], pose.up[1], pose.up[2]);
+    } else {
+      switch (dir) {
+        case '+X': d.set(1, 0, 0); break; case '-X': d.set(-1, 0, 0); break;
+        case '+Y': d.set(0, 1, 0); break; case '-Y': d.set(0, -1, 0); break;
+        case '+Z': d.set(0, 0, 1); break; case '-Z': d.set(0, 0, -1); break;
+        case 'iso': d.set(1, -1.3, 1.1).normalize(); break; default: d.copy(cur);
+      }
+      if (Math.abs(d.z) > 0.999) d.set(0, -1e-4, Math.sign(d.z) || 1).normalize();
+      this.camera.up.set(0, 0, 1);
     }
     const vf = (this.camera.fov * Math.PI) / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * this.camera.aspect);
     const dist = (this.radius / Math.sin(Math.min(vf, hf) / 2)) * 0.9; // Hochformat: horizontaler Öffnungswinkel begrenzt
-    if (Math.abs(d.z) > 0.999) d.set(0, -1e-4, Math.sign(d.z)).normalize();
-    this.camera.up.set(0, 0, 1);
     this.controls.target.copy(this.center);
     this.camera.position.copy(this.center).addScaledVector(d, dist);
     this.camera.near = dist / 100; this.camera.far = dist * 10; this.camera.updateProjectionMatrix();
@@ -751,14 +760,16 @@ export class Viewer {
     for (let i = 1; i < pts.length; i++) span += pts[i].distanceTo(pts[i - 1]);
     if (span < 1e-6) return null;
     const o = Math.max(0, Math.min(1, opacity));
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: o < 0.999, opacity: o, depthTest: false, depthWrite: false }));
+    const hot = !!(hit && this.dimHot && this.dimHot.kind === hit.kind && this.dimHot.id === hit.id);
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: hot ? 0xf5b400 : color, transparent: o < 0.999, opacity: o, depthTest: false, depthWrite: false }));
     line.renderOrder = 8; line.raycast = () => {}; this.prims.add(line);
     if (hit && hit.id != null) this.dimHits.push({ ...hit, pts: pts.map((p) => [p.x, p.y, p.z]) });
     return line;
   }
   private dotAt(p: number[] | THREE.Vector3, color: number, div: number, role: string, hit?: Omit<DimHit, 'pts'>) {
     const v = p instanceof THREE.Vector3 ? p : new THREE.Vector3(p[0], p[1], p[2]);
-    const s = new THREE.Mesh(new THREE.SphereGeometry(Math.max(this.radius / div, 0.12), 12, 8), new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }));
+    const hot = !!(hit && this.dimHot && this.dimHot.kind === hit.kind && this.dimHot.id === hit.id);
+    const s = new THREE.Mesh(new THREE.SphereGeometry(Math.max(this.radius / (hot ? div * 0.55 : div), 0.12), 12, 8), new THREE.MeshBasicMaterial({ color: hot ? 0xf5b400 : color, depthTest: false, depthWrite: false }));
     s.position.copy(v); s.renderOrder = 9; s.raycast = () => {}; s.userData.dimRole = role; this.prims.add(s);
     if (hit && hit.id != null) this.dimHits.push({ ...hit, pts: [[v.x, v.y, v.z]] });
   }
@@ -785,7 +796,7 @@ export class Viewer {
       if (h.kind === 'anchor') {
         const s = proj(h.pts[0]); if (!s) continue;
         const d = Math.hypot(s.x - sx, s.y - sy);
-        if (d <= 9 && (!anchor || d < anchor.d)) anchor = { h, d };
+        if (d <= 14 && (!anchor || d < anchor.d)) anchor = { h, d };
         continue;
       }
       let md = Infinity;
@@ -799,7 +810,7 @@ export class Viewer {
       if (slot === 'line') { if (!line || md < line.d) line = { h, d: md }; }
       else if (!ext || md < ext.d) ext = { h, d: md };
     }
-    if (anchor && (!line || anchor.d <= 7 || anchor.d + 1 < line.d)) return anchor.h;
+    if (anchor && anchor.d <= 14) return anchor.h;
     if (line) return line.h;
     return ext?.h ?? null;
   }
@@ -919,7 +930,7 @@ export class Viewer {
     s.scale.set(0.032, 0.032, 1); s.position.set(p[0], p[1], p[2]); s.renderOrder = 10; s.raycast = () => {}; this.prims.add(s);
   }
   /** Angle. Both legs are solid lines through the vertex. The arc sits in the wedge the drag chose, at an unlimited radius. */
-  addAngle(f: { center: number[]; p1?: number[]; p2?: number[]; angle?: number; normal?: number[] }, color: number, selected: boolean, opt?: { supplement?: boolean; variant?: 'acute' | 'supplement' | 'explement'; flip?: boolean; along?: number; radius?: number; plane?: number[]; leg?: number; sector?: 0 | 1 | 2 | 3; pickId?: number }): { anchor: [number, number, number]; value: [number, number, number] } {
+  addAngle(f: { center: number[]; p1?: number[]; p2?: number[]; angle?: number; normal?: number[] }, color: number, selected: boolean, opt?: { supplement?: boolean; variant?: 'acute' | 'supplement' | 'explement'; flip?: boolean; along?: number; labelAlong?: number; radius?: number; plane?: number[]; leg?: number; sector?: 0 | 1 | 2 | 3; pickId?: number }): { anchor: [number, number, number]; value: [number, number, number] } {
     const variant = angleVariantOf(opt);
     const shown = angleOfVariant(f.angle ?? 0, variant);
     const scene = this.radius || 80;
@@ -957,12 +968,13 @@ export class Viewer {
         ? sectorByIndex(sectors, opt.sector)
         : sectorMatching(sectors, variant === 'supplement' ? 'supplement' : 'acute', !!opt?.flip);
       const along = opt?.along ?? 0.5;
-      const [t0, t1] = arcDrawRange(along, sec.sweep, radius);
+      const labelAlong = opt?.labelAlong ?? along;
+      const [t0, t1] = arcDrawRange(labelAlong, sec.sweep, radius);
       const steps = Math.max(16, Math.ceil((sec.sweep * Math.max(0.2, t1 - t0) * 180 / Math.PI) / 3));
       arcPts = Array.from({ length: steps + 1 }, (_, i) => { const p = sectorPoint(vertex, sec, plane, radius, t0 + (t1 - t0) * (i / steps)); return new THREE.Vector3(p[0], p[1], p[2]); });
       anchor = sectorPoint(vertex, sec, plane, radius, Math.max(0.02, Math.min(0.98, along)));
-      valueAt = sectorPoint(vertex, sec, plane, radius, along);
-      const sense = arrowSense(along, radius * sec.sweep);
+      valueAt = sectorPoint(vertex, sec, plane, radius, labelAlong);
+      const sense = arrowSense(labelAlong, radius * sec.sweep);
       const coneAt = (t: number, away: number) => {
         const p = sectorPoint(vertex, sec, plane, radius, t);
         const radial = sub(p, vertex);

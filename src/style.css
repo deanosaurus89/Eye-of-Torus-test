@@ -125,6 +125,7 @@ td.dev.IO { color:var(--io); font-weight:600; } td.dev.NIO { color:var(--nio); f
 .lbl.sel { box-shadow:0 0 0 2px #1f5fa8, 0 2px 8px rgba(0,0,0,.3); }
 .lbl.bare { background:transparent; border-color:transparent; box-shadow:none; padding:0 1px; font-weight:800; font-size:13px; color:var(--c); text-shadow:0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }
 .lbl.bare.sel { box-shadow:none; }
+.lbl.bare.dim-hot, .lbl.bare.dim-drag { background:rgba(255,243,205,.95); outline:2px solid #e8a317; border-radius:3px; text-shadow:none; }
 .lbl .lh { display:flex; align-items:center; gap:5px; padding:2px 7px; font-weight:700; background:#22303f; color:#fff; border-radius:2px 2px 0 0; }
 .lbl .lh i { width:9px; height:9px; border-radius:2px; background:var(--c); display:inline-block; }
 .lbl table { font-size:10.5px; width:auto; } .lbl td, .lbl th { padding:1px 5px; border:none; text-align:right; } .lbl td:first-child { text-align:left; }

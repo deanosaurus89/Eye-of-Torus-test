@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.72', date: '2026-11-17', items: [
+    'The active coordinate system drives X/Y/Z values, controls, the view cube and the standard views. The mesh itself does not move. Switching back to Global restores the numbers.',
+    'A distance or an angle opened with two features already selected fills both slots. Another click replaces the current slot, and those features are highlighted in the 3D view. The dimension plane is a principal plane of the active coordinate system.',
+    'The dimension number slides along the line on its own. The anchor point moves on its own. Arrows point inward when the span is short or the number sits outside the witnesses.',
+  ] },
   { version: '2026.0.71.2', date: '2026-11-17', items: [
     'The Quickstart window scrolls with the wheel, the touchpad, the keyboard, and a finger on a phone, in the web app and in the offline file.',
   ] },
