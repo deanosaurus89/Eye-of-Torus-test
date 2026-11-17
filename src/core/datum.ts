@@ -269,7 +269,7 @@ function evalDatumControl0(c: Control, feats: Map<number, Feature>, ctx: EvalCtx
         const sg = dot(e, g) < 0 ? -1 : 1;
         const nz = unit(add(scale(g, sg * Math.cos(beta)), scale(w, Math.sin(beta))));
         if (P && P.length) return { value: range(P, nz), detail: `Zone ⟂ ${nz.map((v) => v.toFixed(3)).join(' ')}` };
-        return { value: elemSize(f) * Math.sin(err) + m.form, detail: 'aus Ausgleichsebene (ohne Punkte)' };
+        return { value: elemSize(f) * Math.sin(err) + m.form, detail: 'from the fitted plane (no points)' };
       }
       // cylinder/cone with points: derived median line (ISO 12180-1) in the orientation zone (same as the axis view)
       if (f.type === 'Zylinder' || f.type === 'Kegel') { const P = pts(); const ML = P && P.length >= 64 ? medianLine(m, P) : [];
@@ -351,7 +351,7 @@ function evalDatumControl0(c: Control, feats: Map<number, Feature>, ctx: EvalCtx
       const bins = new Map<number, [number, number]>();
       t.forEach((tt, i) => { const k = Math.floor((tt - tmin) / bw); const b = bins.get(k) ?? [Infinity, -Infinity]; b[0] = Math.min(b[0], rho[i]); b[1] = Math.max(b[1], rho[i]); bins.set(k, b); });
       let mx = 0; for (const [, [lo, hi]] of bins) mx = Math.max(mx, hi - lo);
-      return { value: mx, detail: `radial, ${bins.size} Messkreise à ${bw.toFixed(2)} mm` };
+      return { value: mx, detail: `radial, ${bins.size} measuring circles of ${bw.toFixed(2)} mm` };
     }
     case 'Symmetrie': {
       if (k0 === 'plane') return { value: 2 * Math.abs(dot(sub(m.center, D0.measured!.center), dirOf(D0))) };
@@ -367,7 +367,7 @@ function evalDatumControl0(c: Control, feats: Map<number, Feature>, ctx: EvalCtx
       const r = Math.max(Math.abs(m.maxPos), Math.abs(m.maxNeg));
       let dd = norm(sub(loc, b));
       if (f.type === 'Ebene') dd = Math.abs(dot(sub(loc, b), unit(dirLocal(F, dirOf(f)))));
-      return { value: 2 * (r + dd), detail: 'obere Schranke: 2·(max. Formabw. + Lageabw. des Mittelpunkts)' };
+      return { value: 2 * (r + dd), detail: 'upper bound: 2 × (max form deviation + location deviation of the centre)' };
     }
   }
 }

@@ -100,8 +100,11 @@ try {
   const box = await back.boundingBox();
   if (!box || box.y < 0 || box.y > 844) fail('A6 Rückseiten ausblenden is outside the phone viewport');
   await back.click();
-  const on = await page.evaluate(() => window.__app.interior.backHide === true && !!document.querySelector('#view-gear [data-mode="plane"]'));
-  if (!on) fail('A6 toggle did not turn back-face hiding on, or the section buttons are missing');
+  const on = await page.evaluate(() => window.__app.interior.backHide === true);
+  if (!on) fail('A6 toggle did not turn back-face hiding on');
+  const sectionButtons = await page.locator('#view-gear [data-mode], #opts-dlg [data-mode]').count();
+  if (sectionButtons) fail('section controls are still in the UI');
+  console.log('section UI hidden until reworked');
   await page.evaluate(() => window.__app.setBackHide(false));
   await page.setViewportSize({ width: 1400, height: 900 });
 

@@ -1,5 +1,7 @@
 # MessWerk 3D — agent notes
 
+All UI text and documentation is English only.
+
 This Cursor Origin repository is the only source of truth. The former GitHub repository `deanosaurus89/messwerk-3d` is abandoned: the GitHub account is suspended, and by the owner's decision nothing is pushed to GitHub. Do not add a GitHub remote, do not push a `gh-pages` branch, and do not keep a parallel GitHub copy.
 
 ## Hosting

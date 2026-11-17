@@ -1,11 +1,11 @@
-# Beispielteile (mit der App ausgeliefert)
+# Sample parts shipped with the app
 
-**Start › Beispiel laden** zeigt genau diese drei Teile:
+**Home › Load sample** shows exactly these three parts:
 
-| Datei | Teil | Download (gzip) |
+| File | Part | Download (gzip) |
 |---|---|---|
-| `formdemo.stl.gz` | Form deviation demo (Standard beim ersten Start) | 8,6 MB |
-| `multifeature.stl.gz` | Multi-Feature plate (realer Scan) | 7,8 MB |
-| `cad-sample.igs.gz` | CAD-Flächenmodell (IGES, 138 Faces) | 1,0 MB |
+| `formdemo.stl.gz` | Form deviation demo (default on first start) | 8.6 MB |
+| `multifeature.stl.gz` | Multi-Feature plate (real scan) | 7.8 MB |
+| `cad-sample.igs.gz` | CAD surface model (IGES, 138 faces) | 1.0 MB |
 
-Weitere Netze (Beispielteil, Flansch, Islands-Demo, Prüfplatte, Freiform) liegen nur lokal unter `tests/fixtures/samples/` und sind nicht Teil der Veröffentlichung.
+Further meshes (training block, shaft/flange, islands demo, and the scan-like test parts) live only under `tests/fixtures/samples/` and are not part of the published app.

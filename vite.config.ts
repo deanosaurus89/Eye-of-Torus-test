@@ -28,7 +28,7 @@ function manualChunks(id: string): string | undefined {
 export default defineConfig({
   plugins: [versionJson],
   base: publicBase(),
-  define: { __BUILD__: JSON.stringify({ version, rev, date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' }) },
+  define: { __OFFLINE__: 'false', __BUILD__: JSON.stringify({ version, rev, date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' }) },
   resolve: {
     // The published `three` entry is one prebundled file, so any import pulls the renderer.
     // The source graph tree-shakes: the app keeps one three chunk, workers only the math they use.

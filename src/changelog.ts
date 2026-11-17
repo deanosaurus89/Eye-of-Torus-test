@@ -7,11 +7,15 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.70.1', date: '2026-11-17', items: [
+    'The whole interface and the in-app documentation are English. Hide back faces stays in the view menu. Section plane and section box are hidden until that feature is reworked. Quickstart stays on Home and Help, and is no longer in the view menu. The view menu is compact so it fits a desktop screen without scrolling. Internal feature names in project files are unchanged.',
+    'npm run build:offline writes a separate single-file test build without OpenCascade. The regular web build still includes it.',
+  ] },
   { version: '2026.0.70', date: '2026-11-17', items: [
-    'Quickstart. A short German guide (Start and Help › Quickstart, also in the ⚙ menu) with screenshots: import, features, constructions, distance and angle, the view including back faces and the section, tolerances, and measured size limits. An empty project can offer it once; it can be closed and opened again. The app still runs only in the browser.',
+    'Quickstart. A short guide (Start and Help › Quickstart, also in the ⚙ menu) with screenshots: import, features, constructions, distance and angle, the view including back faces and the section, tolerances, and measured size limits. An empty project can offer it once; it can be closed and opened again. The app still runs only in the browser.',
   ] },
   { version: '2026.0.69', date: '2026-11-17', items: [
-    'Innenansicht bei umschließenden Scans. The view menu (and Options › Display) has Rückseiten ausblenden: back faces of the scan are not drawn, so a room can be seen from outside. Schnittebene and Schnittbox cut the scan and the CAD model from any side. Picking lands on the surface that is still visible. Fits and Prüfmerkmale are unchanged; the section is not saved into the measurement.',
+    'Interior view of an enclosing scan. The view menu (and Options › Display) has Hide back faces: back faces of the scan are not drawn, so a room can be seen from outside. Section plane and Section box cut the scan and the CAD model from any side. Picking lands on the surface that is still visible. Fits and check features are unchanged; the section is not saved into the measurement.',
   ] },
   { version: '2026.0.68.1', date: '2026-11-13', items: [
     'A construction or derived-feature error from a project file is escaped before it is written into the feature tree, so it cannot break out of the title attribute.',
@@ -20,20 +24,20 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     'OpenCascade ships with the app again. Glue and wasm load from this origin only, and only on the first CAD import, trim, retess or export. The app does not contact a CDN. If the local files fail to load, the app says so.',
   ] },
   { version: '2026.0.67', date: '2026-11-13', items: [
-    'Veröffentlichungspaket. OpenCascade (glue and wasm, 2.0.0-beta.b5ff984) is downloaded from a pinned CDN only when a CAD file is imported, trimmed, retessellated or exported. It is not in the build. If the download fails, the app says so.',
+    'Publish pack. OpenCascade (glue and wasm, 2.0.0-beta.b5ff984) is downloaded from a pinned CDN only when a CAD file is imported, trimmed, retessellated or exported. It is not in the build. If the download fails, the app says so.',
     'The geometry and mesh-edit workers no longer carry a second and third copy of three.js. The main bundle is split into three.js, the BVH, and the app. The tester checklist is no longer part of the shipped app.',
   ] },
   { version: '2026.0.66', date: '2026-11-13', items: [
-    'Beispielteile reduziert für Veröffentlichung. Load sample keeps three parts: Form deviation demo, Multi-Feature plate, and the CAD surface model. The training block, shaft/flange and islands demo are no longer shipped.',
+    'Fewer sample parts in the published app. Load sample keeps three parts: Form deviation demo, Multi-Feature plate, and the CAD surface model. The training block, shaft/flange and islands demo are no longer shipped.',
   ] },
   { version: '2026.0.65', date: '2026-11-13', items: [
-    'Veröffentlichungsfähigkeit/Sicherheit, keine Funktionsänderung. The two large test scans are no longer in git, so the publish pack does not grow them back. The training sample is stored gzipped.',
+    'Ready to publish, no change to measurement. The two large test scans are no longer in git, so the publish pack does not grow them back. The training sample is stored gzipped.',
     'Names and labels that are written into the page are escaped. A stored name cannot carry tags. A check fails if a new name or label is interpolated into HTML without esc().',
     'An uncompressed STL, PLY or OBJ uses the same 512 MB ceiling as a gzip or project zip after unpacking (compressed input is limited to 200 MB). A larger file is refused with a clear message.',
   ] },
   { version: '2026.0.64', date: '2026-11-12', items: [
     'Creating an angle is steadier. The sector has a dead zone on the legs so it does not flicker, and the arc follows the cursor in the view plane with no size cap, including off the part. A click or Enter keeps the sector you see; Esc cancels.',
-    'The sector on screen is the angle type in the dialog (acute, 180−x, 360−x) and the one Prüfmerkmal that is created. The dialog buttons follow the preview.',
+    'The sector on screen is the angle type in the dialog (acute, 180−x, 360−x) and the one check feature that is created. The dialog buttons follow the preview.',
     'An angle has exactly one ticked check feature, like a distance. Switching it in Control Properties switches the arc and the value. Older projects keep the first ticked angle control.',
     'The dimension label shows that check feature. Switching Distance 3D to Distance Z, or an angle to 180−x, changes the label text as well as the picture. Nothing from creation is left behind.',
     'After you pick a dimension plane, dragging the distance keeps that plane and drops the offset from the previous one. Until you pick one, creation still follows the view.',
@@ -156,10 +160,10 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     'CAD nominal: recognition can be confirmed with Create nominal (and ✓). The feature is added to the tree with its orientation stored. Fit criterion and the normal angle are not on this path; brush radius stays. Surface and curve features both confirm. Intersecting two nominal planes creates a nominal line that depends on them.',
   ] },
   { version: '2026.0.45', date: '2026-10-28', items: [
-    'New project clears the whole scene: features, annotations, CAD reference, data object and overlays. A label left on screen after Neues Projekt (seen on iOS) is removed with the rest.',
+    'New project clears the whole scene: features, annotations, CAD reference, data object and overlays. A label left on screen after New project (seen on iOS) is removed with the rest.',
     'CAD opacity is separate from the data object and starts opaque. The gear above the view cube has a Data object control and a CAD control; the same split is in the View ribbon, the CAD context menu and the dialog (Options, polygon model, CAD).',
     'CAD nominal: a click highlights the recognised geometry, then ✓ creates it. Auto follows the hit (CAD → Soll, polygon → Ist); Advanced can still force one side. Forcing Soll no longer falls through to a scan fit. Freeform is not an Auto result — only an explicit Freeform type. The CAD-Soll panel has no brush radius, fit criterion or other scan parameters.',
-    'Tree groups: Datenobjekte, Referenzobjekte, Merkmale (coordinate systems, curves and reports stay). CAD faces sit under the reference object and start collapsed.',
+    'Tree groups: Data, Reference, Features (coordinate systems, curves and reports stay). CAD faces sit under the reference object and start collapsed.',
     'Surface boundary on a scan is the triangle edges of the selection, slightly darker than the fill. The smoothed outline is gone. Cylinder, cone, sphere and torus: Boundary from Geometry | Points is active again and shown in the create dialog. Geometry is the analytic fit (full wall or frustum); Points is the clicked selection. Dismissing an island closes that opening in the geometry. Boundary exclusion distance and boundary smoothing stay greyed out on a scan.',
   ] },
   { version: '2026.0.44', date: '2026-10-28', items: [

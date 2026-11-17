@@ -18,7 +18,10 @@ function parDecimate(req: Extract<PolyReq, { op: 'decimate' }>, onProgress: (t: 
   if (K === 1) return Promise.resolve(decimate(req.mesh, { ...o, onProgress, progressEvery: 5000 }));
   const fr = new Float64Array(K), tr = new Float64Array(K); const ws: Worker[] = [];
   return decimateParallel(req.mesh, o, K, (c, j) => new Promise<DecimateResult>((res, rej) => {
-    const w = new Worker(new URL('./polyworker.ts', import.meta.url), { type: 'module' }); ws.push(w); tr[j] = c.indices.length / 3;
+    let w: Worker;
+    try { w = new Worker(new URL('./polyworker.ts', import.meta.url), { type: 'module' }); }
+    catch { res(decimate(c, { tol: req.tol, maxNormalDeg: req.normalDeg, featureDeg: req.featureDeg, maxEdge: req.maxEdge, minAngleDeg: req.minAngle })); return; }
+    ws.push(w); tr[j] = c.indices.length / 3;
     w.onmessage = (ev) => { const d = ev.data; if (d.progress) { tr[j] = d.progress.tris;
         const t = tr.reduce((a, b) => a + b, 0); const f = Math.min(1, (nt - t) / (0.9 * nt)); onProgress(t, 0, { frac: 0.95 * f, step: 1, steps: 2, label: `Reduction ×${K} threads: ${Math.round(t).toLocaleString('en-US')} △` }); return; }
       w.terminate(); if (d.error) rej(new Error(d.error)); else res(d.result); };

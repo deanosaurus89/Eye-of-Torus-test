@@ -12,6 +12,7 @@ import { initCtxPanel, setCtx, CtxSpec } from '../ctxpanel';
 import { initLayout, setPaneOpen, paneOpen, initPanelsMenu, showAllPanes } from '../layout';
 
 import { docsHtml } from '../docs';
+import { offlineSampleIndex } from '../offline/embed';
 
 import { provenanceOf, hardParentsOf, dependentsOf } from '../core/provenance';
 
@@ -358,6 +359,7 @@ MW.$('#file').onchange = async (e) => {
   if (hit.kind === 'reject') { MW.toast(tt(hit.reason)); return; }
   const named = nameForFormat(f.name, hit.format);
   if (hit.kind === 'reference' || importTarget(named) === 'reference') {
+    if (__OFFLINE__) { MW.toast('CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.'); return; }
     await cadOpen(new File([bytes], named));
     MW.status(tt('CAD reference imported: {0}. It is under Reference, not the measured mesh.', named));
     return;
@@ -1076,16 +1078,20 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
   const g = document.createElement('div'); g.id = 'view-gear';
   g.innerHTML = `<button class="vg-btn" title="${tt('View')}" aria-label="${tt('View menu')}">⚙</button><div class="vg-menu">
     <button data-vg="center">⌖ ${tt('Center')}</button><button data-vg="fit">⤢ ${tt('Fit all')}</button>
-    <div class="vg-sub"><button data-vg="trans" title="${tt('Data object transparency. Separate from the CAD model. Same switch as Analyze and Home › Options.')}">◌ ${tt('Data object')}</button>
-    <label class="vg-amt" title="${tt('How transparent the data object is (5–95 %).')}">${tt('Transparency [%]')} <input id="vg-trans" type="range" min="5" max="95" step="5" value="${MW.viewTrans.amt}"></label></div>
-    <div class="vg-sub"><button data-vg="cadtrans" title="${tt('CAD model transparency. Separate from the data object. Default is opaque.')}">◌ ${tt('CAD model')}</button>
-    <label class="vg-amt" title="${tt('How transparent the CAD model is (5–95 %).')}">${tt('Transparency [%]')} <input id="vg-cad-trans" type="range" min="5" max="95" step="5" value="${MW.cadTrans.amt}"></label></div>
+    <div class="vg-sub vg-pair"><button data-vg="trans" title="${tt('Data object transparency. Separate from the CAD model. Same switch as Analyze and Home › Options.')}">◌ ${tt('Data object')}</button>
+    <label class="vg-amt" title="${tt('How transparent the data object is (5–95 %).')}"><input id="vg-trans" type="range" min="5" max="95" step="5" value="${MW.viewTrans.amt}"></label></div>
+    <div class="vg-sub vg-pair"><button data-vg="cadtrans" title="${tt('CAD model transparency. Separate from the data object. Default is opaque.')}">◌ ${tt('CAD model')}</button>
+    <label class="vg-amt" title="${tt('How transparent the CAD model is (5–95 %).')}"><input id="vg-cad-trans" type="range" min="5" max="95" step="5" value="${MW.cadTrans.amt}"></label></div>
     ${MW.interiorHtml()}
+    <div class="vg-sub">
     <button data-vg="prims" data-vt="prims">◎ ${tt('Geometries')}</button><button data-vg="labels" data-vt="labels">🏷 ${tt('Annotations')}</button><button data-vg="relabel" title="${tt('Reset annotation positions: dragged (pinned 🔒) annotations go back to automatic placement – the selected features only, or all if nothing is selected')}">↺ ${tt('Reset positions')}</button>
     <button data-vg="spread" data-vt="aspread" title="${tt('Maximize: spread annotations so more of them fit on screen without covering each other. A label you have dragged stays where you put it.')}">⤢ ${tt('Maximize')}</button>
     <button data-vg="grid" data-vt="agrid" title="${tt('Grid: snap annotations onto a screen raster. A label you have dragged stays fixed and is not moved onto the grid.')}">⊞ ${tt('Grid')}</button>
+    </div>
+    <div class="vg-sub">
     <button data-vg="zone" title="${tt('Show the extraction zone of the feature whose dialog is open (global preference, remembered)')}">⬚ ${tt('Extraction zone')}</button><button data-vg="wire" data-vt="wire">▦ ${tt('Mesh edges')}</button><button data-vg="curves" data-vt="curves" class="on">〰 ${tt('Curves/CAD edges')}</button>
-    <button data-vg="opts">⚙ ${tt('Options …')}</button><button data-vg="qs">? ${tt('Quickstart')}</button></div>`;
+    <button data-vg="opts">⚙ ${tt('Options …')}</button>
+    </div></div>`;
   g.addEventListener('pointerdown', (e) => e.stopPropagation());
   g.querySelector<HTMLButtonElement>('.vg-btn')!.onclick = () => { g.classList.toggle('open'); MW.placeGear(); };
   g.addEventListener('mouseenter', () => MW.placeGear());
@@ -1093,7 +1099,7 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
   g.querySelector('[data-vg="cadtrans"]')!.classList.toggle('on', MW.cadTrans.on);
   g.querySelectorAll<HTMLButtonElement>('[data-vg]').forEach((b) => (b.onclick = () => { const a = b.dataset.vg;
     if (a === 'center') MW.centerOn(); else if (a === 'iso') MW.viewer.view('iso'); else if (a === 'fit') { MW.viewer.view('fit'); MW.status(tt('Fitted to view.')); }
-    else if (a === 'wire') MW.toggleWire(); else if (a === 'prims') MW.$('#btn-toggle-prims').click(); else if (a === 'labels') MW.$('#btn-toggle-labels').click(); else if (a === 'relabel') MW.resetLabelPositions(); else if (a === 'spread') MW.setAnnotLayout('spread'); else if (a === 'grid') MW.setAnnotLayout('grid'); else if (a === 'zone') MW.setShowZone(!MW.showZone); else if (a === 'trans') MW.setViewTrans(!MW.viewTrans.on); else if (a === 'cadtrans') MW.setCadTrans(!MW.cadTrans.on); else if (a === 'opts') MW.openOptions(); else if (a === 'qs') MW.showQuickstart(); else MW.toggleCurves();
+    else if (a === 'wire') MW.toggleWire(); else if (a === 'prims') MW.$('#btn-toggle-prims').click(); else if (a === 'labels') MW.$('#btn-toggle-labels').click(); else if (a === 'relabel') MW.resetLabelPositions(); else if (a === 'spread') MW.setAnnotLayout('spread'); else if (a === 'grid') MW.setAnnotLayout('grid'); else if (a === 'zone') MW.setShowZone(!MW.showZone); else if (a === 'trans') MW.setViewTrans(!MW.viewTrans.on); else if (a === 'cadtrans') MW.setCadTrans(!MW.cadTrans.on); else if (a === 'opts') MW.openOptions(); else MW.toggleCurves();
     if (a !== 'trans' && a !== 'cadtrans') g.classList.remove('open'); }));
   g.querySelector<HTMLInputElement>('#vg-trans')!.oninput = (e) => { e.stopPropagation(); MW.setViewTrans(MW.viewTrans.on, Number((e.target as HTMLInputElement).value)); };
   g.querySelector<HTMLInputElement>('#vg-cad-trans')!.oninput = (e) => { e.stopPropagation(); MW.setCadTrans(MW.cadTrans.on, Number((e.target as HTMLInputElement).value)); };
@@ -1165,7 +1171,7 @@ MW.autoTimer = 0;
     const p = await idbGet('project');
     if (!p && !MW.state.data && !new URLSearchParams(location.search).has('nodemo')) {
       // first start / no saved project: load the default demo model (formdemo)
-      try { MW.samples ??= await (await fetch('./samples/index.json')).json(); const d = MW.samples!.find((s) => s.default); if (d && !MW.state.data) await MW.loadSample(d); } catch { /* offline */ }
+      try { MW.samples ??= offlineSampleIndex() ?? await (await fetch('./samples/index.json')).json(); const d = MW.samples!.find((s) => s.default); if (d && !MW.state.data) await MW.loadSample(d); } catch { /* offline */ }
       MW.maybeQuickstart();
     }
     if (p && !MW.state.data) {

@@ -194,7 +194,7 @@ function tiltAxis(d0: Vec3, a: number, b: number): Vec3 {
 
 // ---------------------------------------------------------------- Zylinder
 export function fitCylinder(p: Vec3[], axisHint: Vec3): FitResult {
-  if (p.length < 5) throw new Error('Zylinder: mindestens 5 Punkte');
+  if (p.length < 5) throw new Error('Cylinder: at least 5 points');
   const d0 = unit(axisHint);
   const c0 = centroid(p);
   const [u, v] = basis(d0);
@@ -228,7 +228,7 @@ export function canonical(d: Vec3): Vec3 {
 
 // ---------------------------------------------------------------- Kegel
 export function fitCone(p: Vec3[], nrm: Vec3[]): FitResult {
-  if (p.length < 6) throw new Error('Kegel: mindestens 6 Punkte');
+  if (p.length < 6) throw new Error('Cone: at least 6 points');
   let d0 = axisFromNormals(nrm, true).axis;
   // Spitze: n_i·(p_i - A) = 0  ->  (Σ n nᵀ) A = Σ n nᵀ p
   const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0];
@@ -278,7 +278,7 @@ function stadium(x: number, y: number, cx: number, cy: number, th: number, h: nu
 /** Langloch: Wandpunkte in Ebene ⟂ Achse projizieren, Stadion-Kontur fitten.
  *  Länge = Gesamtlänge inkl. Radien, Breite = 2r. */
 export function fitSlot(p: Vec3[], axis: Vec3): FitResult {
-  if (p.length < 8) throw new Error('Langloch: mindestens 8 Punkte');
+  if (p.length < 8) throw new Error('Slot: at least 8 points');
   const n = canonical(unit(axis));
   const c0 = centroid(p);
   const [u, v] = basis(n);

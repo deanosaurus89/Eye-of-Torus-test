@@ -86,13 +86,13 @@ describe('2026.0.58 angle in the dimension plane', () => {
 });
 
 describe('2026.0.58 calculation notes are in the repo and the help source', () => {
-  it('ships the German rules and an in-app help section', () => {
+  it('ships the English rules and an in-app help section', () => {
     const doc = readFileSync(new URL('../docs/berechnung-abstand-winkel.md', import.meta.url), 'utf8');
-    expect(doc).toMatch(/Punkt–Punkt/);
-    expect(doc).toMatch(/Ebene–Ebene/);
-    expect(doc).toMatch(/Achse–Achse/);
+    expect(doc).toMatch(/Point to point/);
+    expect(doc).toMatch(/Plane to plane/);
+    expect(doc).toMatch(/Axis to axis/);
     expect(doc).toMatch(/180−x/);
-    expect(doc).toMatch(/Maßebene/);
+    expect(doc).toMatch(/Dimension plane/);
     const help = readFileSync(new URL('../src/docs.ts', import.meta.url), 'utf8');
     expect(help).toContain("id: 'distance'");
     expect(help).toMatch(/dimension plane/);

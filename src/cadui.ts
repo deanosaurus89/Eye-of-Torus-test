@@ -12,6 +12,7 @@ import { SURFACE_HIGHLIGHT } from './core/nominalui';
 import { materialForOpacity } from './core/cadview';
 import { resolveTess, type TessTol } from './cad/tesspolicy';
 import { assignMwApp } from './app/appapi';
+const OFFLINE_CAD_NOTE = 'CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.';
 
 class CadEngine {
   private w: Worker | null = null; private seq = 0;
@@ -28,7 +29,7 @@ class CadEngine {
     this.pending.clear(); this.w?.terminate(); this.w = null; this.seq = 0;
   }
   call<T = any>(req: CadReq, prog?: (t: string) => void, tr: Transferable[] = []): Promise<T> { if (!this.w) this.make(); const id = ++this.seq;
-    progressBegin(req.op === 'load' ? 'CAD laden' : req.op === 'retess' ? 'CAD tessellate' : req.op === 'apply' ? 'CAD beschneiden' : 'CAD exportieren');
+    progressBegin(req.op === 'load' ? 'Loading CAD' : req.op === 'retess' ? 'CAD tessellate' : req.op === 'apply' ? 'Trimming CAD' : 'Exporting CAD');
     return new Promise<T>((res, rej) => { this.pending.set(id, { res, rej, prog }); this.w!.postMessage({ id, req }, tr); }).finally(progressEnd); }
 }
 
@@ -220,6 +221,7 @@ export async function cadRetess(tol: TessTol) {
   cad.busy = false; X.renderDialog();
 }
 export async function cadOpen(file: File) {
+  if (__OFFLINE__) { X.toast(OFFLINE_CAD_NOTE); return; }
   const t0 = performance.now(); cad.busy = true; document.body.classList.add('busy');
   try {
     const bytes = new Uint8Array(await file.arrayBuffer()); const first = !eng.loaded;
@@ -240,7 +242,7 @@ function setTool(t: Tool) {
   if (cad.tool && cad.tool !== 'export' && !cad.sel.size) X.toast('Select face(s) first – then ' + (cad.tool === 'offset' ? 'enter the distance' : 'draw in the view') + '.');
   else if (cad.tool === 'cut') X.toast('Cut line: tap points, “Done” (or double-click), then tap the side to remove.');
   else if (cad.tool === 'circle') X.toast('Island circle: tap center and boundary point.');
-  else if (cad.tool === 'rect') X.toast('Insel Rechteck: zwei Ecken antippen.');
+  else if (cad.tool === 'rect') X.toast('Island rectangle: tap two corners.');
   if (X.isPhone()) X.togglePanel('dialog', cad.tool === 'offset' || cad.tool === 'export');
   X.renderDialog();
 }
@@ -414,7 +416,7 @@ export function initCad(ctx: CadCtx) {
     else if (e.key === 'Enter' && cad.tool === 'cut' && cutStage === 'draw') closeLine(); // same as ✓ / right-click
   }, true);
   const inp = $('#cad-file') as HTMLInputElement; inp.onchange = () => { const f = inp.files?.[0]; if (f) cadOpen(f); inp.value = ''; };
-  document.querySelectorAll<HTMLButtonElement>('[data-cadtool]').forEach((b) => (b.onclick = () => { if (!cad.faces.length) { X.toast('Open a STEP or IGES file first.'); return; } cutStage = 'draw'; setTool(b.dataset.cadtool as Tool); }));
+  document.querySelectorAll<HTMLButtonElement>('[data-cadtool]').forEach((b) => (b.onclick = () => { if (__OFFLINE__) { X.toast(OFFLINE_CAD_NOTE); return; } if (!cad.faces.length) { X.toast('Open a STEP or IGES file first.'); return; } cutStage = 'draw'; setTool(b.dataset.cadtool as Tool); }));
   $('#btn-cad-undo').onclick = () => cadUndo();
   $('#btn-cad-reset').onclick = async () => { if (!cad.ops.length) return; snapshot(); cad.ops = []; await apply(); };
   $('#btn-cad-all').onclick = () => { const all = cad.sel.size < cad.faces.filter((f) => f.visible).length; cad.sel = new Set(all ? cad.faces.filter((f) => f.visible).map((f) => f.id) : []); cadPaint(); X.renderTree(); X.renderDialog(); };

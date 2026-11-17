@@ -69,8 +69,8 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: CadReq }>) => {
       r = { changed, errors };
     } else {
       const o = oc; const list = req.faces.map((i) => cache.get(i)?.shape ?? orig[i]);
-      prog(`${req.fmt === 'step' ? 'STEP' : 'IGES'} schreiben …`, { step: 1, steps: 2 }); const bytes = C.writeCAD(o, list, req.fmt);
-      prog('Prüfung: wieder einlesen …', { step: 2, steps: 2 });
+      prog(`Writing ${req.fmt === 'step' ? 'STEP' : 'IGES'} …`, { step: 1, steps: 2 }); const bytes = C.writeCAD(o, list, req.fmt);
+      prog('Check: reading the file back …', { step: 2, steps: 2 });
       // Prüfung: wieder einlesen, Fläche und Gültigkeit vergleichen
       const back = C.readCAD(o, bytes, req.fmt === 'step' ? 'x.stp' : 'x.igs');
       const want = list.reduce((s, x) => s + C.area(o, x), 0), got = C.area(o, back);

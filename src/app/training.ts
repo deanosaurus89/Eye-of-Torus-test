@@ -131,6 +131,7 @@ import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalAtPo
 
 import { edgeWindowMm } from '../ui/cadpick';
 import type { FitMode, DimComp, DistMode, ConMode, AnchorMode, Mode, FitParamsUI, FeatureView, PreviewAux, Preview, V3, CurveView, PeTool, SampleInfo, AnKind, CposView, AnResult, DialogProvider, PointMark, CsField } from './types';
+import { offlineSampleIndex } from '../offline/embed';
 import { MW } from './mw';
 import { assignMwApp } from './appapi';
 
@@ -156,7 +157,7 @@ MW.hitAt = function hitAt(p: Vec3, n: Vec3): Hit | null {
 MW.ensureSample = async function ensureSample() {
   const n = MW.state.data?.name ?? '';
   if (n.startsWith('beispielteil') || n.startsWith('formdemo')) return;
-  if (!MW.samples) MW.samples = await (await fetch('./samples/index.json')).json();
+  if (!MW.samples) MW.samples = offlineSampleIndex() ?? await (await fetch('./samples/index.json')).json();
   const s = MW.samples!.find((x) => x.key === 'beispielteil') ?? MW.samples!.find((x) => x.default);
   if (s) await MW.loadSample(s);
 }

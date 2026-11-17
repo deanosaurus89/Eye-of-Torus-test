@@ -170,11 +170,11 @@ MW.saveProject = async function saveProject() {
   const file = new File([bin as BlobPart], name, { type: 'application/octet-stream' });
   const nav = navigator as any;
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) && nav.canShare?.({ files: [file] })) {
-    try { await nav.share({ files: [file], title: name }); MW.markClean(); MW.toast(`✔ ${name} geteilt/gesichert`); return; } catch (e: any) { if (e?.name === 'AbortError') return; }
+    try { await nav.share({ files: [file], title: name }); MW.markClean(); MW.toast(`✔ ${name} shared`); return; } catch (e: any) { if (e?.name === 'AbortError') return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  MW.markClean(); MW.toast(`✔ Projekt gespeichert: ${name} (${(bin.length / 1048576).toFixed(1)} MB)`);
+  MW.markClean(); MW.toast(`✔ Project saved: ${name} (${(bin.length / 1048576).toFixed(1)} MB)`);
 }
 
 /** Existing projects may have several distance or angle controls ticked. Keep the first and show it. */
@@ -259,7 +259,7 @@ MW.scheduleAutosave = function scheduleAutosave() {
     try {
       const b = MW.featureIndexBlob();
       await idbSet('project', { meshKey: MW.meshKey, savedAt: new Date().toISOString(), json: MW.projectJSON(), idxOffsets: b.offsets, idxData: b.data, features: MW.state.features.length });
-      MW.$('#autosave').textContent = 'Autosave ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      MW.$('#autosave').textContent = 'Autosave ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     } catch (e) { console.warn('Autosave failed', e); }
   }, 1500);
 }
@@ -269,5 +269,5 @@ MW.restoreLast = async function restoreLast() {
   if (!p || !m || p.meshKey !== m.key) { MW.toast('No saved project found.'); return; }
   await MW.applyProject(p.json, { positions: m.positions, indices: m.indices }, { offsets: p.idxOffsets, data: p.idxData });
   MW.$('#restore-bar').classList.add('hidden');
-  MW.toast(`✔ Letztes Projekt wiederhergestellt (${p.features} Merkmale)`);
+  MW.toast(`✔ Last project restored (${p.features} features)`);
 }

@@ -132,6 +132,8 @@ import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalAtPo
 
 import { edgeWindowMm } from '../ui/cadpick';
 import type { FitMode, DimComp, DistMode, ConMode, AnchorMode, Mode, FitParamsUI, FeatureView, PreviewAux, Preview, V3, CurveView, PeTool, SampleInfo, AnKind, CposView, AnResult, DialogProvider, PointMark, CsField } from './types';
+import { offlineSampleBytes, offlineSampleIndex } from '../offline/embed';
+const OFFLINE_CAD_NOTE = 'CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.';
 import { MW } from './mw';
 
 
@@ -140,21 +142,27 @@ MW.loadSample = async function loadSample(s: SampleInfo) {
   MW.$('#sample-dialog').classList.add('hidden');
   MW.status(`${tt('Loading')} ${s.name} (${(s.bytes / 1048576).toFixed(1)} MB) …`); MW.$('#busy').classList.remove('hidden');
   try {
-    const r = await fetch('./samples/' + s.file); if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (s.cad && __OFFLINE__) { MW.toast(OFFLINE_CAD_NOTE); return; }
+    const embedded = offlineSampleBytes(s.file);
+    const raw = embedded
+      ? embedded.buffer.slice(embedded.byteOffset, embedded.byteOffset + embedded.byteLength) as ArrayBuffer
+      : await (async () => { const r = await fetch('./samples/' + s.file); if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })();
     if (s.cad) { // CAD sample: gzip → IGES/STEP into the CAD trimming module
-      let b = new Uint8Array(await r.arrayBuffer()); if (b[0] === 0x1f && b[1] === 0x8b) b = safeGunzip(b, 'CAD sample');
+      let b = new Uint8Array(raw); if (b[0] === 0x1f && b[1] === 0x8b) b = safeGunzip(b, 'CAD sample');
       await cadOpen(new File([b as any], s.file.replace(/\.gz$/, ''))); document.querySelector<HTMLElement>('.tab[data-tab="nuetz"]')?.click();
-    } else await MW.loadBuffer(s.file, await r.arrayBuffer());
+    } else await MW.loadBuffer(s.file, raw);
   } catch (e: any) { MW.toast('Sample could not be loaded: ' + e.message); } finally { MW.$('#busy').classList.add('hidden'); }
 }
 
 MW.openSamples = async function openSamples() {
   const d = MW.$('#sample-dialog');
-  if (!MW.samples) { try { MW.samples = await (await fetch('./samples/index.json')).json(); } catch { MW.samples = []; } }
+  if (!MW.samples) { try { MW.samples = offlineSampleIndex() ?? await (await fetch('./samples/index.json')).json(); } catch { MW.samples = []; } }
   const std = MW.samples!.find((s) => s.key === 'beispielteil') ?? MW.samples!.find((s) => s.default);
   if (MW.tour && std) { MW.loadSample(std); return; } // Trainingsmodus: Beispielteil, sonst das Standard-Demoteil
+  const cadNote = __OFFLINE__ ? `<p class="note">${esc(OFFLINE_CAD_NOTE)}</p>` : '';
   d.innerHTML = `<div class="rv-head"><b>${tt('Load sample part')}</b><span class="note">${tt('Demo measurement data (scan/CT-like) – nominal geometry in samples/*.json')}</span><span style="flex:1"></span><button class="btn" id="sd-close" title="${tt('Close')}">✕</button></div>
-    <div class="sd-grid">${MW.samples!.filter((s) => !s.hidden).map((s) => `<button class="sample-card" data-key="${s.key}"><img src="./samples/${s.thumb}" alt="" loading="lazy"><span class="sc-t">${esc(s.name)}</span>
+    ${cadNote}
+    <div class="sd-grid">${MW.samples!.filter((s) => !s.hidden).map((s) => `<button class="sample-card" data-key="${s.key}"><img src="${s.thumb.startsWith('data:') ? s.thumb : `./samples/${s.thumb}`}" alt="" loading="lazy"><span class="sc-t">${esc(s.name)}</span>
       <span class="sc-d">${esc(s.description)}</span><span class="sc-m">${s.kind} · ${(s.triangles / 1000).toFixed(0)} k ${tt('triangles')} · ${(s.bytes / 1048576).toFixed(1)} MB</span></button>`).join('')}</div>`;
   d.classList.remove('hidden');
   (MW.$('#sd-close') as HTMLButtonElement).onclick = () => d.classList.add('hidden');

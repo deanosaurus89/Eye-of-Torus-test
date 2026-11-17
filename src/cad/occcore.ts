@@ -28,7 +28,7 @@ export function readCAD(oc: OC, bytes: Uint8Array, name: string): any {
   const ext = name.toLowerCase().split('.').pop()!;
   const path = '/in.' + ext; oc.FS.writeFile(path, bytes);
   const isStep = ext === 'stp' || ext === 'step';
-  if (!isStep && ext !== 'igs' && ext !== 'iges') throw new Error('Nur STEP (.stp/.step) oder IGES (.igs/.iges)');
+  if (!isStep && ext !== 'igs' && ext !== 'iges') throw new Error('Only STEP (.stp/.step) or IGES (.igs/.iges)');
   const r = isStep ? new oc.STEPControl_Reader_1() : new oc.IGESControl_Reader_1();
   const st = r.ReadFile(path); oc.FS.unlink(path);
   if (st !== oc.IFSelect_ReturnStatus.IFSelect_RetDone) throw new Error('File could not be read');
@@ -155,8 +155,8 @@ export function faceAnalytic(oc: OC, f: any): CadAnalytic {
 export function faceClass(oc: OC, f: any): { type: FaceType; detail: string } {
   const a = new oc.BRepAdaptor_Surface_2(f, true); const t = a.GetType(); const T = oc.GeomAbs_SurfaceType; a.delete?.();
   const map: [any, FaceType, string][] = [[T.GeomAbs_Plane, 'Ebene', ''], [T.GeomAbs_Cylinder, 'Zylinder', ''], [T.GeomAbs_Cone, 'Kegel', ''], [T.GeomAbs_Sphere, 'Kugel', ''], [T.GeomAbs_Torus, 'Torus', ''],
-    [T.GeomAbs_BSplineSurface, 'NURBS', 'B-Spline'], [T.GeomAbs_BezierSurface, 'NURBS', 'Bézier'], [T.GeomAbs_SurfaceOfRevolution, 'NURBS', 'Rotationsfläche'], [T.GeomAbs_SurfaceOfExtrusion, 'NURBS', 'Extrusionsfläche'], [T.GeomAbs_OffsetSurface, 'NURBS', 'Offsetfläche']];
-  const m = map.find((x) => x[0] === t) ?? [t, 'NURBS' as FaceType, 'Freiform'];
+    [T.GeomAbs_BSplineSurface, 'NURBS', 'B-Spline'], [T.GeomAbs_BezierSurface, 'NURBS', 'Bézier'], [T.GeomAbs_SurfaceOfRevolution, 'NURBS', 'Surface of revolution'], [T.GeomAbs_SurfaceOfExtrusion, 'NURBS', 'Extruded surface'], [T.GeomAbs_OffsetSurface, 'NURBS', 'Offset surface']];
+  const m = map.find((x) => x[0] === t) ?? [t, 'NURBS' as FaceType, 'Freeform'];
   return { type: m[1], detail: m[2] };
 }
 export function faceInfo(oc: OC, f: any, id: number): FaceInfo {
@@ -362,7 +362,7 @@ function compound(oc: OC, list: any[]): any { const c = new oc.TopoDS_Compound()
 function listOf(oc: OC, list: any[]): any { const l = new oc.TopTools_ListOfShape_1(); for (const s of list) l.Append_1(s); return l; }
 export function boolCut(oc: OC, sh: any, tools: any[]): any {
   const op = new oc.BRepAlgoAPI_Cut_1(); op.SetArguments(listOf(oc, [sh])); op.SetTools(listOf(oc, tools)); op.SetRunParallel?.(false); op.SetUseOBB?.(true); op.Build(pr(oc));
-  if (!op.IsDone()) throw new Error('Boolesche Operation fehlgeschlagen'); const r = op.Shape(); return r;
+  if (!op.IsDone()) throw new Error('Boolean operation failed'); const r = op.Shape(); return r;
 }
 /** Rohr (Radius d) um eine Kante als Werkzeug-Volumen. */
 export function edgeTube(oc: OC, e: any, d: number): any | null {
@@ -418,7 +418,7 @@ export function cutByLine(oc: OC, sh: any, pts: V3[], dir: V3, remove: V3): any 
   const b = base.slice(); if (b.length >= 2 && !closed) { const e0 = norm(sub(b[0], b[1])), e1 = norm(sub(b[b.length - 1], b[b.length - 2])); b[0] = add(b[0], e0, L); b[b.length - 1] = add(b[b.length - 1], e1, L); }
   const sheet = new oc.BRepPrimAPI_MakePrism_1(polyWire(oc, b, false), new oc.gp_Vec_4(2 * L * D[0], 2 * L * D[1], 2 * L * D[2]), false, true).Shape();
   const sp = new oc.BRepAlgoAPI_Splitter_1(); sp.SetArguments(listOf(oc, [sh])); sp.SetTools(listOf(oc, [sheet])); sp.SetFuzzyValue?.(1e-5); sp.Build(pr(oc));
-  if (!sp.IsDone()) throw new Error('Teilen fehlgeschlagen');
+  if (!sp.IsDone()) throw new Error('Split failed');
   const parts = faces(oc, sp.Shape()); if (parts.length < 2) return sh;
   // Teile auf der Seite des Klickpunkts (bezogen auf die Schnittfläche) entfernen
   const side = (q: number[]) => closed ? (insidePoly(b, D, q) ? 1 : -1) : sideOfSheet(b, D, q);
@@ -519,7 +519,7 @@ export function writeCAD(oc: OC, list: any[], fmt: 'step' | 'iges'): Uint8Array 
   if (fmt === 'step') {
     oc.Interface_Static.SetCVal('write.step.schema', 'AP214IS'); oc.Interface_Static.SetCVal('write.step.unit', 'MM');
     const w = new oc.STEPControl_Writer_1(); const st = w.Transfer(sh, oc.STEPControl_StepModelType.STEPControl_AsIs, true, pr(oc));
-    if (st !== oc.IFSelect_ReturnStatus.IFSelect_RetDone) throw new Error('STEP-Übertragung fehlgeschlagen');
+    if (st !== oc.IFSelect_ReturnStatus.IFSelect_RetDone) throw new Error('STEP transfer failed');
     w.Write('/out.stp'); const b = oc.FS.readFile('/out.stp'); oc.FS.unlink('/out.stp'); return b;
   }
   oc.Interface_Static.SetIVal('write.iges.brep.mode', 0);

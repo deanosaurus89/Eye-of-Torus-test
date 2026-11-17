@@ -1,6 +1,10 @@
 // In-app documentation (Help › Documentation). Images: screenshots of the built-in DEMO part only (public/docs).
 import { t as tt } from './i18n';
-const img = (f: string, cap: string, wide = false) => `<figure class="doc-fig${wide ? ' wide' : ''}"><img src="docs/${f}" alt="${cap}" loading="lazy" onerror="this.parentElement.remove()"><figcaption>${cap}</figcaption></figure>`;
+function docSrc(file: string): string {
+  const map = (globalThis as { __MW_DOCS?: Record<string, string> }).__MW_DOCS;
+  return map?.[file] ?? `docs/${file}`;
+}
+const img = (f: string, cap: string, wide = false) => `<figure class="doc-fig${wide ? ' wide' : ''}"><img src="${docSrc(f)}" alt="${cap}" loading="lazy" onerror="this.parentElement.remove()"><figcaption>${cap}</figcaption></figure>`;
 export const DOC_SECTIONS: { id: string; title: string; html: () => string }[] = [
   { id: 'start', title: 'Getting started', html: () => `<p>${tt('Home › Import loads a polygon model (STL, PLY, OBJ) or a point cloud (XYZ/TXT/ASC). Home › Load sample opens the demo part. Projects (.mw3d) contain mesh, features, controls and view.')}</p>
     ${img('overview.jpg', tt('Demo part with features, a distance annotation and the controls table'))}
@@ -27,7 +31,7 @@ export const DOC_SECTIONS: { id: string; title: string; html: () => string }[] =
       <li>${tt('Axis to axis: the shortest distance between the two lines. Parallel axes use the distance between them; skew axes use the common perpendicular. The value is the same number either way.')}</li>
       <li>${tt('Angle: the acute angle between the two directions (plane normal, or the axis of a line, slot, circle, cylinder or cone). A plane and a line use 90° minus the angle between the line and the normal. 180−x and 360−x are separate controls, each with its own nominal and deviation. The vertex of two planes is the point on their intersection closest to the two centroids, and the arc lies in the plane perpendicular to that line. A plane and an axis, or two axes, use the intersection or the common perpendicular. Dragging the arc sets the radius with no limit and picks the wedge under the pointer: the measured angle, the opposite vertical angle, or either adjacent 180−x. The vertex and the plane never move, and the arc does not jump. Both legs are solid lines through the vertex and can be pulled out past the arc. Drag the dot on the arc to slide the anchor; the annotation box follows on a leader, and the number stays on the arc. Alt, or a double-tap, keeps 360−x.')}</li>
     </ul>
-    <p>${tt('When the measured direction lies in the dimension plane, the dimension line has the length of that value. When it does not, the line shows the separation of the projected measured points and the label still shows the calculated value. Full detail, in German, is in docs/berechnung-abstand-winkel.md.')}</p>` },
+    <p>${tt('When the measured direction lies in the dimension plane, the dimension line has the length of that value. When it does not, the line shows the separation of the projected measured points and the label still shows the calculated value. Full detail is in docs/berechnung-abstand-winkel.md.')}</p>` },
   { id: 'csys', title: 'Coordinate systems', html: () => `<p>${tt('A coordinate system only defines the output frame for X/Y/Z values, positions, CSV and report (it is not an alignment of the mesh). Build it in Start ribbon › Coordinate Systems with the 3-2-1 principle:')}</p>
     <ol><li><b>${tt('Primary (level)')}</b>: ${tt('a plane normal or an axis (cylinder, cone, line, circle normal) defines the primary axis – fixes 2 rotations.')}</li>
     <li><b>${tt('Secondary (rotate)')}</b>: ${tt('a line/axis or plane normal, projected into the primary plane, defines the second axis – fixes the 3rd rotation. A circle/sphere/point gives the direction from the origin feature to its center.')}</li>

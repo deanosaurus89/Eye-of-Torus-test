@@ -253,6 +253,8 @@ MW.syncPrefsUI = function syncPrefsUI() {
 }
 
 // ------------------------------------------------------------------ Innenansicht (display only; not part of a measurement)
+/** Section plane and section box stay in code. The controls are hidden until the feature is reworked. */
+export const SECTION_UI = false;
 MW.interior = { backHide: false, mode: 'off', axis: 'Z', flip: false, t: 0.5, viewDir: null, box: [0, 0, 0, 1, 1, 1] };
 
 function lookDir(): [number, number, number] {
@@ -265,24 +267,25 @@ function lookDir(): [number, number, number] {
 MW.interiorHtml = function interiorHtml() {
   const names = ['−X', '+X', '−Y', '+Y', '−Z', '+Z'];
   const box = names.map((name, i) => `<label>${name} <input data-b="${i}" type="range" min="0" max="1000" step="1" value="${i < 3 ? 0 : 1000}"></label>`).join('');
-  return `<div class="vg-sec" data-interior>
-    <label class="vg-amt" title="${tt('Hide triangles whose back side faces the camera, on the scan only. A room scanned from the inside can be seen from outside. Off by default. Not stored in the measurement.')}"><input type="checkbox" data-back> ${tt('Rückseiten ausblenden')}</label>
-    <div class="vg-axes">
-      <button type="button" data-mode="off">${tt('Schnitt aus')}</button>
-      <button type="button" data-mode="plane">${tt('Schnittebene')}</button>
-      <button type="button" data-mode="box">${tt('Schnittbox')}</button>
+  const section = SECTION_UI ? `<div class="vg-axes">
+      <button type="button" data-mode="off">${tt('Section off')}</button>
+      <button type="button" data-mode="plane">${tt('Section plane')}</button>
+      <button type="button" data-mode="box">${tt('Section box')}</button>
     </div>
     <div data-plane>
       <div class="vg-axes">
         <button type="button" data-axis="X">X</button><button type="button" data-axis="Y">Y</button><button type="button" data-axis="Z">Z</button>
-        <button type="button" data-axis="view" title="${tt('Section along the current view direction. The direction stays put while you orbit, so you can look at the cut.')}">${tt('Blick')}</button>
+        <button type="button" data-axis="view" title="${tt('Section along the current view direction. The direction stays put while you orbit, so you can look at the cut.')}">${tt('View')}</button>
       </div>
       <label class="vg-amt">${tt('Position')} <input data-t type="range" min="0" max="1000" step="1" value="500"></label>
-      <button type="button" data-flip>${tt('Seite tauschen')}</button>
+      <button type="button" data-flip>${tt('Flip side')}</button>
     </div>
     <div data-box>${box}</div>
-    <button type="button" data-reset title="${tt('Turn the section off and put the plane and the box back to the full model. Back-face hiding is left as it is.')}">${tt('Zurücksetzen')}</button>
-    <p class="note">${tt('The section cuts the scan and the CAD model. It is this view only and is not saved into the measurement.')}</p>
+    <button type="button" data-reset title="${tt('Turn the section off and put the plane and the box back to the full model. Back-face hiding is left as it is.')}">${tt('Reset')}</button>
+    <p class="note">${tt('The section cuts the scan and the CAD model. It is this view only and is not saved into the measurement.')}</p>` : '';
+  return `<div class="vg-sec" data-interior>
+    <label class="vg-amt" title="${tt('Hide triangles whose back side faces the camera, on the scan only. A room scanned from the inside can be seen from outside. Off by default. Not stored in the measurement.')}"><input type="checkbox" data-back> ${tt('Hide back faces')}</label>
+    ${section}
   </div>`;
 };
 
