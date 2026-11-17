@@ -341,7 +341,7 @@ MW.brushAt = async function brushAt(h: Hit) {
     const r = await MW.engine.call<any>({ op: 'brush', center: h.point, radius: MW.state.opts.brush, facing: h.normal });
     const stroke = MW.brushUndo[MW.brushUndo.length - 1] ?? [];
     const ch: number[] = [];
-    for (const v of r.indices as Uint32Array) {
+    for (const v of MW.viewer.visibleOf(r.indices as Uint32Array)) {
       if (!MW.strokeErase && !MW.state.brushMask[v]) { MW.state.brushMask[v] = 1; MW.state.brushCount++; ch.push(v); stroke.push(v + 1); }
       else if (MW.strokeErase && MW.state.brushMask[v]) { MW.state.brushMask[v] = 0; MW.state.brushCount--; ch.push(v); stroke.push(-(v + 1)); }
     }

@@ -13,6 +13,7 @@ import { angleLegLength, buildAngleGeom } from './core/dimplane';
 import { angleOfVariant, angleVariantOf } from './core/anglevar';
 import { DIM_ARROW, angleSectors, arcDrawRange, arrowSense, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
 import { snapAxisView } from './core/viewsnap';
+import { acceptHit, frontFacing, keepPoint, type ClipPlane } from './core/section';
 import { Labels, ViewCube } from './overlay';
 
 (THREE.BufferGeometry.prototype as any).computeBoundsTree = computeBoundsTree;
@@ -51,6 +52,7 @@ export class Viewer {
     const mobile = matchMedia('(pointer: coarse)').matches;
     // Mobil: kein MSAA, Pixelverhältnis begrenzt (GPU-Speicher auf iPhone)
     this.renderer = new THREE.WebGLRenderer({ antialias: !mobile, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    this.renderer.localClippingEnabled = true;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 2 : 2));
     el.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.1, 10000);
@@ -107,13 +109,14 @@ export class Viewer {
     if (on && this.model && (this.model as THREE.Mesh).isMesh) {
       this.wire = new THREE.Mesh(this.model.geometry, new THREE.MeshBasicMaterial({ color: 0x1b2633, wireframe: true, transparent: true, opacity: 0.35 }));
       this.wire.raycast = () => {}; this.wire.visible = this.model.visible; this.scene.add(this.wire);
+      this.applySurface();
     }
   }
   /** Drop the polygon model (New project). */
   clearModel() {
     this.setWireframe(false);
     if (this.model) { this.scene.remove(this.model); this.model.geometry.dispose(); this.model = null; }
-    this.colors = null; this.clearPointMarks(); this.clearPrims();
+    this.colors = null; this.visKey = ''; this.clearPointMarks(); this.clearPrims();
   }
   setModel(positions: Float32Array, indices: Uint32Array, normals: Float32Array | null, keepView = false) {
     const hadWire = !!this.wire; this.setWireframe(false);
@@ -138,6 +141,123 @@ export class Viewer {
     this.center.copy(geo.boundingSphere!.center); this.radius = geo.boundingSphere!.radius;
     this.ray.params.Points = { threshold: this.radius / 300 };
     if (!keepView) this.view('iso');
+    this.visKey = '';
+    this.applySurface();
+    this.afterModel?.();
+  }
+
+  /** Recomputed when a mesh is replaced, so a section follows the new bounds. */
+  afterModel: (() => void) | null = null;
+  /** Hide triangles whose back side faces the camera. Scan mesh only. */
+  backHide = false;
+  /** Active clip, shared with materials. Empty = section off. */
+  private pool: THREE.Plane[] = [];
+  clipList: THREE.Plane[] = [];
+  plainClips: ClipPlane[] = [];
+  private clipGen = 0;
+  private visKey = '';
+  private visMask: Uint8Array | null = null;
+
+  modelBounds(): { min: Vec3; max: Vec3 } | null {
+    const g = this.model?.geometry; if (!g) return null;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox!;
+    return { min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z] };
+  }
+
+  setBackHide(on: boolean) {
+    if (this.backHide === on) { this.applySurface(); return; }
+    this.backHide = on; this.visKey = ''; this.applySurface();
+  }
+
+  setClip(planes: ClipPlane[]) {
+    this.plainClips = planes;
+    this.clipGen++;
+    this.visKey = '';
+    while (this.pool.length < planes.length) this.pool.push(new THREE.Plane());
+    if (this.clipList.length !== planes.length) this.clipList = this.pool.slice(0, planes.length);
+    for (let i = 0; i < planes.length; i++) {
+      this.pool[i].normal.set(planes[i].n[0], planes[i].n[1], planes[i].n[2]);
+      this.pool[i].constant = planes[i].d;
+    }
+    this.applySurface();
+  }
+
+  /** True when the point lies in a clipped-away half-space. */
+  pointClipped(x: number, y: number, z: number): boolean {
+    return !keepPoint([x, y, z], this.plainClips);
+  }
+
+  restrictsPicking(): boolean { return this.backHide || this.plainClips.length > 0; }
+
+  /** Vertices that survive the current back-face hide and section. The same array when neither is on. */
+  visibleOf(sel: ArrayLike<number>): Uint32Array {
+    if (!this.backHide && !this.plainClips.length) return sel instanceof Uint32Array ? sel : Uint32Array.from(sel);
+    const mesh = this.model; if (!mesh) return new Uint32Array();
+    const pos = mesh.geometry.getAttribute('position');
+    const mask = this.backHide ? this.visibleMask() : null;
+    const out: number[] = [];
+    for (let i = 0; i < sel.length; i++) {
+      const v = sel[i];
+      if (mask) { if (mask[v]) out.push(v); continue; }
+      if (keepPoint([pos.getX(v), pos.getY(v), pos.getZ(v)], this.plainClips)) out.push(v);
+    }
+    return new Uint32Array(out);
+  }
+
+  private visibleMask(): Uint8Array | null {
+    const mesh = this.model;
+    if (!mesh || !(mesh as THREE.Mesh).isMesh) return null;
+    const geo = mesh.geometry, index = geo.getIndex();
+    if (!index) return null;
+    const dir = new THREE.Vector3(); this.camera.getWorldDirection(dir);
+    const key = this.clipGen + '|' + dir.x.toFixed(3) + ',' + dir.y.toFixed(3) + ',' + dir.z.toFixed(3);
+    if (key === this.visKey && this.visMask) return this.visMask;
+    const pos = geo.getAttribute('position');
+    const keep = new Uint8Array(pos.count);
+    const rd: Vec3 = [dir.x, dir.y, dir.z];
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const ab = new THREE.Vector3(), ac = new THREE.Vector3(), fn = new THREE.Vector3();
+    const arr = index.array;
+    for (let t = 0; t < arr.length; t += 3) {
+      const ia = arr[t], ib = arr[t + 1], ic = arr[t + 2];
+      a.fromBufferAttribute(pos, ia); b.fromBufferAttribute(pos, ib); c.fromBufferAttribute(pos, ic);
+      ab.subVectors(b, a); ac.subVectors(c, a); fn.crossVectors(ab, ac);
+      if (fn.lengthSq() < 1e-20) continue;
+      if (!frontFacing([fn.x, fn.y, fn.z], rd)) continue;
+      for (const v of [ia, ib, ic]) {
+        if (keep[v]) continue;
+        if (keepPoint([pos.getX(v), pos.getY(v), pos.getZ(v)], this.plainClips)) keep[v] = 1;
+      }
+    }
+    this.visKey = key; this.visMask = keep;
+    return keep;
+  }
+
+  private applySurface() {
+    const side = this.backHide ? THREE.FrontSide : THREE.DoubleSide;
+    const planes = this.clipList;
+    const apply = (m: THREE.Material, withSide: boolean) => {
+      let dirty = false;
+      if (withSide && (m as THREE.MeshStandardMaterial).side !== side) { (m as THREE.MeshStandardMaterial).side = side; dirty = true; }
+      if (m.clippingPlanes !== planes) { m.clippingPlanes = planes; dirty = true; }
+      if (dirty) m.needsUpdate = true;
+    };
+    if (this.model) apply(this.model.material as THREE.Material, (this.model as THREE.Mesh).isMesh);
+    if (this.wire) apply(this.wire.material as THREE.Material, true);
+  }
+
+  private firstVisibleHit(): THREE.Intersection | null {
+    if (!this.model) return null;
+    (this.ray as any).firstHitOnly = false;
+    const hits = this.ray.intersectObject(this.model, false);
+    const d = this.ray.ray.direction;
+    const rd: Vec3 = [d.x, d.y, d.z];
+    for (const h of hits) {
+      const n = h.face?.normal;
+      if (acceptHit(n ? [n.x, n.y, n.z] : null, rd, [h.point.x, h.point.y, h.point.z], this.plainClips, this.backHide && !!h.face)) return h;
+    }
+    return null;
   }
 
   resetColors() { if (!this.colors) return; for (let i = 0; i < this.colors.length / 3; i++) this.colors.set(BASE_COLOR, 3 * i); }
@@ -463,8 +583,7 @@ export class Viewer {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
-    (this.ray as any).firstHitOnly = true;
-    const h = this.ray.intersectObject(this.model, false)[0];
+    const h = this.firstVisibleHit();
     if (!h) return null;
     const n = h.face ? h.face.normal.clone() : this.camera.position.clone().sub(h.point).normalize();
     if (n.dot(this.ray.ray.direction) > 0) n.negate();
@@ -488,6 +607,7 @@ export class Viewer {
           if (t.a.distanceTo(c) > radius && t.b.distanceTo(c) > radius && t.c.distanceTo(c) > radius) return false;
           // facing the camera (not only parallel to the tapped face): the hole wall next to a plane is part of the seed area
           fnrm.crossVectors(e1.subVectors(t.b, t.a), e2.subVectors(t.c, t.a)); if (fnrm.dot(e1.subVectors(cam, t.a)) <= 0 && fnrm.dot(n) <= 0) return false;
+          if (this.plainClips.length && !keepPoint([(t.a.x + t.b.x + t.c.x) / 3, (t.a.y + t.b.y + t.c.y) / 3, (t.a.z + t.b.z + t.c.z) / 3], this.plainClips)) return false;
           out.push(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z); return false; } });
       if (out.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
         this.brushHi = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }));
@@ -911,7 +1031,7 @@ export class Viewer {
     const c = hs.find((h) => h.object.userData.ctrl != null);
     if (c) return { ctrl: c.object.userData.ctrl, point: c.point.toArray() };
     // Kurven: Toleranz in Bildschirmpixeln (Röhren sind dünn) – nächster Kurvenpunkt innerhalb ~10 px
-    const m = this.model && this.model.visible ? this.ray.intersectObject(this.model, false)[0] : undefined;
+    const m = this.model && this.model.visible ? this.firstVisibleHit() : undefined;
     const depth = m ? m.distance : Infinity;
     const hit = hs.find((h) => h.object.userData.curveId != null && h.distance < depth + this.radius / 200);
     if (hit) return { curveId: hit.object.userData.curveId, point: hit.point.toArray() };

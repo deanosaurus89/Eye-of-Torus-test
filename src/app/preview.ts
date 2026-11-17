@@ -154,6 +154,7 @@ MW.previewWithAux = async function previewWithAux(h: Hit, type: 'Kreis' | 'Langl
   MW.state.preview = { fit: r.fit, indices: r.indices, candidates: [], method: 'Klick', hit: h, raised: fill ? r.aux.raised : undefined, contour: fill ? r.aux.contour : undefined, auxFill: !!fill,
     aux: { plane: r.aux.plane, indices: r.aux.indices, bandSide: r.aux.bandSide, source: (ref ? ref.name : MW.state.opts.aux === 'ring' ? tt(type === 'Kreis' ? 'ring zone (offset {0} mm, width {1} mm)' : 'band zone (offset {0} mm, width {1} mm)', MW.state.opts.ring.gap, MW.state.opts.ring.width) + (r.aux.bandSide ? ' · ' + tt(r.aux.bandSide === 'in' ? 'Inside' : 'Outside') : '') : tt('automatic (adjacent face)')) + (fill ? ' · ' + tt('all inside boundary') : ''), refId: ref?.id } };
   MW.status(tt('Preview: {0} in auxiliary plane – {1} wall points (orange), {2} ({3} ms).', typeName(type), r.indices.length, ref ? tt('plane') + ' ' + ref.name : r.aux.indices.length + ' ' + tt('plane points (blue)'), r.ms.toFixed(0)));
+  await MW.keepVisiblePreview();
 }
 
 MW.previewNurbs = async function previewNurbs(src: { indices?: Uint32Array; hit?: Hit }, method: 'Klick' | 'Pinsel', params: NurbsParams = MW.state.nurbs) {
@@ -172,7 +173,7 @@ MW.previewMeasuredPoint = async function previewMeasuredPoint(h: Hit, add: boole
   const r = Math.max(0.2, MW.state.opts.brush);
   try {
     const dab = await MW.busy(MW.engine.call<any>({ op: 'brush', center: h.point, radius: r, facing: h.normal }));
-    let idx = dab.indices as Uint32Array;
+    let idx = MW.viewer.visibleOf(dab.indices as Uint32Array);
     if (!idx?.length) { MW.status(tt('No point under the brush. Increase the brush radius or click the surface.')); MW.renderAll(); return; }
     if (add && MW.state.preview?.fit.type === 'Punkt' && MW.state.preview.indices.length) idx = unionIndices(MW.state.preview.indices, idx);
     const q = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: idx, type: 'Punkt' }));
@@ -212,9 +213,10 @@ MW.previewByClick = async function previewByClick(h: Hit, add = false) {
     if (r.aux) {
       // Creation Panel choice (local ring / all inside boundary) also applies to an auto-detected circle/slot/line
       if ((MW.state.opts.aux === 'ring' || false) && (r.fit.type === 'Kreis' || r.fit.type === 'Langloch' || r.fit.type === 'Linie')) { try { await MW.previewWithAux(h, r.fit.type); } catch (e: any) { MW.toast(e.message); } armAdd(); MW.renderAll(); return; }
-      MW.status(tt('Auto: {0} in auxiliary plane – {1} wall points (orange), {2} plane points (blue).', typeName(r.fit.type), r.indices.length, r.aux.indices.length)); armAdd(); MW.renderAll(); return; }
+      MW.status(tt('Auto: {0} in auxiliary plane – {1} wall points (orange), {2} plane points (blue).', typeName(r.fit.type), r.indices.length, r.aux.indices.length)); await MW.keepVisiblePreview(); armAdd(); MW.renderAll(); return; }
     MW.status(tt('Preview: {0} from {1} points ({2} ms). ✓ creates the feature.', typeName(r.fit.type), r.indices.length, r.ms.toFixed(0)));
   } catch (e: any) { MW.state.preview = null; MW.status(tt('No geometry found: {0}', e.message)); }
+  await MW.keepVisiblePreview();
   MW.attachSurfaceIslands();
   armAdd();
   MW.renderAll();
@@ -273,11 +275,14 @@ MW.applyExtract = async function applyExtract(keep?: Uint32Array) {
     if (MW.removedSets.length || MW.state.opts.fill.man.length) { const k = MW.minusRemoved(r.indices); if (k.length !== r.indices.length) { const q = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: k, type, crit: MW.state.opts.crit })); r.fit = q.fit; r.indices = q.indices; } } // removed regions stay out (also All inside boundary / fitted geometry)
     if (keep?.length) { const u = unionIndices(r.indices, MW.minusRemoved(keep)); if (u.length > r.indices.length) { const q = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: u, type, crit: MW.state.opts.crit, params: MW.extractParams(type) })); r.fit = q.fit; r.indices = q.indices; } }
     MW.state.preview = { ...pv, fit: r.fit, indices: r.indices, grown: base, bandUsed: r.band, seed: fill ? grown : undefined, filled: r.filled, raised: fill ? r.raised : undefined, contour: fill ? r.contour : undefined, islands: fill ? r.islands : undefined, zone };
+    await MW.keepVisiblePreview();
+    if (!MW.state.preview) return;
     MW.attachSurfaceIslands();
     if (MW.islSel >= (MW.state.preview.islands?.length ?? 0)) MW.islSel = -1;
+    const shown = MW.state.preview;
     const x = MW.state.opts.ex, extra = [x.inset > 0 ? tt('exclusion distance {0} mm', x.inset) : '', x.angleOn ? tt('normal angle ≤ {0}°{1}', x.angleDeg, r.fit.nfRemoved ? ` (−${r.fit.nfRemoved})` : '') : '', x.outlierOn ? tt('outliers > {0} × RMS removed', x.outlierK) : tt('no outlier removal')].filter(Boolean).join(' · ');
-    if (fill) MW.status(tt('Inside outer boundary: {0} points (+{1} on bumps/rims), flatness {2} mm.', r.indices.length, r.filled ?? 0, MW.fmt(r.fit.form, 4)) + ' ' + extra + (r.raised?.length ? ' · ' + (MW.state.opts.fill.exRaised ? tt('Raised features excluded: {0} points (magenta).', r.raised.length) : tt('Raised features (magenta) included: {0} points – “Exclude raised” drops them.', r.raised.length)) : ''));
-    else MW.status(tt('{0} points', r.indices.length) + ' · ' + extra);
+    if (fill) MW.status(tt('Inside outer boundary: {0} points (+{1} on bumps/rims), flatness {2} mm.', shown.indices.length, r.filled ?? 0, MW.fmt(shown.fit.form, 4)) + ' ' + extra + (r.raised?.length ? ' · ' + (MW.state.opts.fill.exRaised ? tt('Raised features excluded: {0} points (magenta).', r.raised.length) : tt('Raised features (magenta) included: {0} points – “Exclude raised” drops them.', r.raised.length)) : ''));
+    else MW.status(tt('{0} points', shown.indices.length) + ' · ' + extra);
   } catch (e: any) { MW.toast(tt('Fit failed: {0}', e.message)); }
 }
 
@@ -303,6 +308,27 @@ MW.flashUpdated = function flashUpdated(sel: string, pending = false) {
   if (!pending) window.setTimeout(() => b.remove(), 1800);
 }
 
+/** Drop hidden back faces and clipped vertices from the preview, then refit. No-op when the interior view is off, so stored fits stay put. */
+MW.keepVisiblePreview = async function keepVisiblePreview() {
+  const pv = MW.state.preview;
+  if (!pv || !MW.viewer.restrictsPicking()) return;
+  if (pv.fit.nurbs || pv.method === 'Konstruiert' || pv.role === 'soll' || pv.fit.type === 'Abstand' || pv.fit.type === 'Winkel') return;
+  const vis = MW.viewer.visibleOf(pv.indices);
+  let aux = pv.aux;
+  if (aux) {
+    const av = MW.viewer.visibleOf(aux.indices);
+    if (av.length !== aux.indices.length) aux = { ...aux, indices: av };
+  }
+  if (vis.length === pv.indices.length && aux === pv.aux) return;
+  if (vis.length < (pv.fit.type === 'Punkt' ? 1 : 3)) { MW.state.preview = null; MW.status(tt('No visible points on this surface.')); return; }
+  try {
+    const q = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: vis, type: pv.fit.type, crit: MW.state.opts.crit }));
+    if (MW.state.preview !== pv) return;
+    const indices = q.indices instanceof Uint32Array ? q.indices : Uint32Array.from(q.indices as ArrayLike<number>);
+    MW.state.preview = { ...pv, fit: q.fit, indices, aux };
+  } catch { if (MW.state.preview === pv) { MW.state.preview = null; MW.status(tt('No visible points on this surface.')); } }
+};
+
 MW.addPlaneRegion = async function addPlaneRegion(h: Hit) {
   const pv = MW.state.preview!, type = pv.fit.type as GeomType, keep = pv.indices;
   try {
@@ -312,6 +338,7 @@ MW.addPlaneRegion = async function addPlaneRegion(h: Hit) {
     if (MW.extractActive()) await MW.applyExtract(keep); else await MW.ensureKeep(keep);
     MW.status(tt('{0} from {1} regions: {2} points, form {3} mm.', typeName(type), regions.length, MW.state.preview!.indices.length, MW.fmt(MW.state.preview!.fit.form, 4)));
   } catch (e: any) { MW.status(tt('No geometry found: {0}', e.message)); }
+  await MW.keepVisiblePreview();
   MW.renderAll();
 }
 
@@ -323,6 +350,7 @@ MW.addAuxRegion = async function addAuxRegion(h: Hit) {
     MW.regionOps.push('add'); MW.regionSnaps.push(pv);
     const idx = unionIndices(r.indices as Uint32Array, pv.indices);
     MW.state.preview = { ...pv, fit: r.fit, indices: idx };
+    await MW.keepVisiblePreview();
     MW.status(tt('{0} from {1} regions: {2} points, form {3} mm.', typeName(type), MW.regionOps.filter((x) => x === 'add').length + 1, r.indices.length, MW.fmt(r.fit.form, 4)));
   } catch (e: any) { MW.status(tt('No geometry found: {0}', e.message)); }
   MW.renderAll();
@@ -601,12 +629,12 @@ MW.removeRegion = async function removeRegion(h: Hit) {
   // from the whole current selection (the seed alone could vanish and the refit would fail)
   const regions = pv.filled != null || (pv.indices.length > (pv.grown?.length ?? 0) && pv.fit.type === 'Ebene') ? [pv.indices] : MW.baseRegions(pv);
   let g: Uint32Array;
-  try { g = (await MW.busy(MW.engine.call<any>({ op: 'grow', tri: h.tri, point: h.point, maxAngleDeg: MW.state.opts.maxAngleDeg, radius: MW.state.opts.radius, type: 'auto', seedR: MW.state.opts.pick }))).indices; }
-  catch { g = (await MW.busy(MW.engine.call<any>({ op: 'brush', center: h.point, radius: MW.pickR(), facing: h.normal ?? [0, 0, 1] }))).indices as Uint32Array; }
+  try { g = MW.viewer.visibleOf((await MW.busy(MW.engine.call<any>({ op: 'grow', tri: h.tri, point: h.point, maxAngleDeg: MW.state.opts.maxAngleDeg, radius: MW.state.opts.radius, type: 'auto', seedR: MW.state.opts.pick }))).indices); }
+  catch { g = MW.viewer.visibleOf((await MW.busy(MW.engine.call<any>({ op: 'brush', center: h.point, radius: MW.pickR(), facing: h.normal ?? [0, 0, 1] }))).indices as Uint32Array); }
   let inSel = new Set(pv.indices), hit = g.filter((v) => inSel.has(v));
   const covers = regions.some((rg) => { const R = new Set(rg); let c = 0; for (const v of g) if (R.has(v)) c++; return c > 0.5 * rg.length; }) || pv.grown != null && (() => { const R = new Set(pv.grown!); let c = 0; for (const v of g) if (R.has(v)) c++; return c > 0.5 * pv.grown!.length; })();
   if (hit.length > 0.5 * pv.indices.length || covers) { // tapped the selected surface itself → remove a disc (brush radius) instead of everything
-    g = (await MW.busy(MW.engine.call<any>({ op: 'brush', center: h.point, radius: Math.max(MW.pickR(), MW.state.opts.brush), facing: h.normal ?? [0, 0, 1] }))).indices as Uint32Array;
+    g = MW.viewer.visibleOf((await MW.busy(MW.engine.call<any>({ op: 'brush', center: h.point, radius: Math.max(MW.pickR(), MW.state.opts.brush), facing: h.normal ?? [0, 0, 1] }))).indices as Uint32Array);
     hit = g.filter((v) => inSel.has(v));
   }
   if (!hit.length) { MW.status(tt('Remove region: nothing of the selection there.')); return; }

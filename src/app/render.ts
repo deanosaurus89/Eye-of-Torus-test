@@ -953,7 +953,7 @@ MW.placeFloaters = function placeFloaters() {
 
 MW.paintExAt = async function paintExAt(h: Hit) {
   const r = await MW.engine.call<any>({ op: 'brush', center: h.point, radius: MW.state.opts.brush, facing: h.normal ?? [0, 0, 1] });
-  const ix = r.indices as ArrayLike<number>; for (let i = 0; i < ix.length; i++) MW.exclStroke.add(ix[i]);
+  const ix = MW.viewer.visibleOf(r.indices as Uint32Array); for (let i = 0; i < ix.length; i++) MW.exclStroke.add(ix[i]);
 }
 
 MW.commitPaintEx = async function commitPaintEx() {

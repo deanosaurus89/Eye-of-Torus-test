@@ -1,6 +1,8 @@
 // UI module: viewmenu
 // Split from src/main.ts — same behavior. Cross-module bindings are properties of `g`.
 import { registerPickTool, installPickMode, pickModeActive } from '../ui/pickmode';
+import { cadSetClip } from '../cadui';
+import { sectionPlanes, type InteriorState } from '../core/section';
 
 import { pickGesture } from '../ui/pointertap';
 
@@ -205,6 +207,7 @@ MW.openOptions = function openOptions() {
     <div class="row" title="${tt('Decimal places of all displayed values: annotations, panels, tree properties, report and CSV (lengths in mm, deviations and angles). Internal precision and input fields are not rounded; unit direction vectors keep at least 5 places. Also View ▸ Decimals.')}"><label>${tt('Decimal places')}</label> <span class="od-dec"><button class="btn" type="button" data-dec="-1" title="${tt('One decimal place less')}">−</button><input id="od-dec" type="number" min="${DEC_MIN}" max="${DEC_MAX}" step="1" value="${getDec()}" inputmode="numeric"><button class="btn" type="button" data-dec="1" title="${tt('One decimal place more')}">+</button></span> <span class="note">(${tt('default')} 2)</span></div>
     <div class="row" title="${tt('How transparent the data object is (5–95 %). Separate from the CAD model.')}"><label>${tt('Data object [%]')}</label> <input type="number" id="od-trans" min="5" max="95" step="5" value="${MW.viewTrans.amt}" style="width:5em"> <label><input type="checkbox" id="od-trans-on" ${MW.viewTrans.on ? 'checked' : ''}> ${tt('Data object transparent')}</label></div>
     <div class="row" title="${tt('How transparent the CAD model is (5–95 %). Default is opaque. Separate from the data object.')}"><label>${tt('CAD model [%]')}</label> <input type="number" id="od-cad-trans" min="5" max="95" step="5" value="${MW.cadTrans.amt}" style="width:5em"> <label><input type="checkbox" id="od-cad-on" ${MW.cadTrans.on ? 'checked' : ''}> ${tt('CAD transparent')}</label></div>
+    ${MW.interiorHtml()}
     <h4>${tt('Extraction')}</h4>
     <div class="row" title="${tt('Default search distance for extraction and re-extraction: points within ± this distance of the fitted geometry are collected. Applies to new extractions; per feature it can still be changed in the extraction parameters.')}"><label>${tt('Search distance [mm]')}</label> <input type="number" id="od-sdist" min="0.01" max="20" step="0.1" value="${REEX_DEFAULT.maxDist}" style="width:5em"></div>
     <h4>${tt('Tolerances')}</h4>
@@ -221,6 +224,7 @@ MW.openOptions = function openOptions() {
   el.querySelector<HTMLInputElement>('#od-trans-on')!.onchange = (e) => MW.setViewTrans((e.target as HTMLInputElement).checked);
   el.querySelector<HTMLInputElement>('#od-cad-trans')!.onchange = (e) => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v)) MW.setCadTrans(MW.cadTrans.on, v); };
   el.querySelector<HTMLInputElement>('#od-cad-on')!.onchange = (e) => MW.setCadTrans((e.target as HTMLInputElement).checked);
+  MW.bindInterior(el);
   el.querySelector<HTMLInputElement>('#od-sdist')!.onchange = (e) => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v) && v > 0) { setSearchDistDefault(Math.min(20, Math.max(0.01, v))); MW.saveViewPrefs(); } };
   el.querySelector<HTMLInputElement>('#od-fb')!.onchange = (e) => { try { localStorage.setItem('mw3d-fb-layout', (e.target as HTMLInputElement).checked ? 'classic' : 'compact'); } catch { /* */ } MW.renderAll(); };
   el.querySelector<HTMLInputElement>('#od-tol')!.onchange = (e) => { MW.prefs.tolTables = (e.target as HTMLInputElement).checked; MW.saveViewPrefs(); MW.syncPrefsUI(); MW.renderAll(); };
@@ -247,3 +251,93 @@ MW.syncPrefsUI = function syncPrefsUI() {
   if (m) m.disabled = getDec() <= DEC_MIN; if (p) p.disabled = getDec() >= DEC_MAX;
   const o = document.getElementById('od-dec') as HTMLInputElement | null; if (o) o.value = String(getDec());
 }
+
+// ------------------------------------------------------------------ Innenansicht (display only; not part of a measurement)
+MW.interior = { backHide: false, mode: 'off', axis: 'Z', flip: false, t: 0.5, viewDir: null, box: [0, 0, 0, 1, 1, 1] };
+
+function lookDir(): [number, number, number] {
+  MW.viewer.camera.updateMatrixWorld();
+  const e = MW.viewer.camera.matrixWorld.elements;
+  const x = -e[8], y = -e[9], z = -e[10], l = Math.hypot(x, y, z) || 1;
+  return [x / l, y / l, z / l];
+}
+
+MW.interiorHtml = function interiorHtml() {
+  const names = ['−X', '+X', '−Y', '+Y', '−Z', '+Z'];
+  const box = names.map((name, i) => `<label>${name} <input data-b="${i}" type="range" min="0" max="1000" step="1" value="${i < 3 ? 0 : 1000}"></label>`).join('');
+  return `<div class="vg-sec" data-interior>
+    <label class="vg-amt" title="${tt('Hide triangles whose back side faces the camera, on the scan only. A room scanned from the inside can be seen from outside. Off by default. Not stored in the measurement.')}"><input type="checkbox" data-back> ${tt('Rückseiten ausblenden')}</label>
+    <div class="vg-axes">
+      <button type="button" data-mode="off">${tt('Schnitt aus')}</button>
+      <button type="button" data-mode="plane">${tt('Schnittebene')}</button>
+      <button type="button" data-mode="box">${tt('Schnittbox')}</button>
+    </div>
+    <div data-plane>
+      <div class="vg-axes">
+        <button type="button" data-axis="X">X</button><button type="button" data-axis="Y">Y</button><button type="button" data-axis="Z">Z</button>
+        <button type="button" data-axis="view" title="${tt('Section along the current view direction. The direction stays put while you orbit, so you can look at the cut.')}">${tt('Blick')}</button>
+      </div>
+      <label class="vg-amt">${tt('Position')} <input data-t type="range" min="0" max="1000" step="1" value="500"></label>
+      <button type="button" data-flip>${tt('Seite tauschen')}</button>
+    </div>
+    <div data-box>${box}</div>
+    <button type="button" data-reset title="${tt('Turn the section off and put the plane and the box back to the full model. Back-face hiding is left as it is.')}">${tt('Zurücksetzen')}</button>
+    <p class="note">${tt('The section cuts the scan and the CAD model. It is this view only and is not saved into the measurement.')}</p>
+  </div>`;
+};
+
+MW.bindInterior = function bindInterior(root: ParentNode) {
+  root.querySelectorAll<HTMLInputElement>('[data-back]').forEach((el) => { el.onchange = () => MW.setBackHide(el.checked); });
+  root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); MW.setSection({ mode: el.dataset.mode as InteriorState['mode'] }); }; });
+  root.querySelectorAll<HTMLButtonElement>('[data-axis]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); const axis = el.dataset.axis as InteriorState['axis']; MW.setSection(axis === 'view' ? { axis, viewDir: lookDir() } : { axis }); }; });
+  root.querySelectorAll<HTMLInputElement>('[data-t]').forEach((el) => { el.oninput = (e) => { e.stopPropagation(); MW.setSection({ t: Number(el.value) / 1000 }); }; });
+  root.querySelectorAll<HTMLButtonElement>('[data-flip]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); MW.setSection({ flip: !MW.interior.flip }); }; });
+  root.querySelectorAll<HTMLInputElement>('[data-b]').forEach((el) => { el.oninput = (e) => { e.stopPropagation(); const box = MW.interior.box.slice() as InteriorState['box']; box[Number(el.dataset.b)] = Number(el.value) / 1000; for (let a = 0; a < 3; a++) if (box[a] > box[a + 3]) box[a + 3] = box[a]; MW.setSection({ box }); }; });
+  root.querySelectorAll<HTMLButtonElement>('[data-reset]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); MW.resetSection(); }; });
+  MW.syncInteriorUi();
+};
+
+MW.syncInteriorUi = function syncInteriorUi() {
+  const s = MW.interior;
+  document.querySelectorAll<HTMLElement>('[data-interior]').forEach((root) => {
+    root.querySelectorAll<HTMLInputElement>('[data-back]').forEach((el) => { if (el !== document.activeElement) el.checked = s.backHide; });
+    root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((el) => el.classList.toggle('on', el.dataset.mode === s.mode));
+    root.querySelectorAll<HTMLButtonElement>('[data-axis]').forEach((el) => el.classList.toggle('on', el.dataset.axis === s.axis));
+    root.querySelectorAll<HTMLButtonElement>('[data-flip]').forEach((el) => el.classList.toggle('on', s.flip));
+    const plane = root.querySelector<HTMLElement>('[data-plane]'); if (plane) plane.classList.toggle('hidden', s.mode !== 'plane');
+    const box = root.querySelector<HTMLElement>('[data-box]'); if (box) box.classList.toggle('hidden', s.mode !== 'box');
+    root.querySelectorAll<HTMLInputElement>('[data-t]').forEach((el) => { if (el !== document.activeElement) el.value = String(Math.round(s.t * 1000)); });
+    root.querySelectorAll<HTMLInputElement>('[data-b]').forEach((el) => { if (el !== document.activeElement) el.value = String(Math.round(s.box[Number(el.dataset.b)] * 1000)); });
+  });
+};
+
+MW.setBackHide = function setBackHide(on: boolean) {
+  MW.interior.backHide = on;
+  MW.viewer.setBackHide(on);
+  MW.syncInteriorUi();
+};
+
+MW.setSection = function setSection(patch: Partial<InteriorState>) {
+  Object.assign(MW.interior, patch);
+  if (MW.interior.mode === 'plane' && MW.interior.axis === 'view' && !MW.interior.viewDir) MW.interior.viewDir = lookDir();
+  MW.applyInterior();
+};
+
+MW.resetSection = function resetSection() {
+  MW.interior.mode = 'off';
+  MW.interior.axis = 'Z';
+  MW.interior.flip = false;
+  MW.interior.t = 0.5;
+  MW.interior.viewDir = null;
+  MW.interior.box = [0, 0, 0, 1, 1, 1];
+  MW.applyInterior();
+};
+
+MW.applyInterior = function applyInterior() {
+  const v = MW.viewer;
+  v.setBackHide(MW.interior.backHide);
+  const b = v.modelBounds();
+  v.setClip(b ? sectionPlanes(MW.interior, b) : []);
+  cadSetClip(v.clipList);
+  MW.syncInteriorUi();
+};

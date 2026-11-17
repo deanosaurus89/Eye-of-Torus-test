@@ -263,7 +263,7 @@ MW.pePaint = async function pePaint(h: Hit) {
     const cam = MW.viewer.camera.position, f = [cam.x - h.point[0], cam.y - h.point[1], cam.z - h.point[2]], l = Math.hypot(f[0], f[1], f[2]) || 1;
     const r = await MW.engine.call<any>({ op: 'brush', center: h.point, radius: MW.pe.radius, facing: [f[0] / l, f[1] / l, f[2] / l] });
     const st = MW.peStroke[MW.peStroke.length - 1] ?? [];
-    for (const v of r.indices as Uint32Array) {
+    for (const v of MW.viewer.visibleOf(r.indices as Uint32Array)) {
       if (!MW.pePaintErase && !MW.peMask[v]) { MW.peMask[v] = 1; MW.peCount++; st.push(v + 1); }
       else if (MW.pePaintErase && MW.peMask[v]) { MW.peMask[v] = 0; MW.peCount--; st.push(-(v + 1)); }
     }

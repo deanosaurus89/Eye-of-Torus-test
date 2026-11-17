@@ -17,6 +17,7 @@ import { docsHtml } from '../docs';
 import { provenanceOf, hardParentsOf, dependentsOf } from '../core/provenance';
 
 import { unionIndices } from '../core/region';
+import type { InteriorState } from '../core/section';
 
 import { AxisAnalysis, analyzeAxis, axisNominal } from '../core/axisan';
 
@@ -510,6 +511,15 @@ export interface MwFns {
   applyCadOpacity(): any;
   setViewTrans(on: boolean, amt?: number): any;
   setCadTrans(on: boolean, amt?: number): any;
+  interior: InteriorState;
+  interiorHtml(): string;
+  bindInterior(root: ParentNode): void;
+  syncInteriorUi(): void;
+  setBackHide(on: boolean): void;
+  setSection(patch: Partial<InteriorState>): void;
+  resetSection(): void;
+  applyInterior(): void;
+  keepVisiblePreview(): Promise<void>;
   syncTransUi(): any;
   bindSharedTrans(el: ParentNode): any;
   auxDisplayIndices(f: FeatureView): Uint32Array | undefined;
