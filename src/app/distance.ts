@@ -121,7 +121,7 @@ import {
   type PlaneId, type AngleGeom,
 } from '../core/dimplane';
 import {
-  anglePlacementFromHit, angleSectors, applyHandleDrag, dimensionLine, extendLineEnds, freeArcRadius, moveArc, moveArcAnchor, moveArcValue, moveLine, stableSector,
+  anglePlacementFromHit, angleSectors, applyHandleDrag, dimClickDecision, dimensionLine, extendLineEnds, freeArcRadius, moveArc, moveArcAnchor, moveArcValue, moveLine, stableSector,
   sectorByIndex, sectorMatching,
   type SectorIndex,
 } from '../core/dimplace';
@@ -433,7 +433,7 @@ interface DimGesture {
   kind: DimKind; id: number; which: 0 | 1; hit0: Vec3;
   height0: number; radius0: number; along0: number;
   ext10: number; ext20: number; extStart0: number; extEnd0: number; leg0: number; labelAlong0: number;
-  grabT: number; side: Vec3; u: Vec3; normal: Vec3; outward: Vec3;
+  grabT: number; side: Vec3; u: Vec3; normal: Vec3; outward: Vec3; sx: number; sy: number;
   vertex: Vec3; legA: Vec3; legB: Vec3; sweep: number; span: number;
   origin: Vec3; controls: boolean;
 }
@@ -513,7 +513,7 @@ MW.beginDimGesture = function beginDimGesture(kind: DimKind, id: number, x: numb
     kind, id, which, hit0: hit, height0, radius0: t.place.radius ?? MW.defaultArcRadius(), along0: t.place.along ?? 0.5,
     ext10: t.place.ext1 ?? 0, ext20: t.place.ext2 ?? 0, extStart0: t.place.extStart ?? 0, extEnd0: t.place.extEnd ?? 0,
     labelAlong0: t.place.labelAlong ?? t.place.along ?? 0.5,
-    leg0: t.place.leg ?? 0, grabT, side, u, normal, outward, vertex, legA, legB, sweep, span, origin, controls,
+    leg0: t.place.leg ?? 0, grabT, side, u, normal, outward, vertex, legA, legB, sweep, span, origin, controls, sx: x, sy: y,
   };
   return true;
 };
@@ -522,6 +522,7 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
   const g = MW.dimGesture;
   const t = g ? dimTarget(g.id) : null;
   if (!g || !t || !MW.viewer) return;
+  if (dimClickDecision(x - g.sx, y - g.sy, true) !== 'move') return;
   let hit = MW.viewer.pointOnPlane(x, y, g.origin, g.normal) as Vec3 | null;
   if (!hit) hit = MW.viewer.pointOnPlane(x, y, g.origin, MW.cameraViewDir()) as Vec3 | null;
   if (!hit) return;
@@ -566,10 +567,27 @@ MW.endDimGesture = function endDimGesture() {
   if (g) MW.renderDialog();
 };
 
+/** Pointer released on a dimension. A click creates a ready preview; a drag only moved the handle. */
+MW.finishDimPointer = function finishDimPointer(x: number, y: number) {
+  const g = MW.dimGesture;
+  if (!g) return;
+  const decision = dimClickDecision(x - g.sx, y - g.sy, g.id < 0);
+  MW.endDimGesture();
+  if (decision === 'create') MW.confirmActiveDim();
+};
+
 /** Continue a drag started on the bare value or on a scene handle. The opening call only records the pointer. */
 MW.stepDimGesture = function stepDimGesture(kind: DimKind, id: number, pointer: { x: number; y: number; alt?: boolean }, which: 0 | 1 = 0) {
   if (!MW.dimGesture || MW.dimGesture.id !== id || MW.dimGesture.kind !== kind) { MW.beginDimGesture(kind, id, pointer.x, pointer.y, which); return; }
   MW.moveDimGesture(pointer.x, pointer.y, !!pointer.alt);
+};
+
+/** A click that did not drag creates the distance or the angle. A drag never does. */
+MW.confirmActiveDim = function confirmActiveDim() {
+  const m = MW.state.mode;
+  const distReady = m?.kind === 'dist' && m.a != null && m.b != null && MW.state.preview?.fit.type === 'Abstand';
+  const angReady = m?.kind === 'con' && m.out === 'Winkel' && MW.state.preview?.fit.type === 'Winkel' && m.refs.filter((x) => x != null).length >= 2;
+  if (distReady || angReady) MW.commitPreview();
 };
 
 MW.distSpec = function distSpec(m: DistMode): CtxSpec {
@@ -579,7 +597,7 @@ MW.distSpec = function distSpec(m: DistMode): CtxSpec {
   return {
     title: `${ICON['Abstand 3D']} ${tt('Distance')}`,
     controls: `${chip(0, m.a)}${chip(1, m.b)}${seg}`,
-    stats: p ? `<span class="cp-kv"><small>${tt('Distance')} ${m.comp}</small><b>${MW.fmt(MW.distValue(p.fit, m.comp), 3)} mm</b></span><span class="cp-hint">${tt('Drag the number to move the dimension, including past the witness lines. Witness lines follow the line and are not separate handles. The value is the selected axis in the active coordinate system.')}</span>`
+    stats: p ? `<span class="cp-kv"><small>${tt('Distance')} ${m.comp}</small><b>${MW.fmt(MW.distValue(p.fit, m.comp), 3)} mm</b></span><span class="cp-hint">${tt('Click to create · drag to move label/anchor · Enter')}</span>`
       : `<span class="cp-hint">${m.a == null ? tt('Pick the first feature') : tt('Pick the second feature')}</span>`,
     bind: (el) => {
       el.querySelectorAll<HTMLButtonElement>('[data-comp]').forEach((b) => (b.onclick = () => MW.setDistComp(b.dataset.comp as DimComp)));

@@ -248,7 +248,7 @@ MW.conSpec = function conSpec(m: ConMode): CtxSpec {
     title: `🔗 ${tt('Construct')} ${typeName(m.out)}`,
     controls: `<select id="cp-con">${opts}</select>${chips}${m.out === 'Winkel' ? MW.angleSeg(m) : ''}`,
     stats: (p ? MW.conStats(p.fit) : `<span class="cp-hint">${MW.conError ? '⚠ ' + MW.conError : tt('Pick: {0}', tt(slotFor(c, m.slot)?.label ?? ''))}</span>`)
-      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Move the cursor around the vertex. The sector stays put near a leg. Click or Enter keeps the sector you see; Esc cancels. The dialog shows that same angle, and only that check feature is created.')}</span>` : ''),
+      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Click to create · drag to move label/anchor · Enter')}</span>` : ''),
     bind: (el) => {
       el.querySelector<HTMLSelectElement>('#cp-con')!.onchange = (e) => MW.setConstruction((e.target as HTMLSelectElement).value);
       el.querySelectorAll<HTMLButtonElement>('[data-cslot]').forEach((b) => (b.onclick = () => { m.slot = Number(b.dataset.cslot); MW.renderAll(); }));
@@ -368,7 +368,7 @@ MW.conPanelSpec = function conPanelSpec(m: ConMode): CtxSpec {
     title: `${tt('Construct')} ${typeName(m.out)}`, cls: 'fb-compact',
     controls: `${MW.sidePathHtml('construct')}<div class="cp-acts"><select id="cp-out" title="${tt('Feature type')}">${outs}</select><select id="cp-con">${opts}</select></div>${m.out === 'Winkel' ? MW.angleSeg(m) : ''}${rows}${pars}<p class="note">${tt('A constructed feature keeps its dependency. Change the parent features later in the properties; the result is recomputed.')}</p>`,
     stats: (p ? MW.conStats(p.fit) : `<span class="cp-hint">${MW.conError ? '⚠ ' + MW.conError : tt('Pick: {0}', tt(slotFor(c, m.slot)?.label ?? ''))}</span>`)
-      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Move the cursor around the vertex. The sector stays put near a leg. Click or Enter keeps the sector you see; Esc cancels. The dialog shows that same angle, and only that check feature is created.')}</span>` : ''),
+      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Click to create · drag to move label/anchor · Enter')}</span>` : ''),
     bind: (el) => {
       MW.bindSidePath(el);
       const lay = el.querySelector<HTMLButtonElement>('[data-a="fblayout"]');
@@ -406,7 +406,8 @@ MW.renderConDialog = function renderConDialog(d: HTMLElement) {
   d.innerHTML = `<h3>${ICON[m.out] ?? ''} ${tt('Create feature')}: ${typeName(m.out)}</h3><p class="row"><button type="button" data-a="fblayout" class="cp-layout">${tt('New layout')}</button></p>${MW.methodSeg(m.out, 'con')}
     <h4>${tt('Construction')}</h4><div class="con-list">${list.map((x) => `<label class="con-item"><input type="radio" name="con-k" value="${x.key}" ${x.key === m.key ? 'checked' : ''}> ${tt(x.label)}</label>`).join('')}</div>
     ${m.out === 'Winkel' ? `<div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Dragging changes the radius only; the vertex and the plane stay put.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(m)}</div>
-      <p class="note">${tt('The vertex stays on the intersection. Move the cursor in the view plane to choose the sector; it does not flicker on a leg. Click or Enter keeps that sector. Only that angle is ticked.')}</p>
+      <p class="note">${tt('Click to create · drag to move label/anchor · Enter')}</p>
+      <p class="note">${tt('The vertex stays on the intersection. Move the cursor in the view plane to choose the sector; it does not flicker on a leg. Only that angle is ticked.')}</p>
       <div class="row"><button type="button" class="btn" id="d-ang-undo" ${m.refs.length ? '' : 'disabled'}>↶</button><button type="button" class="btn" id="d-ang-cancel">✕</button><button type="button" class="btn primary" id="d-ang-ok" ${p ? '' : 'disabled'}>✓</button></div>` : ''}
     <h4>${tt('Inputs')}</h4>${Array.from({ length: n }, (_, i) => { const s = slotFor(c, i)!, id = m.refs[i];
       return `<div class="cs-row ${m.slot === i ? 'act' : ''}"><label>${i + 1}</label><span style="flex:1">${id != null ? esc(MW.nameOf(id)) : `<i>${tt(s.label)}</i>`}</span><button class="btn cs-pick ${m.slot === i ? 'on' : ''}" data-cslot="${i}" title="${tt('Pick in 3D view or tree')}">⌖</button>${id != null ? `<button class="btn" data-crm="${i}" title="${tt('Remove')}">✕</button>` : ''}</div>`; }).join('')}

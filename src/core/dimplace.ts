@@ -309,6 +309,15 @@ export function arrowSense(along: number, span: number, minInside = 8): ArrowSen
 /** One arrowhead, in millimetres. The outside tail is exactly this long and does not grow with the overhang. */
 export const DIM_ARROW = 2.5;
 
+/** A press that stays inside this many pixels confirms the dimension. Beyond it, the handle moves. */
+export const DIM_CLICK_PX = 4;
+
+/** Click creates a ready distance or angle. A real drag only moves the handle. */
+export function dimClickDecision(dx: number, dy: number, ready: boolean, threshold = DIM_CLICK_PX): 'create' | 'move' | 'ignore' {
+  if (Math.hypot(dx, dy) > threshold) return 'move';
+  return ready ? 'create' : 'ignore';
+}
+
 /**
  * How far the dimension line runs past each witness intersection.
  * The arrow tips themselves stay on the intersections. Inside, with room, there is no overhang.

@@ -123,7 +123,7 @@ import { ICON } from '../icons';
 
 import { CONSTRUCTIONS, CON_OUTS, Construction, accepts, conByKey, constructionIsNominal, constructionSide, constructionsFor, geometryForSide, parentFit, recomputeOrder, runConstruction, slotFor } from '../core/construct';
 
-import { CSys, Axis, Frame, computeCSys, newCSys, toLocal as csLocal, dirLocal as csDir, usableAs, suggestOrigin, nextEmptyField, rotate90, smartAxis } from '../core/csys';
+import { CSys, Axis, Frame, DatumLock, computeCSys, newCSys, toLocal as csLocal, dirLocal as csDir, usableAs, suggestOrigin, nextEmptyField, rotate90, smartAxis, applyDatumConstraints, defaultLock, datumChoices, dofBreakdown, featureCanDirect } from '../core/csys';
 
 import { NurbsParams, evalSurface, fitFreeform, insideTrim, toIGES, toJSON, toSTEP } from '../core/nurbs';
 
@@ -140,12 +140,21 @@ MW.csFieldName = function csFieldName(k: CsField) { return k === 'p' ? tt('Prima
 MW.outwardOf = function outwardOf(fid: number): Vec3 | null { const N = MW.featNormals(fid); if (!N?.length) return null; const s: Vec3 = [0, 0, 0]; for (const n of N) { s[0] += n[0]; s[1] += n[1]; s[2] += n[2]; } return s; }
 
 /** a slot got a feature: smart axis defaults (+Z out of material, X, remaining axis), automatic origin, live triad */
+MW.csRefreshDatums = function csRefreshDatums(cs: CSys) {
+  suggestOrigin(cs, MW.featMap());
+  applyDatumConstraints(cs, MW.featMap());
+}
 MW.csSlotSet = function csSlotSet(cs: CSys, k: 'p' | 's' | 't', fid: number | null) {
   if (!cs.tertiary) cs.tertiary = { fid: null, axis: 'Y', flip: false };
   const ref = k === 'p' ? cs.primary : k === 's' ? cs.secondary : cs.tertiary; ref.fid = fid;
   const f = fid != null ? MW.state.features.find((x) => x.id === fid) : undefined;
-  if (f) smartAxis(cs, k, f, MW.outwardOf(f.id));
-  suggestOrigin(cs, MW.featMap());
+  if (!f) { delete ref.lock; MW.csRefreshDatums(cs); return; }
+  if (featureCanDirect(f.type) && f.type !== 'Punkt' && f.type !== 'Kugel') smartAxis(cs, k, f, MW.outwardOf(f.id));
+  // Planes and axes keep the historical auto-fill (no lock field) so saved projects stay identical.
+  // A circle, slot, point or sphere records an explicit constraint. The default puts a circle's origin on its center.
+  if (f.type === 'Kreis' || f.type === 'Langloch' || f.type === 'Punkt' || f.type === 'Kugel') ref.lock = defaultLock(f.type);
+  else delete ref.lock;
+  MW.csRefreshDatums(cs);
 }
 
 MW.csById = function csById(id: number | null) { return id == null ? undefined : MW.state.csys.find((c) => c.id === id); }
@@ -205,7 +214,9 @@ MW.csOk = function csOk() {
   if (e.orig) Object.assign(e.orig, e.draft); else { MW.state.csys.push(e.draft); MW.state.nextCs++; }
   const id = e.draft.id; MW.state.csEdit = null; MW.state.csSel = id;
   if (e.activate) MW.state.activeCs = id;
-  MW.status(tt('{0} saved ({1}/6 degrees of freedom locked).', e.draft.name, r.dof)); MW.renderAll(); MW.renderCsIndicator();
+  const gap = dofBreakdown(e.draft, MW.featMap());
+  if (gap.missing.length) MW.toast(tt('This system is underdetermined. {0}', gap.missing.join(' ')));
+  MW.status(tt('{0} saved ({1}/6 degrees of freedom locked).', e.draft.name, gap.locked)); MW.renderAll(); MW.renderCsIndicator();
 }
 
 MW.csCancel = function csCancel() { MW.state.csEdit = null; MW.renderAll(); }
@@ -254,18 +265,34 @@ MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
   const pickBtn = (k: CsField) => `<button class="btn cs-pick ${e.field === k ? 'on' : ''}" data-pick="${k}" title="${tt('Pick in 3D view or tree')}">⌖</button>`;
   const row = (k: CsField, label: string, inner: string) => `<div class="cs-row ${e.field === k ? 'act' : ''}"><label>${esc(label)}</label>${inner}${pickBtn(k)}</div>`;
   const slot = (k: 'p' | 's' | 't', n: number, title: string, note: string) => { const ref = MW.slotRef(cs, k);
+    const feat = ref.fid != null ? MW.state.features.find((x) => x.id === ref.fid) : undefined;
+    const order = ['p', 's', 't'] as const;
+    const earlier = order.slice(0, order.indexOf(k));
+    const prior: Vec3[] = [];
+    for (const ek of earlier) {
+      const er = MW.slotRef(cs, ek), ef = er.fid != null ? MW.state.features.find((x) => x.id === er.fid) : undefined;
+      if (ef?.measured && er.lock !== 'origin' && featureCanDirect(ef.type)) prior.push(unit(ef.measured.normal));
+    }
+    const eids = new Set(earlier.map((ek) => MW.slotRef(cs, ek).fid).filter((id): id is number => id != null));
+    const transOpen = 3 - (['X', 'Y', 'Z'] as Axis[]).filter((a) => cs.origin[a].fid != null && eids.has(cs.origin[a].fid!)).length;
+    const rotOpen = prior.length === 0 ? 3 : prior.length === 1 ? 1 : 0;
+    const choices = feat ? datumChoices(feat.type, feat.measured?.normal ?? null, prior, rotOpen, transOpen) : [];
+    const picked = ref.lock ?? ((feat && feat.type !== 'Kreis' && feat.type !== 'Langloch') ? defaultLock(feat.type) : '');
+    const lockSel = feat ? `<div class="cs-row"><label>${tt('Constrains')}</label><select id="cs-${k}-lock">${ref.lock ? '' : (feat.type === 'Kreis' || feat.type === 'Langloch') ? `<option value="" selected>${esc(tt('Saved rule (normal is the axis; height stays on the global origin)'))}</option>` : ''}${choices.map((c) => `<option value="${c.id}" ${picked === c.id ? 'selected' : ''} ${c.enabled ? '' : 'disabled'} title="${c.reason ? esc(tt(c.reason)) : ''}">${esc(tt(c.label))}${c.enabled ? '' : ' — ' + esc(tt(c.reason ?? ''))}</option>`).join('')}</select></div>` : '';
     return `<h4>${n} · ${esc(title)}${k === 'p' ? ' <small class="req-l">' + tt('required') + '</small>' : ''}</h4>
     ${row(k, tt('Geometry'), `<select id="cs-${k}">${MW.featOptions(MW.csStep(k), ref.fid)}</select>`)}
+    ${lockSel}
     <div class="cs-row"><label title="${tt('Which axis of the new system this feature defines (sign = direction)')}">${tt('Axis')}</label>${MW.axisSel('cs-' + k + 'a', ref.axis, ref.flip)}
       ${k !== 't' ? `<button class="btn cs-flip" data-flip="${k}" title="${tt('Flip this axis (reverse direction)')}">⇅ ${tt('Flip')}</button>` : ''}</div>
     <p class="note">${note}</p>${MW.dofSection(cs, k)}`; };
   d.innerHTML = `<h3>${ICON.csys} ${e.orig ? tt('Edit coordinate system') : tt('New coordinate system (3-2-1)')}</h3>
     <div class="row"><label>${tt('Name')}</label><input id="cs-name" value="${esc(cs.name)}"></div>
     <div class="cs-dof ${r.error ? 'err' : r.dof === 6 ? 'ok' : ''}">${tt('DOF locked')} <b>${r.error ? '—' : r.dof}/6</b>${r.error ? ` · ⚠ ${tt(r.error)}` : ''}${r.warnings.map((w: string) => `<div class="note">⚠ ${tt(w)}</div>`).join('')}</div>
+    ${(() => { const rep = dofBreakdown(cs, MW.featMap()); return `<ul class="cs-dof-list">${(['X', 'Y', 'Z'] as Axis[]).map((a) => `<li>${tt('Rotation about {0}', a)}: <b>${rep.rot[a] ? tt('locked') : tt('open')}</b></li><li>${tt('Translation along {0}', a)}: <b>${rep.trans[a] ? tt('locked') : tt('open')}</b></li>`).join('')}</ul>${rep.missing.length ? `<p class="note">${tt('This system is underdetermined.')} ${rep.missing.map((m) => esc(m)).join(' ')}</p>` : ''}`; })()}
     <p class="note">${tt('Three slots like a datum system: pick a geometry for Primary, Secondary and Tertiary (3D view, tree or list). Axes get smart defaults – primary plane normal → +Z out of the material, secondary → X, tertiary → the remaining axis; the triad in the 3D view follows after every step. Adjust with Flip / Rotate 90°.')}</p>
-    ${slot('p', 1, tt('Primary'), tt('Plane: normal · cylinder, cone, line: axis. Locks 2 rotations.'))}
-    ${slot('s', 2, tt('Secondary'), tt('Projected into the primary plane. Circle/sphere/point: direction from the origin feature to its center. Locks 1 rotation.'))}
-    ${slot('t', 3, tt('Tertiary'), tt('Locks the remaining translation: plane → along its axis, circle/cylinder/point → the remaining free axes.'))}
+    ${slot('p', 1, tt('Primary'), tt('Any feature. Choose what it constrains. A circle can lock the origin at its center, or also set Z from the plane normal.'))}
+    ${slot('s', 2, tt('Secondary'), tt('Any feature. A direction is projected into the primary plane. A parallel direction is disabled.'))}
+    ${slot('t', 3, tt('Tertiary'), tt('Any feature. It can lock a remaining rotation or a remaining translation.'))}
     <div class="row cs-adj"><button class="btn" id="cs-rot" title="${tt('Rotate the system by 90° about the primary axis')}">⟳ ${tt('Rotate 90°')}</button><button class="btn" data-flip="p" title="${tt('Flip the primary axis')}">⇅ ${tt('Flip primary')}</button><button class="btn" data-flip="s" title="${tt('Flip the secondary axis')}">⇅ ${tt('Flip secondary')}</button></div>
     <details class="cs-origin"><summary>${tt('Origin & offsets (advanced)')}</summary>
     ${(['X', 'Y', 'Z'] as Axis[]).map((a) => row(a, a, `<select id="cs-o${a}">${MW.featOptions('origin', cs.origin[a].fid)}</select><input id="cs-off${a}" class="cs-off" type="text" inputmode="decimal" data-num="signed" value="${cs.origin[a].off}" title="${tt('Offset [mm]')}">${cs.origin[a].auto ? `<small class="cs-auto" title="${esc(tt(cs.origin[a].auto!))}">auto</small>` : ''}`)).join('')}
@@ -280,10 +307,15 @@ MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
     q<HTMLSelectElement>('#cs-' + k).onchange = (ev) => { MW.csSlotSet(cs, k, fid((ev.target as HTMLSelectElement).value)); MW.renderAll(); };
     q<HTMLSelectElement>('#cs-' + k + 'a').onchange = (ev) => { const ref = MW.slotRef(cs, k); [ref.axis, ref.flip] = ax((ev.target as HTMLSelectElement).value);
       if (k !== 't') { const t = MW.slotRef(cs, 't'), rest = (['X', 'Y', 'Z'] as Axis[]).find((a) => a !== cs.primary.axis && a !== cs.secondary.axis); if (rest) t.axis = rest; }
-      suggestOrigin(cs, MW.featMap()); MW.renderAll(); };
+      MW.csRefreshDatums(cs); MW.renderAll(); };
+    d.querySelector<HTMLSelectElement>('#cs-' + k + '-lock')?.addEventListener('change', (ev) => {
+      const ref = MW.slotRef(cs, k), v = (ev.target as HTMLSelectElement).value as DatumLock;
+      if (v === 'direction' || v === 'origin' || v === 'both') ref.lock = v;
+      MW.csRefreshDatums(cs); MW.renderAll();
+    });
   }
   d.querySelectorAll<HTMLButtonElement>('[data-flip]').forEach((b) => (b.onclick = () => { const ref = MW.slotRef(cs, b.dataset.flip as 'p' | 's'); ref.flip = !ref.flip; MW.renderAll(); }));
-  q('#cs-rot').onclick = () => { rotate90(cs); suggestOrigin(cs, MW.featMap()); MW.renderAll(); };
+  q('#cs-rot').onclick = () => { rotate90(cs); MW.csRefreshDatums(cs); MW.renderAll(); };
   for (const a of ['X', 'Y', 'Z'] as Axis[]) {
     q<HTMLSelectElement>('#cs-o' + a).onchange = (ev) => { cs.origin[a].fid = fid((ev.target as HTMLSelectElement).value); cs.origin[a].auto = undefined; MW.renderAll(); };
     q<HTMLInputElement>('#cs-off' + a).onchange = (ev) => { const v = parseNum((ev.target as HTMLInputElement).value); if (v != null && isFinite(v)) cs.origin[a].off = v; MW.renderAll(); };
@@ -307,7 +339,7 @@ MW.csSpec = function csSpec(): CtxSpec {
     controls: chips,
     stats: `<span class="cp-kv"><small>${tt('DOF')}</small><b>${r.error ? '—' : r.dof}/6</b></span>${r.error ? `<span class="cp-hint">⚠ ${tt(r.error)}</span>` : e.field ? `<span class="cp-hint">${tt('Pick: {0}', MW.csFieldName(e.field))}</span>` : ''}`,
     bind: (el) => { el.querySelectorAll<HTMLButtonElement>('[data-csf]').forEach((b) => (b.onclick = () => { e.field = e.field === b.dataset.csf ? null : (b.dataset.csf as CsField); MW.renderAll(); }));
-      el.querySelector<HTMLButtonElement>('[data-csrot]')?.addEventListener('click', () => { rotate90(e.draft); suggestOrigin(e.draft, MW.featMap()); MW.renderAll(); }); },
+      el.querySelector<HTMLButtonElement>('[data-csrot]')?.addEventListener('click', () => { rotate90(e.draft); MW.csRefreshDatums(e.draft); MW.renderAll(); }); },
     ok: { run: MW.csOk, disabled: !!r.error, title: tt('Create coordinate system (Enter)') },
     cancel: { run: MW.csCancel, title: tt('Cancel (Esc)') },
   };

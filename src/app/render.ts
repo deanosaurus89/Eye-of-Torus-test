@@ -418,6 +418,7 @@ MW.renderDistDialog = function renderDistDialog(d: HTMLElement) {
     <div class="row"><label>${tt('Dimension plane')}</label>${MW.dimPlaneSelect(m.planeId)}</div>
     <div class="row"><label>${tt('Distance')}</label>${MW.dimCompButtons(m.comp, m.plane, m.planeId)}</div>
     ${p ? `<h4>${tt('Result (actual)')}</h4>${MW.kv([[tt('Distance') + ' ' + m.comp, MW.fmt(MW.distValue(p.fit, m.comp), 3) + ' mm'], ...(p.fit.rule ? [[tt('Rule'), p.fit.rule] as [string, string]] : [])])}` : `<p class="note">${m.a == null ? tt('Pick the first feature') : tt('Pick the second feature')}</p>`}
+    <p class="note">${tt('Click to create · drag to move label/anchor · Enter')}</p>
     <p class="note">${tt('The dimension plane is XY, XZ or YZ of the active coordinate system: the one you are looking at. It changes only when another plane faces you more, and you can pick it here. After ✓ it stays with the feature. Drag the number along the line; it does not move the anchor. Drag the anchor point on its own. A short span flips the arrows to the outside. The witness lines follow the line and are not separate handles.')}</p>
     <div class="row"><button type="button" class="btn" id="d-dist-undo" ${m.a == null && m.b == null ? 'disabled' : ''}>↶</button><button type="button" class="btn" id="d-dist-cancel">✕</button><button type="button" class="btn primary" id="d-dist-ok" ${p ? '' : 'disabled'}>✓</button></div>`;
   MW.bindMethodSeg(d, 'Abstand');

@@ -394,6 +394,8 @@ body.thumb #cs-ind { display:none !important; }
 .cs-row label { min-width:52px; font-weight:600; } .cs-row select { flex:1; min-width:0; } .cs-row select.cs-ax { flex:0 0 auto; }
 .cs-row .cs-off { width:56px; } .cs-row .cs-pick { padding:3px 8px; } .cs-row .cs-pick.on { background:#1d64c8; color:#fff; }
 .cs-dof { margin:6px 0; padding:4px 6px; border-radius:4px; background:#f3f6fa; } .cs-dof.ok { background:#e5f6e8; color:#1a7a32; } .cs-dof.err { background:#fdeaea; color:#b23; }
+.cs-dof-list { list-style:none; margin:4px 0 8px; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:2px 12px; font-size:12px; }
+.cs-dof-list b { font-weight:600; }
 .cs-dot { cursor:pointer; margin-right:3px; color:#1d64c8; }
 /* ---------- Constructed features ---------- */
 .method-seg { margin:4px 0 8px; } .method-seg .seg button { padding:4px 10px; }

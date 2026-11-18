@@ -7,6 +7,10 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.73', date: '2026-11-18', items: [
+    'A click on a ready distance or angle creates it, including while the hand cursor is over the number or the anchor. A drag still only moves that handle. Enter creates it as well.',
+    'Each datum of a coordinate system says what it constrains. A circle can put the origin on its center, or also use its plane normal as the axis. A point locks the origin only. Choices that cannot work are disabled, and the dialog shows which of the six degrees of freedom are still open.',
+  ] },
   { version: '2026.0.72', date: '2026-11-17', items: [
     'The active coordinate system drives X/Y/Z values, controls, the view cube and the standard views. The mesh itself does not move. Switching back to Global restores the numbers.',
     'A distance or an angle opened with two features already selected fills both slots. Another click replaces the current slot, and those features are highlighted in the 3D view. The dimension plane is a principal plane of the active coordinate system.',

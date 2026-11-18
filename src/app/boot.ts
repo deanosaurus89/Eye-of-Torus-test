@@ -652,7 +652,8 @@ window.addEventListener('pointerup', async (e) => {
   if (MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Klick' && (MW.state.opts.side === 'soll' || (!!aim?.cad && !aim?.mesh))) { await takeNominal(); return; }
   if (!picked) {
     const angReady = MW.state.mode?.kind === 'con' && MW.state.mode.out === 'Winkel' && MW.state.preview?.fit.type === 'Winkel' && MW.state.mode.refs.filter((x) => x != null).length >= 2;
-    if (angReady) { MW.commitPreview(); return; }
+    const distReady = MW.state.mode?.kind === 'dist' && MW.state.mode.a != null && MW.state.mode.b != null && MW.state.preview?.fit.type === 'Abstand';
+    if (angReady || distReady) { MW.commitPreview(); return; }
     const fitClick = MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Klick';
     if (fitClick && (aim?.side === 'soll' || MW.state.opts.side === 'soll')) await takeNominal();
     else if (fitClick) MW.status(tt('No polygon under the pointer for an actual.'));
@@ -1028,7 +1029,14 @@ MW.viewer.labels.onMoved = (id, off, pointer) => {
   if (id < 0) MW.renderScene(); else MW.scheduleAutosave();
 };
 
-MW.viewer.labels.onDragEnd = () => { if (MW.dimGesture) MW.endDimGesture(); };
+MW.viewer.labels.onDragEnd = (id, moved) => {
+  if (!moved && (id === -1 || id === -2)) {
+    if (MW.dimGesture) MW.endDimGesture();
+    MW.confirmActiveDim();
+    return;
+  }
+  if (MW.dimGesture) MW.endDimGesture();
+};
 
 MW.canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || MW.navPaused || MW.state.mode?.kind === 'fit' || MW.pe.tool) return;
@@ -1050,7 +1058,7 @@ window.addEventListener('pointermove', (e) => {
   else if (MW.canvas.style.cursor === 'grab' || MW.canvas.style.cursor === 'crosshair') MW.canvas.style.cursor = '';
 });
 
-window.addEventListener('pointerup', () => { if (MW.dimGesture) MW.endDimGesture(); });
+window.addEventListener('pointerup', (e) => { if (MW.dimGesture) MW.finishDimPointer(e.clientX, e.clientY); });
 
 MW.viewer.labels.onSelect = (id) => { if (id >= 0) MW.selectFeature(id); };
 

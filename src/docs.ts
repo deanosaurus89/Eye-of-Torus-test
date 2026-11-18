@@ -33,12 +33,12 @@ export const DOC_SECTIONS: { id: string; title: string; html: () => string }[] =
     </ul>
     <p>${tt('When the measured direction lies in the dimension plane, the dimension line has the length of that value. When it does not, the line shows the separation of the projected measured points and the label still shows the calculated value. Full detail is in docs/berechnung-abstand-winkel.md.')}</p>` },
   { id: 'csys', title: 'Coordinate systems', html: () => `<p>${tt('A coordinate system only defines the output frame for X/Y/Z values, positions, CSV and report (it is not an alignment of the mesh). Build it in Start ribbon › Coordinate Systems with the 3-2-1 principle:')}</p>
-    <ol><li><b>${tt('Primary (level)')}</b>: ${tt('a plane normal or an axis (cylinder, cone, line, circle normal) defines the primary axis – fixes 2 rotations.')}</li>
-    <li><b>${tt('Secondary (rotate)')}</b>: ${tt('a line/axis or plane normal, projected into the primary plane, defines the second axis – fixes the 3rd rotation. A circle/sphere/point gives the direction from the origin feature to its center.')}</li>
-    <li><b>${tt('Origin (X, Y, Z)')}</b>: ${tt('each translation from one feature: the coordinate of that feature’s center (plane: its surface; line: its midpoint projected on the axis) along that axis, plus an offset. 3 translations.')}</li></ol>
+    <ol><li><b>${tt('Primary')}</b>: ${tt('any feature. Constrains says what it locks. A circle can be origin only (the origin is the center; orientation comes from the later datums) or direction plus origin (Z is the circle plane normal and the origin is the center). A plane locks a direction and can pin the origin along its normal. A point locks the origin only.')}</li>
+    <li><b>${tt('Secondary')}</b>: ${tt('any feature. Its direction is projected into the primary plane. A direction parallel to one already set is disabled.')}</li>
+    <li><b>${tt('Tertiary')}</b>: ${tt('any feature. It can lock the remaining rotation or the remaining translation. The dialog lists all six degrees of freedom as locked or open, and creating an open system names what is still missing.')}</li></ol>
     <h4>${tt('Auto-fill of the origin')}</h4><ul>
     <li>${tt('Primary plane → origin of the primary axis = that plane (the plane surface is zero).')}</li>
-    <li>${tt('Primary axis (cylinder, cone, line, circle) → the axis passes through the origin, so it fills both other origin components.')}</li>
+    <li>${tt('A circle with Direction + origin or Origin only puts the origin on the circle center, including the height. A saved system that has no constraint choice keeps the older rule: a circle used as an axis fills only the two origin components perpendicular to that axis, so the height stays on the global origin.')}</li>
     <li>${tt('Secondary plane → origin of the secondary axis = that plane.')}</li>
     <li>${tt('Secondary axis (e.g. a line lying in the primary plane) → it passes through the origin and fills the third origin component.')}</li></ul>
     <p>${tt('Each step has a collapsed “Constrained DOF” section: rotations are fixed by the step; tick the translations this feature should lock (allowed: plane → its axis, axis → the axes ⟂ to it, circle/sphere/point → all). Ticking sets the corresponding origin entry.')}</p>
