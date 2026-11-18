@@ -115,7 +115,7 @@ import { idbDel, idbGet, idbSet, packIndices, readProject, unpackIndex, writePro
 import { Tour, TourStep } from '../training';
 
 import { type Vec3, sub, scale, dot, norm, add, basis, cross, unit } from '../core/linalg';
-import { angleOfVariant, angleVariantLabel, angleVariantOf, type AngleVariant } from '../core/anglevar';
+import { displayedAngle, angleVariantLabel, angleVariantOf, type AngleVariant } from '../core/anglevar';
 import { esc } from '../core/html';
 
 import type { LabelSpec } from '../overlay';
@@ -200,7 +200,7 @@ MW.updateConPreview = function updateConPreview() {
 
 MW.conStats = function conStats(fit: FitResult): string {
   const rows: [string, string][] = [];
-  if (fit.type === 'Winkel') { const variant = MW.state.mode?.kind === 'con' ? angleVariantOf(MW.state.mode) : 'acute'; const shown = angleOfVariant(fit.angle ?? 0, variant); rows.push([tt(angleVariantLabel(variant)), MW.fmt(shown, 4) + '°']); }
+  if (fit.type === 'Winkel') { const variant = MW.state.mode?.kind === 'con' ? angleVariantOf(MW.state.mode) : 'acute'; const shown = displayedAngle(fit.angle ?? 0, variant, !!(MW.state.mode?.kind === 'con' && MW.state.mode.flip)); rows.push([tt(angleVariantLabel(variant)), MW.fmt(shown, 4) + '°']); }
   if (fit.pattern) rows.push([tt('Holes'), String(fit.pattern.n)], [tt('Pitch'), MW.fmt(fit.pattern.pitch, 3) + '°'], [tt('Pitch deviation'), MW.fmt(fit.pattern.pitchDev, 4) + '°']);
   if (fit.diameter != null && fit.type !== 'Winkel') rows.push(['Ø', MW.fmt(fit.diameter, 4)]);
   if (fit.form) rows.push([FORM_NAME[fit.type] ?? tt('Form'), MW.fmt(fit.form, 4)]);
@@ -222,7 +222,7 @@ MW.syncAngleChoice = function syncAngleChoice() {
 
 MW.angleSeg = function angleSeg(src: { supplement?: boolean; variant?: AngleVariant; flip?: boolean }): string {
   const v = angleVariantOf(src);
-  return `<span class="cp-seg" title="${tt('Acute is the measured angle. 180−x is the adjacent angle. 360−x is the explement. Only the one on screen is ticked. Flip draws that arc on the opposite side.')}"><button type="button" data-ang="acute" class="${v === 'acute' ? 'on' : ''}">${tt('Acute')}</button><button type="button" data-ang="supp" class="${v === 'supplement' ? 'on' : ''}">${tt('180−x')}</button><button type="button" data-ang="exp" class="${v === 'explement' ? 'on' : ''}">${tt('360−x')}</button><button type="button" data-ang="flip" class="${src.flip ? 'on' : ''}">${tt('Flip side')}</button></span>`;
+  return `<span class="cp-seg" title="${tt('Acute is the measured angle. 180−x is the adjacent angle. 360−x is the long way around that angle. Flip draws the same angle on the opposite side. On 360−x, Flip draws 360−(180−x) instead.')}"><button type="button" data-ang="acute" class="${v === 'acute' ? 'on' : ''}">${tt('Acute')}</button><button type="button" data-ang="supp" class="${v === 'supplement' ? 'on' : ''}">${tt('180−x')}</button><button type="button" data-ang="exp" class="${v === 'explement' ? 'on' : ''}">${tt('360−x')}</button><button type="button" data-ang="flip" class="${src.flip ? 'on' : ''}">${tt('Flip side')}</button></span>`;
 }
 MW.bindAngleSeg = function bindAngleSeg(el: ParentNode, get: () => { supplement?: boolean; variant?: AngleVariant; flip?: boolean }, set: (p: { supplement?: boolean; variant?: AngleVariant; flip?: boolean }) => void) {
   el.querySelectorAll<HTMLButtonElement>('[data-ang]').forEach((b) => (b.onclick = () => {
@@ -435,7 +435,7 @@ MW.conRows = function conRows(fit: FitResult): [string, string][] {
   const rows: [string, string][] = [];
   if (fit.type === 'Winkel') {
     const variant = MW.state.mode?.kind === 'con' ? angleVariantOf(MW.state.mode) : 'acute';
-    rows.push([tt(angleVariantLabel(variant)) + ' [°]', MW.fmt(angleOfVariant(fit.angle ?? 0, variant), 4)]);
+    rows.push([tt(angleVariantLabel(variant)) + ' [°]', MW.fmt(displayedAngle(fit.angle ?? 0, variant, !!(MW.state.mode?.kind === 'con' && MW.state.mode.flip)), 4)]);
   }
   if (fit.pattern) rows.push([tt('Holes'), String(fit.pattern.n)], [tt('Nominal pitch [°]'), MW.fmt(fit.pattern.pitch, 3)], [tt('Pitch deviation [°]'), MW.fmt(fit.pattern.pitchDev, 4)], [tt('Angles [°]'), fit.pattern.angles.map((a) => a.toFixed(2)).join(', ')]);
   if (fit.type !== 'Winkel') rows.push(...MW.fitRows(fit, 0).filter(([k]) => k !== tt('Points') && k !== 'Max. +' && k !== 'Max. −' && k !== tt('Std. dev. (RMS)')));

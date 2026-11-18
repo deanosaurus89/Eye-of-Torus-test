@@ -14,6 +14,12 @@ export function angleOfVariant(raw: number, variant: AngleVariant): number {
   return raw;
 }
 
+/** Degrees drawn on the arc. Flip on 360−x is 360−(180−x); the stored 360−x control stays 360−x. */
+export function displayedAngle(raw: number, variant: AngleVariant, flip = false): number {
+  if (variant === 'explement' && flip) return 180 + raw;
+  return angleOfVariant(raw, variant);
+}
+
 export function angleVariantLabel(variant: AngleVariant): string {
   if (variant === 'supplement') return '180−x';
   if (variant === 'explement') return '360−x';

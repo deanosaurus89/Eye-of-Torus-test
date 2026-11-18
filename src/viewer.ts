@@ -9,9 +9,8 @@ import type { SearchRegion } from './core/reextract';
 import { cross, dot, norm, scale, sub, unit, type Vec3 } from './core/linalg';
 import { nominalArcLocal } from './core/trim';
 import { dimLineOpacity } from './core/dim';
-import { angleLegLength, buildAngleGeom } from './core/dimplane';
-import { angleOfVariant, angleVariantOf } from './core/anglevar';
-import { DIM_ARROW, angleSectors, arcDrawRange, arrowSense, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
+import { angleVariantOf } from './core/anglevar';
+import { DIM_ARROW, arcPicture, arrowSense, extensionOnRay, minArcRadius, pointOnArc } from './core/dimplace';
 import { isWorldAxes, snapAxisView, standardViewDir } from './core/viewsnap';
 import { acceptHit, frontFacing, keepPoint, type ClipPlane } from './core/section';
 import { Labels, ViewCube } from './overlay';
@@ -929,91 +928,67 @@ export class Viewer {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, sizeAttenuation: false }));
     s.scale.set(0.032, 0.032, 1); s.position.set(p[0], p[1], p[2]); s.renderOrder = 10; s.raycast = () => {}; this.prims.add(s);
   }
-  /** Angle. Both legs are solid lines through the vertex. The arc sits in the wedge the drag chose, at an unlimited radius. */
-  addAngle(f: { center: number[]; p1?: number[]; p2?: number[]; angle?: number; normal?: number[] }, color: number, selected: boolean, opt?: { supplement?: boolean; variant?: 'acute' | 'supplement' | 'explement'; flip?: boolean; along?: number; labelAlong?: number; radius?: number; plane?: number[]; leg?: number; sector?: 0 | 1 | 2 | 3; pickId?: number }): { anchor: [number, number, number]; value: [number, number, number] } {
+  /** Angle. The arc is the wedge of the chosen type. Extension lines stay on that side of the vertex. */
+  addAngle(f: { center: number[]; p1?: number[]; p2?: number[]; angle?: number; normal?: number[] }, color: number, selected: boolean, opt?: { supplement?: boolean; variant?: 'acute' | 'supplement' | 'explement'; flip?: boolean; along?: number; labelAlong?: number; radius?: number; plane?: number[]; leg?: number; sector?: 0 | 1 | 2 | 3; pickId?: number; featA?: Vec3; featB?: Vec3 }): { anchor: [number, number, number]; value: [number, number, number] } {
     const variant = angleVariantOf(opt);
-    const shown = angleOfVariant(f.angle ?? 0, variant);
     const scene = this.radius || 80;
     const radius = Math.max(minArcRadius(scene), opt?.radius ?? Math.max(8, scene * 0.08));
     const u: Vec3 = f.p1 ? [f.p1[0] - f.center[0], f.p1[1] - f.center[1], f.p1[2] - f.center[2]] : [1, 0, 0];
     const v: Vec3 = f.p2 ? [f.p2[0] - f.center[0], f.p2[1] - f.center[1], f.p2[2] - f.center[2]] : [0, 1, 0];
     const plane: Vec3 = (opt?.plane ?? f.normal ?? [0, 0, 1]) as Vec3;
     const vertex = f.center as Vec3;
-    const sectors = angleSectors(u, v, plane);
-    const explement = variant === 'explement';
+    const pic = arcPicture(u, v, plane, variant, !!opt?.flip, opt?.sector);
+    const along = Math.max(0.02, Math.min(0.98, opt?.along ?? 0.5));
+    const labelAlong = Math.max(0.02, Math.min(0.98, opt?.labelAlong ?? along));
     const op = Math.max(0.8, this.planeOpacity(plane));
-    let arcPts: THREE.Vector3[];
-    let anchor: Vec3;
-    let valueAt: Vec3;
-    let drawVertex = vertex;
-    if (explement) {
-      const g = buildAngleGeom(vertex, u, v, plane, shown, radius, opt?.along ?? 0.5, !!opt?.flip, true);
-      drawVertex = g.vertex;
-      const C = new THREE.Vector3(...g.vertex);
-      const steps = Math.max(28, Math.ceil((g.sweep * 180 / Math.PI) / 4));
-      const rot = (ang: number) => {
-        const co = Math.cos(ang), s = Math.sin(ang);
-        const kx = g.axis[0], ky = g.axis[1], kz = g.axis[2];
-        const vx = g.a[0], vy = g.a[1], vz = g.a[2];
-        const cx = ky * vz - kz * vy, cy = kz * vx - kx * vz, cz = kx * vy - ky * vx;
-        const d = kx * vx + ky * vy + kz * vz;
-        return new THREE.Vector3(vx * co + cx * s + kx * d * (1 - co), vy * co + cy * s + ky * d * (1 - co), vz * co + cz * s + kz * d * (1 - co));
-      };
-      arcPts = Array.from({ length: steps + 1 }, (_, i) => C.clone().add(rot((g.sweep * i) / steps).multiplyScalar(g.radius)));
-      anchor = g.label;
-      const mid = rotateAround(g.a, g.axis, g.sweep * 0.5);
-      valueAt = [g.vertex[0] + mid[0] * g.radius, g.vertex[1] + mid[1] * g.radius, g.vertex[2] + mid[2] * g.radius];
-    } else {
-      const sec = opt?.sector != null
-        ? sectorByIndex(sectors, opt.sector)
-        : sectorMatching(sectors, variant === 'supplement' ? 'supplement' : 'acute', !!opt?.flip);
-      const along = opt?.along ?? 0.5;
-      const labelAlong = opt?.labelAlong ?? along;
-      const [t0, t1] = arcDrawRange(labelAlong, sec.sweep, radius);
-      const steps = Math.max(16, Math.ceil((sec.sweep * Math.max(0.2, t1 - t0) * 180 / Math.PI) / 3));
-      arcPts = Array.from({ length: steps + 1 }, (_, i) => { const p = sectorPoint(vertex, sec, plane, radius, t0 + (t1 - t0) * (i / steps)); return new THREE.Vector3(p[0], p[1], p[2]); });
-      anchor = sectorPoint(vertex, sec, plane, radius, Math.max(0.02, Math.min(0.98, along)));
-      valueAt = sectorPoint(vertex, sec, plane, radius, labelAlong);
-      const sense = arrowSense(labelAlong, radius * sec.sweep);
-      const coneAt = (t: number, away: number) => {
-        const p = sectorPoint(vertex, sec, plane, radius, t);
-        const radial = sub(p, vertex);
-        const tang = cross(plane, norm(radial) > 1e-8 ? unit(radial) : [1, 0, 0]);
-        if (norm(tang) < 1e-8) return;
-        const pointing = scale(unit(tang), sense === 'outward' ? away : -away);
-        const h = DIM_ARROW;
-        const tip = new THREE.Vector3(p[0], p[1], p[2]);
-        const dir = new THREE.Vector3(pointing[0], pointing[1], pointing[2]);
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(h / 3, h, 12), new THREE.MeshBasicMaterial({ color, transparent: op < 0.999, opacity: op, depthTest: false, depthWrite: false }));
-        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-        cone.position.copy(tip).addScaledVector(dir, -h / 2);
-        cone.renderOrder = 8; cone.raycast = () => {}; this.prims.add(cone);
-      };
-      coneAt(0, -1);
-      coneAt(1, 1);
-    }
-    const legLen = Math.max(angleLegLength(radius, scene), opt?.leg ?? 0);
-    const C = new THREE.Vector3(...drawVertex);
-    const inPlane = (d: Vec3): Vec3 => {
-      const n = unit(norm(plane) > 1e-12 ? plane : [0, 0, 1]);
-      const p = sub(d, scale(n, dot(d, n)));
-      return norm(p) > 1e-8 ? unit(p) : unit(norm(d) > 1e-8 ? d : [1, 0, 0]);
+    const steps = Math.max(16, Math.ceil((pic.sweep * 180 / Math.PI) / 3));
+    const arcPts = Array.from({ length: steps + 1 }, (_, i) => {
+      const p = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, i / steps);
+      return new THREE.Vector3(p[0], p[1], p[2]);
+    });
+    const anchor = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, along);
+    const valueAt = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, labelAlong);
+    const sense = arrowSense(labelAlong, radius * pic.sweep);
+    const coneAt = (t: number, away: number) => {
+      const p = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, t);
+      const radial = sub(p, vertex);
+      const tang = cross(pic.normal, norm(radial) > 1e-8 ? unit(radial) : [1, 0, 0]);
+      if (norm(tang) < 1e-8) return;
+      const pointing = scale(unit(tang), sense === 'outward' ? away : -away);
+      const h = DIM_ARROW;
+      const tip = new THREE.Vector3(p[0], p[1], p[2]);
+      const dir = new THREE.Vector3(pointing[0], pointing[1], pointing[2]);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(h / 3, h, 12), new THREE.MeshBasicMaterial({ color, transparent: op < 0.999, opacity: op, depthTest: false, depthWrite: false }));
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      cone.position.copy(tip).addScaledVector(dir, -h / 2);
+      cone.renderOrder = 8; cone.raycast = () => {}; this.prims.add(cone);
     };
+    coneAt(0, -1);
+    coneAt(1, 1);
     const mark = (line: THREE.Line | null, role: string) => {
       if (!line) return;
       line.userData.angleRole = role;
-      line.userData.angleVertex = [drawVertex[0], drawVertex[1], drawVertex[2]];
+      line.userData.angleVertex = [vertex[0], vertex[1], vertex[2]];
       line.userData.angleRadius = radius;
     };
     const pick = opt?.pickId;
-    const legLine = (dir: Vec3, which: 0 | 1) => {
-      const d = new THREE.Vector3(dir[0], dir[1], dir[2]);
-      mark(this.ink([C.clone().addScaledVector(d, -legLen), C.clone().addScaledVector(d, legLen)], color, 1, pick == null ? undefined : { kind: 'leg', id: pick, which }), 'leg');
+    const feats = [opt?.featA, opt?.featB].filter((p): p is Vec3 => !!p);
+    const onRay = (dir: Vec3, which: 0 | 1) => {
+      let best: Vec3 | null = null, bt = 0.2;
+      const ray = unit(dir);
+      for (const ft of feats) {
+        const rel = sub(ft, vertex);
+        const inP = sub(rel, scale(pic.normal, dot(rel, pic.normal)));
+        const t = dot(inP, ray);
+        if (t > bt) { bt = t; best = ft; }
+      }
+      const [a, b] = extensionOnRay(vertex, dir, best, pic.normal, radius);
+      mark(this.ink([new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(b[0], b[1], b[2])], color, 1, pick == null ? undefined : { kind: 'leg', id: pick, which }), 'leg');
     };
-    legLine(inPlane(u), 0);
-    legLine(inPlane(v), 1);
+    onRay(pic.ray0, 0);
+    onRay(pic.ray1, 1);
     mark(this.ink(arcPts, color, op, pick == null ? undefined : { kind: 'arc', id: pick }), 'arc');
-    this.dotAt(drawVertex, color, selected ? 120 : 150, 'measure');
+    this.dotAt(vertex, color, selected ? 120 : 150, 'measure');
     this.dotAt(anchor, color, 78, 'anchor', pick == null ? undefined : { kind: 'anchor', id: pick });
     return { anchor: [anchor[0], anchor[1], anchor[2]], value: [valueAt[0], valueAt[1], valueAt[2]] };
   }

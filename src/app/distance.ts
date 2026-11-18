@@ -121,7 +121,7 @@ import {
   type PlaneId, type AngleGeom,
 } from '../core/dimplane';
 import {
-  anglePlacementFromHit, angleSectors, applyHandleDrag, dimClickDecision, dimensionLine, extendLineEnds, freeArcRadius, moveArc, moveArcAnchor, moveArcValue, moveLine, stableSector,
+  anglePlacementFromHit, angleSectors, applyHandleDrag, arcPicture, dimClickDecision, dimensionLine, extendLineEnds, followAngleLabel, freeArcRadius, moveArc, moveArcAnchor, moveLine, stableSector,
   sectorByIndex, sectorMatching,
   type SectorIndex,
 } from '../core/dimplace';
@@ -541,11 +541,18 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
     t.place.extStart = cover.extStart;
     t.place.extEnd = cover.extEnd;
   } else if (g.kind === 'value') {
-    t.place.labelAlong = moveArcValue(g.labelAlong0, g.hit0, hit, g.vertex, g.legA, g.normal, g.sweep);
+    const variant = angleVariantOf(t.place);
+    const follow = followAngleLabel(g.legA, g.legB, g.normal, g.vertex, hit, variant, !!t.place.flip, t.place.sector);
+    t.place.sector = follow.sector;
+    t.place.flip = follow.flip;
+    t.place.radius = freeArcRadius(follow.radius, scene);
+    t.place.labelAlong = follow.labelAlong;
+    if (variant === 'supplement') t.place.supplement = true;
   } else if (g.kind === 'anchor' && !t.ang) {
     t.place.along = applyHandleDrag('anchor', { along: g.along0, labelAlong: g.labelAlong0, height: g.height0 }, delta, g.u, g.side, g.span).along;
   } else if (g.kind === 'anchor') {
-    t.place.along = moveArcAnchor(g.along0, g.hit0, hit, g.vertex, g.legA, g.normal, g.sweep);
+    const pic = arcPicture(g.legA, g.legB, g.normal, angleVariantOf(t.place), !!t.place.flip, t.place.sector);
+    t.place.along = moveArcAnchor(g.along0, g.hit0, hit, g.vertex, pic.ray0, pic.normal, pic.sweep);
   } else if (g.kind === 'arc') {
     // Radius only. The wedge (acute, opposite, 180−x) stays what the dialog stored.
     t.place.radius = moveArc(g.radius0, g.hit0, hit, g.vertex, scene);

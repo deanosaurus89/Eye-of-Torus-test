@@ -370,3 +370,130 @@ export function autoLinePad(span: number): number {
   if (!(span < 8)) return 0;
   return (8 - Math.max(0, span)) / 2;
 }
+
+/** How far an extension line runs past the arc. It grows with the arc and is never a fixed cap. */
+export function arcOvershoot(radius: number): number {
+  return Math.max(1.2, Math.abs(radius) * 0.08);
+}
+
+/**
+ * Extension line on the ray `vertex + t * dir`, t ≥ 0.
+ * It runs from the feature to just past the arc and always covers the arc radius.
+ * It never continues through the vertex onto the opposite ray.
+ */
+export function extensionOnRay(vertex: Vec3, dir: Vec3, feature: Vec3 | null, normal: Vec3, radius: number, overshoot = arcOvershoot(radius)): [Vec3, Vec3] {
+  const u = unit(norm(dir) > 1e-12 ? dir : [1, 0, 0]);
+  const n = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  const past = Math.abs(radius) + Math.max(0.4, overshoot);
+  let feat = -1;
+  if (feature) {
+    const rel = sub(feature, vertex);
+    const inP = sub(rel, scale(n, dot(rel, n)));
+    feat = dot(inP, u);
+  }
+  let inner: number;
+  let outer: number;
+  if (feat > Math.abs(radius)) {
+    inner = Math.max(0, Math.abs(radius) - Math.max(0.4, overshoot));
+    outer = feat;
+  } else if (feat > 0) {
+    inner = feat;
+    outer = past;
+  } else {
+    inner = 0;
+    outer = past;
+  }
+  if (outer < Math.abs(radius)) outer = past;
+  if (inner > Math.abs(radius)) inner = Math.abs(radius);
+  return [add(vertex, scale(u, inner)), add(vertex, scale(u, outer))];
+}
+
+export type AnglePictureKind = 'acute' | 'supplement' | 'reflex-acute' | 'reflex-supplement';
+
+export interface ArcPicture {
+  ray0: Vec3;
+  ray1: Vec3;
+  sweep: number;
+  normal: Vec3;
+  sector: SectorIndex;
+  flip: boolean;
+  kind: AnglePictureKind;
+}
+
+/** The arc that belongs to this type. Flip on 360−x draws 360−(180−x); otherwise flip is the opposite wedge of the same value. */
+export function arcPicture(legA: Vec3, legB: Vec3, normal: Vec3, variant: AngleVariant, flip: boolean, sector: number | null | undefined): ArcPicture {
+  const sectors = angleSectors(legA, legB, normal);
+  const N = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  if (variant === 'explement') {
+    const family: 'acute' | 'supplement' = flip ? 'supplement' : 'acute';
+    let wedge = sector != null ? sectorByIndex(sectors, sector) : sectorMatching(sectors, family, false);
+    if (wedge.variant !== family) wedge = sectorMatching(sectors, family, false);
+    const sweep = Math.max(1e-3, TAU - wedge.sweep);
+    return { ray0: wedge.end, ray1: wedge.start, sweep, normal: N, sector: wedge.index, flip, kind: family === 'acute' ? 'reflex-acute' : 'reflex-supplement' };
+  }
+  const want: 'acute' | 'supplement' = variant === 'supplement' ? 'supplement' : 'acute';
+  let wedge = sector != null ? sectorByIndex(sectors, sector) : sectorMatching(sectors, want, flip);
+  if (wedge.variant !== want) wedge = sectorMatching(sectors, want, flip);
+  return { ray0: wedge.start, ray1: wedge.end, sweep: wedge.sweep, normal: N, sector: wedge.index, flip: wedge.flip, kind: want };
+}
+
+/** Degrees printed on this arc. Acute and its opposite share a value; so do the two supplements. */
+export function arcDegrees(raw: number, kind: AnglePictureKind): number {
+  if (kind === 'supplement') return 180 - raw;
+  if (kind === 'reflex-acute') return 360 - raw;
+  if (kind === 'reflex-supplement') return 180 + raw;
+  return raw;
+}
+
+export function pointOnArc(vertex: Vec3, ray0: Vec3, normal: Vec3, sweep: number, radius: number, t: number): Vec3 {
+  const dir = rotateAround(ray0, normal, sweep * Math.max(0, Math.min(1, t)));
+  return add(vertex, scale(unit(norm(dir) > 1e-12 ? dir : ray0), Math.max(0, radius)));
+}
+
+function alongOf(dir: Vec3, ray0: Vec3, normal: Vec3, sweep: number): number {
+  let rel = dirAngle(dir, ray0, normal);
+  if (rel > sweep) rel = (TAU - rel) < (rel - sweep) ? 0 : sweep;
+  return Math.max(0.02, Math.min(0.98, rel / Math.max(sweep, 1e-3)));
+}
+
+export interface AngleFollow {
+  sector: SectorIndex;
+  flip: boolean;
+  labelAlong: number;
+  radius: number;
+  kind: AnglePictureKind;
+  sweep: number;
+}
+
+/**
+ * Put the arc in the wedge under the pointer without changing the angle type.
+ * Acute stays acute, including the opposite vertical angle. 360−x stays on its reflex.
+ */
+export function followAngleLabel(
+  legA: Vec3, legB: Vec3, normal: Vec3, vertex: Vec3, hit: Vec3,
+  variant: AngleVariant, flip: boolean, sector: number | null | undefined,
+): AngleFollow {
+  const sectors = angleSectors(legA, legB, normal);
+  const N = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  const radius = norm(sub(hit, vertex));
+  const dir = sub(hit, vertex);
+  if (variant === 'explement') {
+    const family: 'acute' | 'supplement' = flip ? 'supplement' : 'acute';
+    const pool = sectors.filter((s) => s.variant === family);
+    let best = pool[0] ?? sectors[0];
+    let bestD = Infinity;
+    for (const w of pool) {
+      const sweep = Math.max(1e-3, TAU - w.sweep);
+      const mid = rotateAround(w.end, N, sweep / 2);
+      const u = norm(dir) > 1e-8 ? unit(dir) : mid;
+      const d = Math.acos(Math.min(1, Math.max(-1, dot(u, unit(mid)))));
+      if (d < bestD) { bestD = d; best = w; }
+    }
+    const sweep = Math.max(1e-3, TAU - best.sweep);
+    return { sector: best.index, flip, labelAlong: alongOf(dir, best.end, N, sweep), radius, kind: family === 'acute' ? 'reflex-acute' : 'reflex-supplement', sweep };
+  }
+  const want: 'acute' | 'supplement' = variant === 'supplement' ? 'supplement' : 'acute';
+  const hitSec = sectorContaining(sectors, dir, N, legA);
+  const wedge = hitSec.variant === want ? hitSec : (sector != null && sectorByIndex(sectors, sector).variant === want ? sectorByIndex(sectors, sector) : sectorMatching(sectors, want, flip));
+  return { sector: wedge.index, flip: wedge.flip, labelAlong: alongOf(dir, wedge.start, N, wedge.sweep), radius, kind: want, sweep: wedge.sweep };
+}

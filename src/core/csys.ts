@@ -45,23 +45,63 @@ function dirOf(f: Feature, secondary: boolean): Vec3 {
   return unit(m.normal);
 }
 
-/** Frame when the user named what each datum constrains. Datums with no lock stay on the historical path. */
-function computeExplicit(cs: CSys, feats: Map<number, Feature>, warnings: string[], get: (id: number | null) => Feature | null): CSysResult {
-  const contribs: { axis: Axis; v: Vec3 }[] = [];
+const CENTER_AIM = new Set(['Kreis', 'Langloch', 'Punkt', 'Kugel']);
+
+/** Direction from the origin to a center, projected perpendicular to directions already locked. Null when the center lies on those axes. */
+export function towardCenter(origin: Vec3, center: Vec3, prior: Vec3[]): Vec3 | null {
+  let d = sub(center, origin);
+  for (const p of prior) {
+    const u = unit(norm(p) > 1e-12 ? p : [0, 0, 1]);
+    d = sub(d, scale(u, dot(d, u)));
+  }
+  return norm(d) < 1e-4 ? null : unit(d);
+}
+
+function provisionalOrigin(cs: CSys, get: (id: number | null) => Feature | null | undefined): Vec3 {
+  for (const ref of [cs.primary, cs.secondary, cs.tertiary]) {
+    if (!ref?.fid || ref.lock === 'direction') continue;
+    const f = get(ref.fid);
+    if (f?.measured && CENTER_AIM.has(f.type)) return f.measured.center.slice() as Vec3;
+  }
+  return [0, 0, 0];
+}
+
+/** Directions the explicit locks really determine. A later circle aims at its center; it does not reuse its plane normal. */
+export function collectDirections(cs: CSys, feats: Map<number, Feature>): { dirs: { axis: Axis; v: Vec3 }[]; warnings: string[] } {
+  const get = (id: number | null) => (id == null ? undefined : feats.get(id));
+  const origin = provisionalOrigin(cs, get);
+  const dirs: { axis: Axis; v: Vec3 }[] = [];
+  const warnings: string[] = [];
   for (const ref of [cs.primary, cs.secondary, cs.tertiary]) {
     if (!ref?.fid || ref.lock === 'origin') continue;
     const f = get(ref.fid);
-    if (!f?.measured || !featureCanDirect(f.type)) continue;
-    let v = dirOf(f, ref === cs.secondary);
-    if (ref.inv) v = scale(v, -1);
-    if (ref.flip) v = scale(v, -1);
-    v = unit(v);
-    if (contribs.some((c) => c.axis === ref.axis || Math.abs(dot(c.v, v)) > 0.985)) {
+    if (!f?.measured) continue;
+    const aim = CENTER_AIM.has(f.type) && dirs.length > 0;
+    let v: Vec3 | null;
+    if (aim) {
+      v = towardCenter(origin, f.measured.center, dirs.map((d) => d.v));
+      if (v && ref.flip) v = scale(v, -1);
+      if (!v) { warnings.push('The center lies on an axis already set, so it does not fix the remaining rotation.'); continue; }
+    } else if (featureCanDirect(f.type)) {
+      v = dirOf(f, ref === cs.secondary);
+      if (ref.inv) v = scale(v, -1);
+      if (ref.flip) v = scale(v, -1);
+      v = unit(v);
+    } else continue;
+    if (dirs.some((d) => d.axis === ref.axis || Math.abs(dot(d.v, v)) > 0.985)) {
       warnings.push('Parallel to a direction already set');
       continue;
     }
-    contribs.push({ axis: ref.axis, v });
+    dirs.push({ axis: ref.axis, v });
   }
+  return { dirs, warnings };
+}
+
+/** Frame when the user named what each datum constrains. Datums with no lock stay on the historical path. */
+function computeExplicit(cs: CSys, feats: Map<number, Feature>, warnings: string[], get: (id: number | null) => Feature | null): CSysResult {
+  const collected = collectDirections(cs, feats);
+  warnings.push(...collected.warnings);
+  const contribs = collected.dirs;
   const ex: (Vec3 | null)[] = [null, null, null];
   if (contribs[0]) ex[AX.indexOf(contribs[0].axis)] = contribs[0].v;
   if (contribs[1]) {
@@ -98,7 +138,7 @@ export function computeCSys(cs: CSys, feats: Map<number, Feature>): CSysResult {
   if (cs.secondary.fid != null && !s?.measured) return { frame: null, dof: 0, error: 'Secondary feature missing', warnings };
   if (cs.tertiary?.fid != null && !get(cs.tertiary.fid)?.measured) return { frame: null, dof: 0, error: 'Tertiary feature missing', warnings };
   for (const a of AX) { const id = cs.origin[a].fid; if (id != null && !get(id)?.measured) return { frame: null, dof: 0, error: `Origin ${a} feature missing`, warnings }; }
-  if (cs.primary.axis === cs.secondary.axis) return { frame: null, dof: 0, error: 'Primary and secondary need different axes', warnings };
+  if (cs.primary.lock !== 'origin' && cs.secondary.lock !== 'origin' && cs.primary.axis === cs.secondary.axis) return { frame: null, dof: 0, error: 'Primary and secondary need different axes', warnings };
   if (cs.primary.lock || cs.secondary.lock || cs.tertiary?.lock) return computeExplicit(cs, feats, warnings, get);
   const ex: (Vec3 | null)[] = [null, null, null];
   const ip = AX.indexOf(cs.primary.axis), is = AX.indexOf(cs.secondary.axis);
@@ -162,13 +202,16 @@ export interface DatumChoice { id: DatumLock; label: string; enabled: boolean; r
 
 /** Options for one datum, given directions and translations already taken by earlier datums. */
 export function datumChoices(type: string, dir: Vec3 | null, priorDirs: Vec3[], rotOpen: number, transOpen: number): DatumChoice[] {
+  const aim = CENTER_AIM.has(type) && priorDirs.length > 0;
   const parallel = !!dir && priorDirs.some((p) => Math.abs(dot(unit(dir), unit(p))) > 0.985);
   const noDir = !featureCanDirect(type);
-  const reasonDir = noDir ? 'A point cannot define a direction'
+  const reasonDir = aim && !dir ? 'The center lies on an axis already set'
+    : !aim && noDir ? 'A point cannot define a direction'
     : rotOpen <= 0 ? 'Rotations are already locked'
       : parallel ? 'Parallel to a direction already set' : '';
   const reasonOrg = transOpen <= 0 ? 'Translations are already locked' : '';
-  const bothLabel = type === 'Kreis' ? 'Direction + origin (circle plane normal + center)'
+  const bothLabel = aim ? 'Toward the center, and the origin'
+    : type === 'Kreis' ? 'Direction + origin (circle plane normal + center)'
     : type === 'Langloch' ? 'Direction + origin (slot plane normal + center)'
       : type === 'Ebene' ? 'Direction + origin along the normal'
         : type === 'Punkt' || type === 'Kugel' ? 'Direction + origin (center)'
@@ -176,7 +219,8 @@ export function datumChoices(type: string, dir: Vec3 | null, priorDirs: Vec3[], 
   const orgLabel = type === 'Kreis' || type === 'Langloch' || type === 'Punkt' || type === 'Kugel' ? 'Origin only (center)'
     : type === 'Ebene' ? 'Origin along the normal' : 'Origin on the axis';
   const row = (id: DatumLock, label: string, reason: string): DatumChoice => ({ id, label, enabled: !reason, reason: reason || undefined });
-  return [row('both', bothLabel, reasonDir || reasonOrg), row('direction', 'Direction only', reasonDir), row('origin', orgLabel, reasonOrg)];
+  const dirLabel = aim ? 'This axis points toward the center' : 'Direction only';
+  return [row('both', bothLabel, reasonDir || reasonOrg), row('direction', dirLabel, reasonDir), row('origin', orgLabel, reasonOrg)];
 }
 
 function contributesDirection(ref: AxisRef, f: Feature | undefined): boolean {
@@ -189,8 +233,10 @@ export interface DofReport { rot: Record<Axis, boolean>; trans: Record<Axis, boo
 /** Which of the six degrees of freedom this definition locks, and what is still open. */
 export function dofBreakdown(cs: CSys, feats: Map<number, Feature>): DofReport {
   const rot: Record<Axis, boolean> = { X: false, Y: false, Z: false };
+  const explicit = !!(cs.primary.lock || cs.secondary.lock || cs.tertiary?.lock);
   const dirs: { axis: Axis; v: Vec3 }[] = [];
-  for (const ref of [cs.primary, cs.secondary, cs.tertiary].filter((r): r is AxisRef => !!r)) {
+  if (explicit) dirs.push(...collectDirections(cs, feats).dirs);
+  else for (const ref of [cs.primary, cs.secondary, cs.tertiary].filter((r): r is AxisRef => !!r)) {
     const f = ref.fid != null ? feats.get(ref.fid) : undefined;
     if (!contributesDirection(ref, f)) continue;
     let v = unit(f!.measured!.normal);

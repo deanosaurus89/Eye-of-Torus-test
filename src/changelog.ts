@@ -7,6 +7,10 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.73.1', date: '2026-11-18', items: [
+    'An angle arc follows the number into the opposite wedge of the same type. Extension lines run from the feature to just past the arc and meet it at any radius. Acute, 180−x, 360−x and 360−(180−x) all move the same way, and the anchor stays on the arc.',
+    'A circle used after a direction is already set aims that axis at the circle center, in the plane perpendicular to the locked axis. Fully constrained is shown only when the direction is really determined. The X, Y and Z boxes are offsets in millimetres.',
+  ] },
   { version: '2026.0.73', date: '2026-11-18', items: [
     'A click on a ready distance or angle creates it, including while the hand cursor is over the number or the anchor. A drag still only moves that handle. Enter creates it as well.',
     'Each datum of a coordinate system says what it constrains. A circle can put the origin on its center, or also use its plane normal as the axis. A point locks the origin only. Choices that cannot work are disabled, and the dialog shows which of the six degrees of freedom are still open.',

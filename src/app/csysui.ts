@@ -123,7 +123,7 @@ import { ICON } from '../icons';
 
 import { CONSTRUCTIONS, CON_OUTS, Construction, accepts, conByKey, constructionIsNominal, constructionSide, constructionsFor, geometryForSide, parentFit, recomputeOrder, runConstruction, slotFor } from '../core/construct';
 
-import { CSys, Axis, Frame, DatumLock, computeCSys, newCSys, toLocal as csLocal, dirLocal as csDir, usableAs, suggestOrigin, nextEmptyField, rotate90, smartAxis, applyDatumConstraints, defaultLock, datumChoices, dofBreakdown, featureCanDirect } from '../core/csys';
+import { CSys, Axis, Frame, DatumLock, computeCSys, newCSys, toLocal as csLocal, dirLocal as csDir, usableAs, suggestOrigin, nextEmptyField, rotate90, smartAxis, applyDatumConstraints, defaultLock, datumChoices, dofBreakdown, featureCanDirect, towardCenter } from '../core/csys';
 
 import { NurbsParams, evalSurface, fitFreeform, insideTrim, toIGES, toJSON, toSTEP } from '../core/nurbs';
 
@@ -276,7 +276,13 @@ MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
     const eids = new Set(earlier.map((ek) => MW.slotRef(cs, ek).fid).filter((id): id is number => id != null));
     const transOpen = 3 - (['X', 'Y', 'Z'] as Axis[]).filter((a) => cs.origin[a].fid != null && eids.has(cs.origin[a].fid!)).length;
     const rotOpen = prior.length === 0 ? 3 : prior.length === 1 ? 1 : 0;
-    const choices = feat ? datumChoices(feat.type, feat.measured?.normal ?? null, prior, rotOpen, transOpen) : [];
+    const aimType = !!feat && prior.length > 0 && (feat.type === 'Kreis' || feat.type === 'Langloch' || feat.type === 'Punkt' || feat.type === 'Kugel');
+    const primary = MW.slotRef(cs, 'p');
+    const primaryFeat = primary.fid != null ? MW.state.features.find((x) => x.id === primary.fid) : undefined;
+    const originGuess = primaryFeat?.measured && primary.lock !== 'direction' && (primaryFeat.type === 'Kreis' || primaryFeat.type === 'Langloch' || primaryFeat.type === 'Punkt' || primaryFeat.type === 'Kugel')
+      ? primaryFeat.measured.center as Vec3 : [0, 0, 0] as Vec3;
+    const aimDir = feat?.measured ? (aimType ? towardCenter(originGuess, feat.measured.center, prior) : unit(feat.measured.normal)) : null;
+    const choices = feat ? datumChoices(feat.type, aimDir, prior, rotOpen, transOpen) : [];
     const picked = ref.lock ?? ((feat && feat.type !== 'Kreis' && feat.type !== 'Langloch') ? defaultLock(feat.type) : '');
     const lockSel = feat ? `<div class="cs-row"><label>${tt('Constrains')}</label><select id="cs-${k}-lock">${ref.lock ? '' : (feat.type === 'Kreis' || feat.type === 'Langloch') ? `<option value="" selected>${esc(tt('Saved rule (normal is the axis; height stays on the global origin)'))}</option>` : ''}${choices.map((c) => `<option value="${c.id}" ${picked === c.id ? 'selected' : ''} ${c.enabled ? '' : 'disabled'} title="${c.reason ? esc(tt(c.reason)) : ''}">${esc(tt(c.label))}${c.enabled ? '' : ' — ' + esc(tt(c.reason ?? ''))}</option>`).join('')}</select></div>` : '';
     return `<h4>${n} · ${esc(title)}${k === 'p' ? ' <small class="req-l">' + tt('required') + '</small>' : ''}</h4>
@@ -284,11 +290,11 @@ MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
     ${lockSel}
     <div class="cs-row"><label title="${tt('Which axis of the new system this feature defines (sign = direction)')}">${tt('Axis')}</label>${MW.axisSel('cs-' + k + 'a', ref.axis, ref.flip)}
       ${k !== 't' ? `<button class="btn cs-flip" data-flip="${k}" title="${tt('Flip this axis (reverse direction)')}">⇅ ${tt('Flip')}</button>` : ''}</div>
-    <p class="note">${note}</p>${MW.dofSection(cs, k)}`; };
+    <p class="note">${note}</p>${aimType ? `<p class="note">${tt('{0} axis points toward the center of the feature, in the plane perpendicular to the axes already set.', ref.axis)}</p>` : ''}${MW.dofSection(cs, k)}`; };
   d.innerHTML = `<h3>${ICON.csys} ${e.orig ? tt('Edit coordinate system') : tt('New coordinate system (3-2-1)')}</h3>
     <div class="row"><label>${tt('Name')}</label><input id="cs-name" value="${esc(cs.name)}"></div>
     <div class="cs-dof ${r.error ? 'err' : r.dof === 6 ? 'ok' : ''}">${tt('DOF locked')} <b>${r.error ? '—' : r.dof}/6</b>${r.error ? ` · ⚠ ${tt(r.error)}` : ''}${r.warnings.map((w: string) => `<div class="note">⚠ ${tt(w)}</div>`).join('')}</div>
-    ${(() => { const rep = dofBreakdown(cs, MW.featMap()); return `<ul class="cs-dof-list">${(['X', 'Y', 'Z'] as Axis[]).map((a) => `<li>${tt('Rotation about {0}', a)}: <b>${rep.rot[a] ? tt('locked') : tt('open')}</b></li><li>${tt('Translation along {0}', a)}: <b>${rep.trans[a] ? tt('locked') : tt('open')}</b></li>`).join('')}</ul>${rep.missing.length ? `<p class="note">${tt('This system is underdetermined.')} ${rep.missing.map((m) => esc(m)).join(' ')}</p>` : ''}`; })()}
+    ${(() => { const rep = dofBreakdown(cs, MW.featMap()); const full = !r.error && rep.missing.length === 0; return `<ul class="cs-dof-list">${(['X', 'Y', 'Z'] as Axis[]).map((a) => `<li>${tt('Rotation about {0}', a)}: <b>${rep.rot[a] ? tt('locked') : tt('open')}</b></li><li>${tt('Translation along {0}', a)}: <b>${rep.trans[a] ? tt('locked') : tt('open')}</b></li>`).join('')}</ul>${full ? `<p class="note">${tt('Fully constrained. Translational DOF: 0. Rotational DOF: 0.')}</p>` : `<p class="note">${tt('Not fully constrained.')} ${rep.missing.map((m) => esc(m)).join(' ')}</p>`}`; })()}
     <p class="note">${tt('Three slots like a datum system: pick a geometry for Primary, Secondary and Tertiary (3D view, tree or list). Axes get smart defaults – primary plane normal → +Z out of the material, secondary → X, tertiary → the remaining axis; the triad in the 3D view follows after every step. Adjust with Flip / Rotate 90°.')}</p>
     ${slot('p', 1, tt('Primary'), tt('Any feature. Choose what it constrains. A circle can lock the origin at its center, or also set Z from the plane normal.'))}
     ${slot('s', 2, tt('Secondary'), tt('Any feature. A direction is projected into the primary plane. A parallel direction is disabled.'))}
@@ -296,7 +302,7 @@ MW.renderCsEdit = function renderCsEdit(d: HTMLElement) {
     <div class="row cs-adj"><button class="btn" id="cs-rot" title="${tt('Rotate the system by 90° about the primary axis')}">⟳ ${tt('Rotate 90°')}</button><button class="btn" data-flip="p" title="${tt('Flip the primary axis')}">⇅ ${tt('Flip primary')}</button><button class="btn" data-flip="s" title="${tt('Flip the secondary axis')}">⇅ ${tt('Flip secondary')}</button></div>
     <details class="cs-origin"><summary>${tt('Origin & offsets (advanced)')}</summary>
     ${(['X', 'Y', 'Z'] as Axis[]).map((a) => row(a, a, `<select id="cs-o${a}">${MW.featOptions('origin', cs.origin[a].fid)}</select><input id="cs-off${a}" class="cs-off" type="text" inputmode="decimal" data-num="signed" value="${cs.origin[a].off}" title="${tt('Offset [mm]')}">${cs.origin[a].auto ? `<small class="cs-auto" title="${esc(tt(cs.origin[a].auto!))}">auto</small>` : ''}`)).join('')}
-    <p class="note">${tt('Filled automatically from the three slots (“auto”); override per axis or add an offset in mm.')} <a href="#" id="cs-help">${tt('Why?')}</a></p></details>
+    <p class="note">${tt('X, Y and Z here are offsets in millimetres along those axes. They are added after the origin feature. They are not the point an axis points toward. 0 leaves the origin on that feature.')} <a href="#" id="cs-help">${tt('Why?')}</a></p></details>
     <div class="row"><label><input type="checkbox" id="cs-act" ${e.activate ? 'checked' : ''}> ${tt('Activate after creation')}</label></div>
     <div class="row"><button class="btn primary" id="cs-ok" ${r.error ? 'disabled' : ''}>✓ ${e.orig ? tt('Apply') : tt('Create')}</button><button class="btn" id="cs-cancel">✕ ${tt('Cancel')}</button></div>`;
   const q = <T extends HTMLElement>(sel: string) => d.querySelector<T>(sel)!;

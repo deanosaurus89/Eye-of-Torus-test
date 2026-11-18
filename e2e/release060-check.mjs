@@ -119,10 +119,16 @@ const report = await page.evaluate(async () => {
       const mat = leg.material;
       if (mat?.isLineDashedMaterial) bad.push('leg is dashed');
       const p = leg.geometry.attributes.position.array;
-      const span = Math.hypot(p[3] - p[0], p[4] - p[1], p[5] - p[2]);
+      const v = bis0.vertex;
       const mid = [(p[0] + p[3]) / 2, (p[1] + p[4]) / 2, (p[2] + p[5]) / 2];
-      if (!(span > S.mode.radius + 0.5)) bad.push('leg shorter than the arc ' + span);
-      if (len(sub(mid, bis0.vertex)) > span * 0.25) bad.push('leg does not pass the vertex');
+      const away = sub(mid, v);
+      const al = len(away) || 1;
+      const ray = away.map((x) => x / al);
+      const tOf = (x, y, z) => (x - v[0]) * ray[0] + (y - v[1]) * ray[1] + (z - v[2]) * ray[2];
+      const lo = Math.min(tOf(p[0], p[1], p[2]), tOf(p[3], p[4], p[5]));
+      const hi = Math.max(tOf(p[0], p[1], p[2]), tOf(p[3], p[4], p[5]));
+      if (lo < -0.75) bad.push('leg crosses the vertex ' + lo.toFixed(2));
+      if (!(lo <= S.mode.radius + 0.5 && hi + 0.5 >= S.mode.radius)) bad.push('leg misses the arc ' + lo.toFixed(2) + '..' + hi.toFixed(2));
     }
     const angKinds = new Set(A.viewer.dimHits.filter((h) => h.id === -2).map((h) => h.kind));
     for (const k of ['leg', 'arc', 'anchor']) if (!angKinds.has(k)) bad.push('angle handle missing ' + k);

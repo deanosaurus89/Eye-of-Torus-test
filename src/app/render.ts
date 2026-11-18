@@ -118,7 +118,7 @@ import { Tour, TourStep } from '../training';
 import { type Vec3, sub, scale, dot, norm, add, basis, cross, unit } from '../core/linalg';
 
 import type { LabelSpec } from '../overlay';
-import { angleOfVariant, angleVariantLabel, angleVariantOf, angleVariantOfControl } from '../core/anglevar';
+import { angleOfVariant, angleVariantLabel, angleVariantOf, angleVariantOfControl, displayedAngle } from '../core/anglevar';
 import { esc, safeName } from '../core/html';
 import { annotationPointCount } from '../core/labelpts';
 import { applyAngleFrame, placementAfterPlaneChange, planeNormal, proposePrincipalPlane, type PlaneId } from '../core/dimplane';
@@ -1177,7 +1177,7 @@ MW.renderScene = function renderScene() {
       const parents = MW.dimParents(f.refs);
       const shownFit = parents ? applyAngleFrame(mShown, parents[0], parents[1]) : mShown;
       const ang = { ...(f.ang ?? {}), plane: shownFit.normal, pickId: f.id };
-      angleAt.set(f.id, MW.viewer.addAngle(shownFit, f.color, sel, ang)); continue;
+      angleAt.set(f.id, MW.viewer.addAngle(shownFit, f.color, sel, { ...ang, featA: parents?.[0]?.center as V3 | undefined, featB: parents?.[1]?.center as V3 | undefined })); continue;
     }
     if (f.type === 'Abstand' && (mShown.p1 || mShown.center)) {
       const place = f.dim ?? { comp: '3D' as DimComp };
@@ -1222,7 +1222,7 @@ MW.renderScene = function renderScene() {
       const cm = MW.state.mode?.kind === 'con' ? MW.state.mode : null;
       const parents = MW.dimParents(p.refs);
       const shownFit = parents ? applyAngleFrame(p.fit, parents[0], parents[1]) : p.fit;
-      angleAt.set(-2, MW.viewer.addAngle(shownFit, MW.PREVIEW_COLOR, true, cm ? { supplement: cm.supplement, variant: cm.variant, flip: cm.flip, along: cm.along, labelAlong: cm.labelAlong, radius: cm.radius, plane: shownFit.normal, leg: cm.leg, sector: cm.sector, pickId: -2 } : { plane: shownFit.normal, pickId: -2 }));
+      angleAt.set(-2, MW.viewer.addAngle(shownFit, MW.PREVIEW_COLOR, true, cm ? { supplement: cm.supplement, variant: cm.variant, flip: cm.flip, along: cm.along, labelAlong: cm.labelAlong, radius: cm.radius, plane: shownFit.normal, leg: cm.leg, sector: cm.sector, pickId: -2, featA: parents?.[0]?.center as V3 | undefined, featB: parents?.[1]?.center as V3 | undefined } : { plane: shownFit.normal, pickId: -2, featA: parents?.[0]?.center as V3 | undefined, featB: parents?.[1]?.center as V3 | undefined }));
     } else if (p.fit.type === 'Abstand' && MW.state.mode?.kind === 'dist') {
       const dm = MW.state.mode as DistMode;
       if (!dm.plane) MW.proposeDimPlane(false);
@@ -1276,7 +1276,7 @@ MW.renderScene = function renderScene() {
       const valueAt = at?.value ?? anchor;
       const variant = angleVariantOf(f.ang);
       if (!boxHidden) out.push({ id: f.id, anchor, html: MW.labelHTML(f, fm), color: MW.hex(f.color), offset: MW.state.labelOffsets.get(f.id) ?? null, selected: MW.state.sel.includes(f.id), sceneAnchor: true });
-      out.push({ id: MW.dimValueId(f.id), anchor: valueAt, html: bare(`${MW.fmt(angleOfVariant(m.angle ?? 0, variant), 3)}°`), color: MW.hex(f.color), offset: null, fixed: true, bare: true, selected: false });
+      out.push({ id: MW.dimValueId(f.id), anchor: valueAt, html: bare(`${MW.fmt(displayedAngle(m.angle ?? 0, variant, !!f.ang?.flip), 3)}°`), color: MW.hex(f.color), offset: null, fixed: true, bare: true, selected: false });
       return out;
     }
     if (boxHidden) return [];
@@ -1289,7 +1289,7 @@ MW.renderScene = function renderScene() {
     specs.push({ id: -1, anchor: g.valueAt, color: MW.hex(MW.PREVIEW_COLOR), offset: null, fixed: true, bare: true, selected: true, html: bare(MW.fmt(MW.distValue(m, dm.comp), 3)) });
   }
   if (p && p.fit.type === 'Winkel' && MW.state.mode?.kind === 'con') {
-    const cm = MW.state.mode, variant = angleVariantOf(cm), shown = angleOfVariant(p.fit.angle ?? 0, variant);
+    const cm = MW.state.mode, variant = angleVariantOf(cm), shown = displayedAngle(p.fit.angle ?? 0, variant, !!cm.flip);
     const at = angleAt.get(-2);
     const anchor = at?.anchor ?? (p.fit.center as V3);
     const valueAt = at?.value ?? anchor;
