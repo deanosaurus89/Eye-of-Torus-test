@@ -24,6 +24,36 @@ Each release has one topic, and there is at most one release per day. A cleanup 
 - `npm run build`, then `node e2e/model-lock.mjs` — behaviour lock (desktop and iPhone). Must match the committed baselines with no edits to those files.
 - `node e2e/<script>.mjs` — Playwright checks against `dist`. New behaviour gets a new script; it does not rewrite an old baseline.
 
+## Cloud agent environment
+
+No secrets. Nothing in this repository needs a dashboard secret.
+
+`.cursor/environment.json` installs dependencies once per environment build. There is no `start` command and no dev server: the e2e scripts start their own static server against `dist`.
+
+Install, the same command as `install` in that file:
+
+```bash
+npm ci && npx playwright install --with-deps chrome
+```
+
+The e2e scripts launch Playwright with `channel: 'chrome'` (system Google Chrome), headless, using SwiftShader. That install command puts Google Chrome and its libraries on the machine. Bundled Chromium does not satisfy `channel: 'chrome'`.
+
+After install, from the repository root:
+
+| Command | Expected result |
+|---|---|
+| `npm run build` | `tsc` and the Vite build succeed. Writes `dist/`. |
+| `npm test` | Vitest. Must stay green. Cases that need a gitignored mesh skip when the file is absent. |
+| `npm run build:offline` | Single HTML plus zip, no OpenCascade wasm and no CAD sample. Do not commit the zip. |
+| `node e2e/release060-check.mjs` | Prints `release060: OK`. Needs `dist/` and `tests/fixtures/samples/beispielteil.stl.gz`. |
+| `node e2e/interior-check.mjs` | Prints `interior: OK`. |
+| `node e2e/quickstart-scroll.mjs` | Prints `quickstart-scroll: OK`. |
+| `node e2e/model-lock.mjs` | Desktop and iPhone roundtrips identical, and the 0.27 project file loads identically. The only baseline difference is the known cone: control 13 measured `61.921458` against `61.92190267`, feature 7 fit fields, `n` `1977` against `1963`. Do not pass `--baseline`. Needs `dist/` and `beispielteil.stl.gz`. |
+
+`tests/fixtures/samples/*.stl.gz` (`pruefplatte`, `freiform`, `flansch`, `inseldemo`, `beispielteil`) are gitignored, as are the private scans in `tests/fixtures/real/` and `private-testdata/`. Those files exist only on a machine that already has them. A fresh clone skips the vitest cases that need them, and model-lock cannot run until `beispielteil.stl.gz` is present locally.
+
+A saved Cloud Agent environment uses this file only when its environment.json location points at `.cursor/environment.json`. After that, trigger a Build from `main` and make that Build active. New agents then start from the Build and do not re-run install.
+
 ## Architecture
 
 `src/main.ts` is the entry. It loads the UI modules and re-exports `registerDialog`. The former single file is split under `src/app/`. Behaviour is shared through the `MW` object (`src/app/mw.ts`): section modules assign functions, `boot.ts` assigns state and wires the DOM. `mw-fns.ts` is the type surface of that object. `state.ts` is the application state. `types.ts` holds the UI types.
