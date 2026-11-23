@@ -1,7 +1,8 @@
-// 2026.0.74: angle handles ride the leg extensions, a distance follows the drawn line, and 360−(180−x) is its own check feature.
+// 2026.0.74: a distance follows the drawn line, and 360−(180−x) is its own check feature.
+// 2026.0.75 moves the angle number along the arc itself; the leg-slide checks moved to release075.
 import { describe, expect, it } from 'vitest';
-import { dot, norm, sub, unit, type Vec3 } from '../src/core/linalg';
-import { angleSlide, arcPicture, dimClickDecision, extensionReach, pointOnAnglePath } from '../src/core/dimplace';
+import { dot, norm, scale, sub, unit, type Vec3 } from '../src/core/linalg';
+import { angleSlide, arcPicture, dimClickDecision, pointOnAnglePath, rotateAround } from '../src/core/dimplace';
 import { buildProjectedDim } from '../src/core/dimplane';
 import { moveValueAlong } from '../src/core/dimplace';
 import { angleControlOf, angleOfVariant, displayedAngle } from '../src/core/anglevar';
@@ -13,29 +14,30 @@ const N: Vec3 = [0, 0, 1];
 const A: Vec3 = [1, 0, 0];
 const leg = (deg: number): Vec3 => [Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), 0];
 
-describe('angle handles leave the arc along the legs', () => {
+describe('angle value stays on the circle', () => {
   const raw = 10.91;
   const B = leg(raw);
 
-  it('slides the value and the anchor past either leg of a small angle, for every type', () => {
+  it('continues the arc past either leg, for every type, including a small angle', () => {
     for (const flip of [false, true]) {
       for (const variant of ['acute', 'supplement', 'explement'] as const) {
         const pic = arcPicture(A, B, N, variant, flip, null);
         const radius = 25;
-        const out0 = addOut(pic.ray0, radius + 18);
-        const out1 = addOut(pic.ray1, radius + 22);
-        const t0 = angleSlide([0, 0, 0], pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, out0);
-        const t1 = angleSlide([0, 0, 0], pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, out1);
-        expect(t0).toBeLessThan(0);
-        expect(t1).toBeGreaterThan(1);
+        const step = 0.08;
+        const before = rotateAround(scale(unit(pic.ray0), radius), pic.normal, -step);
+        const after = rotateAround(scale(unit(pic.ray1), radius), pic.normal, step);
+        const t0 = angleSlide([0, 0, 0], pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, before);
+        const t1 = angleSlide([0, 0, 0], pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, after);
+        expect(t0, variant + (flip ? ' flip' : '')).toBeLessThan(0);
+        expect(t1, variant + (flip ? ' flip' : '')).toBeGreaterThan(1);
         const p0 = pointOnAnglePath([0, 0, 0], pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, t0);
         const p1 = pointOnAnglePath([0, 0, 0], pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, t1);
-        expect(norm(p0)).toBeGreaterThan(radius + 10);
-        expect(norm(p1)).toBeGreaterThan(radius + 10);
-        expect(dot(unit(p0), unit(pic.ray0))).toBeGreaterThan(0.98);
-        expect(dot(unit(p1), unit(pic.ray1))).toBeGreaterThan(0.98);
-        expect(extensionReach(radius, pic.sweep, t0, 0)).toBeGreaterThan(norm(p0));
-        expect(extensionReach(radius, pic.sweep, t1, 1)).toBeGreaterThan(norm(p1));
+        expect(norm(p0)).toBeCloseTo(radius, 4);
+        expect(norm(p1)).toBeCloseTo(radius, 4);
+        expect(dot(unit(p0), unit(before))).toBeGreaterThan(0.98);
+        expect(dot(unit(p1), unit(after))).toBeGreaterThan(0.98);
+        const past = pointOnAnglePath([0, 0, 0], pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, -0.5);
+        expect(norm(past)).toBeCloseTo(radius, 4);
         const onArc = angleSlide([0, 0, 0], pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, pointOnAnglePath([0, 0, 0], pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, 0.4));
         expect(onArc).toBeGreaterThan(0.2);
         expect(onArc).toBeLessThan(0.7);
@@ -48,10 +50,6 @@ describe('angle handles leave the arc along the legs', () => {
     expect(dimClickDecision(5, 0, true)).toBe('move');
   });
 });
-
-function addOut(dir: Vec3, dist: number): Vec3 {
-  return [dir[0] * dist, dir[1] * dist, dir[2] * dist];
-}
 
 describe('distance drag follows the drawn line', () => {
   it('moves with the mouse when the axis component is negative, in a rotated frame', () => {

@@ -5,9 +5,9 @@ import { parseByName } from './core/io';
 import { MeshData, bounds } from './core/mesh';
 import { MeshTopology, brushSelect, gather } from './core/region';
 import { FitCrit, applyCrit, critSupported, formByCrit } from './core/chebyshev';
-import { autoFit, fitLine, fitType, FitResult, GeomType, modelNormal, normalFilter, NormalFilter, signedDistance } from './core/fit';
+import { autoFit, fitType, FitResult, GeomType, modelNormal, normalFilter, NormalFilter, signedDistance } from './core/fit';
 import type { Vec3 } from './core/linalg';
-import { autoExtract, circleInPlane, curveFromPlaneAndWall, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane , mergeAuxWall } from './core/aux';
+import { autoExtract, circleInPlane, curveFromPlaneAndWall, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane, fitOnAssignedPlane, mergeAuxWall } from './core/aux';
 import { computeNormals } from './core/mesh';
 import { NurbsParams, boundaryLoop, evalSurface, fitFreeform } from './core/nurbs';
 import { buildBVH, compareToOriginal } from './core/polyedit';
@@ -242,8 +242,8 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       }
     } else if (req.op === 'fit') {
       step(req.plane ? 'Fitting circle…' : 'Fitting the feature…');
-      result = req.params && req.type !== 'auto' ? fitWithParams(req.indices, req.type, req.params) : req.plane && (req.type === 'Kreis' || req.type === 'Langloch' || req.type === 'Linie')
-        ? (() => { const g = gather(mesh!, req.indices); const fit = req.type === 'Linie' ? fitLine(g.p, req.plane!) : fitInPlane(req.type, g.p, req.plane!, false); delete fit.residuals; fit.n = req.indices.length; fit.outliers = 0; return { indices: req.indices, fit, candidates: [] }; })()
+      result = req.params && req.type !== 'auto' ? fitWithParams(req.indices, req.type, req.params) : req.plane && (req.type === 'Kreis' || req.type === 'Langloch' || req.type === 'Linie' || req.type === 'Zylinder')
+        ? (() => { const g = gather(mesh!, req.indices); const fit = fitOnAssignedPlane(req.type, g.p, req.plane!); delete fit.residuals; fit.n = req.indices.length; fit.outliers = 0; return { indices: req.indices, fit, candidates: [] }; })()
         : { indices: req.indices, ...doFit(req.indices, req.type) };
     } else if (req.op === 'auxMerge') {
       const r = mergeAuxWall(mesh!, topo!, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR }, req.type, req.plane, req.indices);

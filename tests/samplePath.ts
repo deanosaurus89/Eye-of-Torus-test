@@ -1,6 +1,6 @@
 // Shipped demo parts live in public/samples (formdemo, multifeature, cad-sample).
 // Larger meshes the app does not ship are local only, under tests/fixtures/samples,
-// and gitignored so the publish pack stays small:
+// and gitignored:
 //   pruefplatte, freiform, flansch, inseldemo, beispielteil (*.stl.gz)
 // Regenerate the scan pair with
 //   python3 scripts/make_scan_parts.py tests/fixtures/samples pruefplatte freiform

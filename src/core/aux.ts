@@ -184,6 +184,26 @@ export function fitInPlane(type: 'Kreis' | 'Langloch', p: Vec3[], plane: FitResu
   return r;
 }
 
+/** Fit a curve on a plane the user already created. Wall points are projected into that plane, so the result's height is the plane's. */
+export function fitOnAssignedPlane(type: 'Kreis' | 'Langloch' | 'Linie' | 'Zylinder', pts: Vec3[], plane: FitResult): FitResult {
+  if (type === 'Linie') {
+    const f = fitLine(pts.map((p) => projOnPlane(plane, p)), plane);
+    f.n = pts.length;
+    return f;
+  }
+  const fit = fitInPlane(type === 'Langloch' ? 'Langloch' : 'Kreis', pts, plane, false);
+  fit.n = pts.length;
+  if (type !== 'Zylinder') return fit;
+  const n = unit(plane.normal);
+  let lo = Infinity, hi = -Infinity;
+  for (const p of pts) {
+    const t = dot(sub(p, plane.center), n);
+    if (t < lo) lo = t;
+    if (t > hi) hi = t;
+  }
+  return { ...fit, type: 'Zylinder', normal: n, length: Math.max(hi - lo, 0.01), diameter: (fit.radius ?? 0) * 2 };
+}
+
 /** Local aux plane: a band `gap` mm from the contour, `width` mm wide, on the side that has the face. */
 export interface AuxRing { gap: number; width: number; side?: BandChoice }
 export interface AuxResult {

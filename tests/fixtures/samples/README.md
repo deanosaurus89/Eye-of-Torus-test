@@ -1,6 +1,6 @@
 # Test-only sample scans
 
-These gzipped meshes are **not** stored in git. The publish pack includes every tracked file, and `.cursorignore` does not remove them from that pack, so they must stay untracked. Do not `git add` them.
+These gzipped meshes are **not** stored in git (see `.gitignore`). Keep them untracked. Do not `git add` them.
 
 | File | Role |
 |---|---|

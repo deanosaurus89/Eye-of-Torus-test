@@ -332,6 +332,13 @@ export function dimensionLine(along: number, span: number, arrow = DIM_ARROW): {
   return { sense, extStart: Math.max(arrow, toStart), extEnd: Math.max(arrow, toEnd) };
 }
 
+/** The line reaches both the value and the anchor. Arrows follow the value: inside they point outward, outside they point inward. */
+export function lineToHandles(labelAlong: number, anchorAlong: number, span: number, arrow = DIM_ARROW): { sense: ArrowSense; extStart: number; extEnd: number } {
+  const value = dimensionLine(labelAlong, span, arrow);
+  const knot = dimensionLine(anchorAlong, span, arrow);
+  return { sense: value.sense, extStart: Math.max(value.extStart, knot.extStart), extEnd: Math.max(value.extEnd, knot.extEnd) };
+}
+
 /** Arrow tips are the witness intersections, never the free ends of an overhang. */
 export function arrowTips(d1: Vec3, d2: Vec3): [Vec3, Vec3] {
   return [[d1[0], d1[1], d1[2]], [d2[0], d2[1], d2[2]]];
@@ -463,36 +470,27 @@ export function pointOnArc(vertex: Vec3, ray0: Vec3, normal: Vec3, sweep: number
 const ANGLE_T_MIN = -4;
 const ANGLE_T_MAX = 5;
 
-/** Point on the arc, or straight out along a leg once `t` leaves 0..1. The arc radius does not change. */
-export function pointOnAnglePath(vertex: Vec3, ray0: Vec3, ray1: Vec3, normal: Vec3, sweep: number, radius: number, t: number): Vec3 {
-  const R = Math.abs(radius);
-  const len = Math.max(R * Math.max(sweep, 0.05), 1e-3);
-  if (t < 0) return add(vertex, scale(unit(ray0), R + (-t) * len));
-  if (t > 1) return add(vertex, scale(unit(ray1), R + (t - 1) * len));
-  return pointOnArc(vertex, ray0, normal, sweep, R, t);
+/** Point on the circle, including past either leg. `t` 0 and 1 are the legs; outside that the same arc continues. */
+export function pointOnAnglePath(vertex: Vec3, ray0: Vec3, _ray1: Vec3, normal: Vec3, sweep: number, radius: number, t: number): Vec3 {
+  const dir = rotateAround(ray0, normal, sweep * t);
+  return add(vertex, scale(unit(norm(dir) > 1e-12 ? dir : ray0), Math.max(0, Math.abs(radius))));
 }
 
-/**
- * Where a handle sits under `hit`. Inside the wedge, and not past the arc, it slides along the arc.
- * Past either leg, or pulled out of a small wedge, it rides that leg's extension. The wedge itself stays put.
- */
-export function angleSlide(vertex: Vec3, ray0: Vec3, ray1: Vec3, normal: Vec3, sweep: number, radius: number, hit: Vec3): number {
+/** Slide a handle along the arc. Past a leg, `t` leaves 0..1 and the arc continues on the same circle. */
+export function angleSlide(vertex: Vec3, ray0: Vec3, _ray1: Vec3, normal: Vec3, sweep: number, _radius: number, hit: Vec3): number {
   const N = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
   const rel = sub(hit, vertex);
   const inP = sub(rel, scale(N, dot(rel, N)));
-  const rad = norm(inP);
   const ang = dirAngle(inP, ray0, N);
-  const R = Math.abs(radius);
-  const len = Math.max(R * Math.max(sweep, 0.05), 1e-3);
-  const clamp = (t: number) => Math.max(ANGLE_T_MIN, Math.min(ANGLE_T_MAX, t));
-  const extra = Math.max(0, rad - R);
-  if (ang <= sweep + 1e-3) {
-    if (rad <= R * 1.08) return clamp(ang / Math.max(sweep, 1e-4));
-    return clamp(ang <= sweep / 2 ? -extra / len : 1 + extra / len);
+  const sw = Math.max(sweep, 1e-4);
+  let t: number;
+  if (ang <= sw) t = ang / sw;
+  else {
+    const before = TAU - ang;
+    const after = ang - sw;
+    t = before < after ? -before / sw : 1 + after / sw;
   }
-  const pastEnd = ang - sweep;
-  const pastStart = TAU - ang;
-  return clamp(pastStart <= pastEnd ? -extra / len : 1 + extra / len);
+  return Math.max(ANGLE_T_MIN, Math.min(ANGLE_T_MAX, t));
 }
 
 function alongOf(dir: Vec3, ray0: Vec3, normal: Vec3, sweep: number): number {

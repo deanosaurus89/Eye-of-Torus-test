@@ -7,6 +7,12 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.75', date: '2026-11-23', items: [
+    'Dragging a distance anchor past a witness extends the dimension line to that point. Arrows point outward while the value is between the witnesses, and inward from the outside when the value sits beyond them, on either side.',
+    'An angle number and its anchor slide along the arc. Past either leg the arc itself continues, so the value stays on the circle. Acute, 180−x, 360−x and 360−(180−x) all do this, including a small angle. A click that does not drag still creates the feature.',
+    'Points added with the brush after recognition are stored on the feature, used in the fit and the form, and kept in the project file. This holds for every feature type.',
+    'A circle, slot, line or cylinder keeps its wall points when the auxiliary plane is not found. Choosing an existing plane projects those points onto it, so the position and the height come from that plane.',
+  ] },
   { version: '2026.0.74', date: '2026-11-23', items: [
     'The angle number and its anchor each slide along the arc and straight out along either leg. The extension lines grow to meet them. A click that does not drag still creates the feature.',
     'A distance number follows the mouse for 3D, X, Y and Z, including when a user coordinate system is active.',
@@ -60,7 +66,7 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     'Fewer sample parts in the published app. Load sample keeps three parts: Form deviation demo, Multi-Feature plate, and the CAD surface model. The training block, shaft/flange and islands demo are no longer shipped.',
   ] },
   { version: '2026.0.65', date: '2026-11-13', items: [
-    'Ready to publish, no change to measurement. The two large test scans are no longer in git, so the publish pack does not grow them back. The training sample is stored gzipped.',
+    'Ready to publish, no change to measurement. The two large test scans are no longer in git. The training sample is stored gzipped.',
     'Names and labels that are written into the page are escaped. A stored name cannot carry tags. A check fails if a new name or label is interpolated into HTML without esc().',
     'An uncompressed STL, PLY or OBJ uses the same 512 MB ceiling as a gzip or project zip after unpacking (compressed input is limited to 200 MB). A larger file is refused with a clear message.',
   ] },

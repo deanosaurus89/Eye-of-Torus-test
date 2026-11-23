@@ -941,9 +941,12 @@ export class Viewer {
     const along = opt?.along ?? 0.5;
     const labelAlong = opt?.labelAlong ?? along;
     const op = Math.max(0.8, this.planeOpacity(plane));
-    const steps = Math.max(16, Math.ceil((pic.sweep * 180 / Math.PI) / 3));
+    const t0 = Math.min(0, along, labelAlong);
+    const t1 = Math.max(1, along, labelAlong);
+    const spanT = Math.max(1e-4, t1 - t0);
+    const steps = Math.max(16, Math.ceil((pic.sweep * spanT * 180 / Math.PI) / 3));
     const arcPts = Array.from({ length: steps + 1 }, (_, i) => {
-      const p = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, i / steps);
+      const p = pointOnAnglePath(vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, t0 + spanT * (i / steps));
       return new THREE.Vector3(p[0], p[1], p[2]);
     });
     const anchor = pointOnAnglePath(vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, along);

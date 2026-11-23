@@ -1,1 +1,1 @@
-# Large test scans are gitignored. This file does not remove tracked files from the publish pack.
+# Large test scans stay out of git. See .gitignore.

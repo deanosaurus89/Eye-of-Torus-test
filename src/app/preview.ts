@@ -202,7 +202,20 @@ MW.previewByClick = async function previewByClick(h: Hit, add = false) {
   if (m.type === 'Freiformfläche') { await MW.previewNurbs({ hit: h }, 'Klick'); return; }
   if (MW.usesAux(m.type)) {
     try { await MW.previewWithAux(h, m.type as 'Kreis' | 'Langloch'); }
-    catch (e: any) { MW.state.preview = null; MW.status(tt('Auxiliary plane: {0}', e.message)); MW.toast(tt('Auxiliary plane: {0}', e.message)); }
+    catch (e: any) {
+      let kept = false;
+      try {
+        const g = await MW.engine.call<any>({ op: 'grow', tri: h.tri, point: h.point, maxAngleDeg: MW.state.opts.maxAngleDeg, radius: MW.state.opts.radius, type: 'auto', seedR: MW.state.opts.pick });
+        const wall = g.indices as Uint32Array;
+        if (wall && wall.length >= 3) {
+          const type = m.type === 'Linie' ? 'Linie' : m.type === 'Langloch' ? 'Langloch' : 'Kreis';
+          MW.state.preview = { fit: { type, center: [...h.point] as Vec3, normal: (h.normal ?? [0, 0, 1]) as Vec3, direction: [1, 0, 0], radius: 0.01, length: 0.01, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: wall.length }, indices: wall, candidates: [], method: 'Klick', hit: h, needsPlane: true };
+          MW.status(tt('Wall points kept ({0}). Choose an existing plane as the auxiliary plane.', wall.length));
+          kept = true;
+        }
+      } catch { /* the recognition failure stands */ }
+      if (!kept) { MW.state.preview = null; MW.status(tt('Auxiliary plane: {0}', e.message)); MW.toast(tt('Auxiliary plane: {0}', e.message)); }
+    }
     MW.renderAll(); return;
   }
   try {
@@ -426,7 +439,13 @@ MW.previewFromBrush = async function previewFromBrush() {
     const r = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: idx, type, plane }));
     const kept = plane ? { plane, indices: aux?.indices ?? new Uint32Array(0), source: ref ? ref.name : (aux?.source ?? ''), refId: ref?.id ?? aux?.refId, locked: true, bandSide: aux?.bandSide } : aux;
     MW.state.preview = { fit: r.fit, indices: idx, candidates: r.candidates, method: 'Pinsel', aux: kept };
-  } catch (e: any) { MW.status(tt('Fit failed: {0}', e.message)); }
+  } catch (e: any) {
+    const asked = (MW.state.mode as FitMode).type;
+    if (asked === 'Kreis' || asked === 'Langloch' || asked === 'Linie' || asked === 'Zylinder') {
+      MW.state.preview = { fit: { type: asked, center: [0, 0, 0], normal: [0, 0, 1], direction: [1, 0, 0], radius: 0.01, length: 0.01, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: idx.length }, indices: idx, candidates: [], method: 'Pinsel', needsPlane: true };
+      MW.status(tt('Wall points kept ({0}). Choose an existing plane as the auxiliary plane.', idx.length));
+    } else MW.status(tt('Fit failed: {0}', e.message));
+  }
   MW.renderAll();
 }
 
@@ -456,11 +475,21 @@ MW.refitPreview = async function refitPreview(t: GeomType | 'auto') {
   try {
     // Type change refits the points Smart Detect already picked. It does not grow a new region.
     const src = p.indices.length ? p.indices : (p.grown ?? p.indices);
-    const r = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: src, type: t }));
-    MW.state.preview = { ...p, aux: undefined, zone: undefined, fit: r.fit, indices: src, grown: p.grown ?? src, candidates: r.candidates.length ? r.candidates : p.candidates };
+    const curve = t === 'Kreis' || t === 'Langloch' || t === 'Linie' || t === 'Zylinder';
+    const ref = curve && typeof MW.state.opts.aux === 'number' ? MW.state.features.find((f) => f.id === MW.state.opts.aux) : undefined;
+    const plane = ref?.measured ?? (curve && p.aux?.locked ? p.aux.plane : undefined);
+    const r = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: src, type: t, plane }));
+    const aux = plane ? { plane, indices: p.aux?.indices ?? new Uint32Array(0), source: ref?.name ?? p.aux?.source ?? '', refId: ref?.id ?? p.aux?.refId, locked: true as const, bandSide: p.aux?.bandSide } : undefined;
+    MW.state.preview = { ...p, needsPlane: undefined, aux, zone: undefined, fit: r.fit, indices: src, grown: p.grown ?? src, candidates: r.candidates.length ? r.candidates : p.candidates };
     MW.attachSurfaceIslands();
-    MW.status(tt('Refitted as {0}.', typeName(r.fit.type)));
-  } catch (e: any) { MW.status(tt('Fit failed: {0}', e.message)); }
+    MW.status(plane ? tt('Refitted as {0} on the auxiliary plane.', typeName(r.fit.type)) : tt('Refitted as {0}.', typeName(r.fit.type)));
+  } catch (e: any) {
+    const curve = t === 'Kreis' || t === 'Langloch' || t === 'Linie' || t === 'Zylinder';
+    if (curve && p.indices.length) {
+      MW.state.preview = { ...p, fit: { ...p.fit, type: t as GeomType, radius: p.fit.radius ?? 0.01, direction: p.fit.direction ?? [1, 0, 0], length: p.fit.length ?? 0.01, n: p.indices.length }, needsPlane: true, aux: undefined };
+      MW.status(tt('Wall points kept ({0}). Choose an existing plane as the auxiliary plane.', p.indices.length));
+    } else MW.status(tt('Fit failed: {0}', e.message));
+  }
   MW.renderAll();
 }
 
@@ -548,6 +577,7 @@ MW.commitConstruction = function commitConstruction(p: Preview) {
 
 MW.commitPreview = function commitPreview() {
   const p = MW.state.preview; if (!p) return;
+  if (p.needsPlane) { MW.status(tt('Choose an existing plane as the auxiliary plane.')); return; }
   if (p.method === 'Konstruiert' && MW.state.mode?.kind === 'con') { MW.viewer.showCursor(null, 1); MW.commitConstruction(p); return; }
   if (p.role === 'soll' && MW.state.mode?.kind !== 'dist') { MW.viewer.showCursor(null, 1); MW.commitNominal(p); return; }
   MW.viewer.showCursor(null, 1); // seed feedback ends with the preview

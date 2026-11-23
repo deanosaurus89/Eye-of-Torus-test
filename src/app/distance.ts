@@ -121,7 +121,7 @@ import {
   type PlaneId, type AngleGeom,
 } from '../core/dimplane';
 import {
-  anglePlacementFromHit, angleSectors, angleSlide, applyHandleDrag, arcPicture, dimClickDecision, dimensionLine, extendLineEnds, freeArcRadius, moveArc, moveLine, stableSector,
+  anglePlacementFromHit, angleSectors, angleSlide, applyHandleDrag, arcPicture, dimClickDecision, extendLineEnds, freeArcRadius, lineToHandles, moveArc, moveLine, stableSector,
   sectorByIndex, sectorMatching,
   type SectorIndex,
 } from '../core/dimplace';
@@ -284,7 +284,7 @@ MW.dimGeometry = function dimGeometry(fit: FitResult, comp: DimComp, place?: { h
   // Witnesses follow the dimension line. They are not lengthened on their own.
   const w1 = g.w1, w2 = g.w2;
   const span = Math.hypot(g.d2[0] - g.d1[0], g.d2[1] - g.d1[1], g.d2[2] - g.d1[2]);
-  const cover = dimensionLine(labelT, span);
+  const cover = lineToHandles(labelT, anchorT, span);
   const [draw1, draw2] = extendLineEnds(g.d1, g.d2, Math.max(0, place?.extStart ?? 0, cover.extStart), Math.max(0, place?.extEnd ?? 0, cover.extEnd));
   const valueAt: Vec3 = [
     g.d1[0] + (g.d2[0] - g.d1[0]) * labelT,
@@ -440,7 +440,7 @@ interface DimGesture {
 }
 MW.dimGesture = null as DimGesture | null;
 
-function dimTarget(id: number): { ang: boolean; fit: FitResult; place: Record<string, unknown> & { comp?: DimComp; height?: number; along?: number; radius?: number; plane?: Vec3; ext1?: number; ext2?: number; extStart?: number; extEnd?: number; leg?: number; sector?: SectorIndex; flip?: boolean; variant?: import('../core/anglevar').AngleVariant; supplement?: boolean; expLock?: boolean }; parents: [FitResult, FitResult] | null } | null {
+function dimTarget(id: number): { ang: boolean; fit: FitResult; place: Record<string, unknown> & { comp?: DimComp; height?: number; along?: number; labelAlong?: number; radius?: number; plane?: Vec3; ext1?: number; ext2?: number; extStart?: number; extEnd?: number; leg?: number; sector?: SectorIndex; flip?: boolean; variant?: import('../core/anglevar').AngleVariant; supplement?: boolean; expLock?: boolean }; parents: [FitResult, FitResult] | null } | null {
   if (id === -1 && MW.state.mode?.kind === 'dist' && MW.state.preview?.fit?.type === 'Abstand') {
     return { ang: false, fit: MW.state.preview.fit, place: MW.state.mode as DimGesture extends never ? never : DistMode, parents: MW.dimParents(MW.state.preview.refs) };
   }
@@ -538,7 +538,7 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
   } else if (g.kind === 'value' && !t.ang) {
     const next = applyHandleDrag('value', { along: g.along0, labelAlong: g.labelAlong0, height: g.height0 }, delta, g.u, g.side, g.span);
     t.place.labelAlong = next.labelAlong;
-    const cover = dimensionLine(next.labelAlong, g.span);
+    const cover = lineToHandles(next.labelAlong, t.place.along ?? next.labelAlong, g.span);
     t.place.extStart = cover.extStart;
     t.place.extEnd = cover.extEnd;
   } else if (g.kind === 'value') {
@@ -547,6 +547,9 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
     t.place.labelAlong = angleSlide(g.vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, hit);
   } else if (g.kind === 'anchor' && !t.ang) {
     t.place.along = applyHandleDrag('anchor', { along: g.along0, labelAlong: g.labelAlong0, height: g.height0 }, delta, g.u, g.side, g.span).along;
+    const knot = lineToHandles(t.place.labelAlong ?? t.place.along, t.place.along, g.span);
+    t.place.extStart = knot.extStart;
+    t.place.extEnd = knot.extEnd;
   } else if (g.kind === 'anchor') {
     const pic = arcPicture(g.legA, g.legB, g.normal, angleVariantOf(t.place), !!t.place.flip, t.place.sector);
     const radius = t.place.radius ?? g.radius0;

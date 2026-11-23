@@ -918,6 +918,7 @@ window.addEventListener('keydown', (e) => {
     else if (MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Pinsel') { if (MW.state.brushCount) MW.clearSelectionAll(); else MW.setMethod('Klick'); }
     else MW.stopMode();
   }
+  if (e.key === 'Enter' && MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Pinsel' && MW.state.brushCount) { e.preventDefault(); void MW.brushCreate(); return; }
   if (e.key === 'Enter' && (MW.state.preview || (MW.hoverNominal?.role === 'soll' && MW.hoverNominal.fit))) {
     if (MW.state.preview?.method === 'Konstruiert' || (MW.state.preview && MW.state.preview.role !== 'soll')) MW.commitPreview();
     else void MW.confirmNominal();
