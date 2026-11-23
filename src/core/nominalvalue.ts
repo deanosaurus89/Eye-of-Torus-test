@@ -20,7 +20,7 @@ export function nominalControlKinds(type: string): string[] {
     case 'Linie': return ['Länge'];
     case 'Langloch': return ['Länge', 'Breite'];
     case 'Abstand': return ['Abstand 3D'];
-    case 'Winkel': return ['Winkelwert', 'Winkel 180', 'Winkel 360'];
+    case 'Winkel': return ['Winkelwert', 'Winkel 180', 'Winkel 360', 'Winkel 360s'];
     default: return [];
   }
 }
@@ -56,6 +56,7 @@ export function nominalOfFit(kind: string, fit: FitResult): number | null {
     case 'Winkelwert': return fit.angle == null ? null : angleOfVariant(fit.angle, 'acute');
     case 'Winkel 180': return fit.angle == null ? null : angleOfVariant(fit.angle, 'supplement');
     case 'Winkel 360': return fit.angle == null ? null : angleOfVariant(fit.angle, 'explement');
+    case 'Winkel 360s': return fit.angle == null ? null : 180 + fit.angle;
     case 'Winkel X': return axisAngle(N, 0);
     case 'Winkel Y': return axisAngle(N, 1);
     case 'Winkel Z': return axisAngle(N, 2);

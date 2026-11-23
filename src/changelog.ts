@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.74', date: '2026-11-23', items: [
+    'The angle number and its anchor each slide along the arc and straight out along either leg. The extension lines grow to meet them. A click that does not drag still creates the feature.',
+    'A distance number follows the mouse for 3D, X, Y and Z, including when a user coordinate system is active.',
+    '360−(180−x) is its own check feature. The drawing, the value and the ticked control stay together, including after saving and opening the project.',
+  ] },
   { version: '2026.0.73.1', date: '2026-11-18', items: [
     'An angle arc follows the number into the opposite wedge of the same type. Extension lines run from the feature to just past the arc and meet it at any radius. Acute, 180−x, 360−x and 360−(180−x) all move the same way, and the anchor stays on the arc.',
     'A circle used after a direction is already set aims that axis at the circle center, in the plane perpendicular to the locked axis. Fully constrained is shown only when the direction is really determined. The X, Y and Z boxes are offsets in millimetres.',

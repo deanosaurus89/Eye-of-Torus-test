@@ -121,7 +121,7 @@ import {
   type PlaneId, type AngleGeom,
 } from '../core/dimplane';
 import {
-  anglePlacementFromHit, angleSectors, applyHandleDrag, arcPicture, dimClickDecision, dimensionLine, extendLineEnds, followAngleLabel, freeArcRadius, moveArc, moveArcAnchor, moveLine, stableSector,
+  anglePlacementFromHit, angleSectors, angleSlide, applyHandleDrag, arcPicture, dimClickDecision, dimensionLine, extendLineEnds, freeArcRadius, moveArc, moveLine, stableSector,
   sectorByIndex, sectorMatching,
   type SectorIndex,
 } from '../core/dimplace';
@@ -334,12 +334,13 @@ MW.showDistanceComp = function showDistanceComp(f: FeatureView, comp: DimComp) {
 };
 
 /** Exactly one angle control, and the arc shows that wedge. */
-MW.showAngleVariant = function showAngleVariant(f: FeatureView, variant: import('../core/anglevar').AngleVariant) {
-  f.ang = { ...(f.ang ?? {}), variant, supplement: variant === 'supplement', sector: undefined };
+MW.showAngleVariant = function showAngleVariant(f: FeatureView, variant: import('../core/anglevar').AngleVariant, reflexOfSupplement = false) {
+  const flip = variant === 'explement' ? !!reflexOfSupplement : false;
+  f.ang = { ...(f.ang ?? {}), variant, supplement: variant === 'supplement', flip, sector: undefined };
 };
 
 MW.syncAngleControl = function syncAngleControl(f: FeatureView, variant: import('../core/anglevar').AngleVariant) {
-  const kind = angleControlOf(variant) as ControlKind;
+  const kind = angleControlOf(variant, !!f.ang?.flip) as ControlKind;
   MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === f.id && angleVariantOfControl(c.kind) && c.kind !== kind));
   if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === f.id)) MW.addControl(kind, f.id);
 };
@@ -541,18 +542,15 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
     t.place.extStart = cover.extStart;
     t.place.extEnd = cover.extEnd;
   } else if (g.kind === 'value') {
-    const variant = angleVariantOf(t.place);
-    const follow = followAngleLabel(g.legA, g.legB, g.normal, g.vertex, hit, variant, !!t.place.flip, t.place.sector);
-    t.place.sector = follow.sector;
-    t.place.flip = follow.flip;
-    t.place.radius = freeArcRadius(follow.radius, scene);
-    t.place.labelAlong = follow.labelAlong;
-    if (variant === 'supplement') t.place.supplement = true;
+    const pic = arcPicture(g.legA, g.legB, g.normal, angleVariantOf(t.place), !!t.place.flip, t.place.sector);
+    const radius = t.place.radius ?? g.radius0;
+    t.place.labelAlong = angleSlide(g.vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, hit);
   } else if (g.kind === 'anchor' && !t.ang) {
     t.place.along = applyHandleDrag('anchor', { along: g.along0, labelAlong: g.labelAlong0, height: g.height0 }, delta, g.u, g.side, g.span).along;
   } else if (g.kind === 'anchor') {
     const pic = arcPicture(g.legA, g.legB, g.normal, angleVariantOf(t.place), !!t.place.flip, t.place.sector);
-    t.place.along = moveArcAnchor(g.along0, g.hit0, hit, g.vertex, pic.ray0, pic.normal, pic.sweep);
+    const radius = t.place.radius ?? g.radius0;
+    t.place.along = angleSlide(g.vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, hit);
   } else if (g.kind === 'arc') {
     // Radius only. The wedge (acute, opposite, 180−x) stays what the dialog stored.
     t.place.radius = moveArc(g.radius0, g.hit0, hit, g.vertex, scene);

@@ -188,8 +188,8 @@ MW.migrateDistanceControls = function migrateDistanceControls() {
       const comp = migrated.byFeature.get(f.id);
       if (comp && (f.dim?.comp ?? '3D') !== comp) MW.showDistanceComp(f, comp);
     } else if (f.type === 'Winkel') {
-      const variant = angles.byFeature.get(f.id);
-      if (variant && angleVariantOf(f.ang) !== variant) MW.showAngleVariant(f, variant);
+      const spec = angles.byFeature.get(f.id);
+      if (spec && (angleVariantOf(f.ang) !== spec.variant || !!f.ang?.flip !== spec.flip)) MW.showAngleVariant(f, spec.variant, spec.flip);
     }
   }
 };

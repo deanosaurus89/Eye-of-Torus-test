@@ -20,7 +20,7 @@ function docSrc(file: string): string {
 }
 
 const fig = (file: string, alt: string) =>
-  `<figure class="doc-fig wide"><img src="${esc(docSrc(file))}" alt="${esc(alt)}" loading="lazy" onerror="this.parentElement.remove()"><figcaption>${esc(alt)}</figcaption></figure>`;
+  `<figure class="doc-fig wide"><img src="${esc(docSrc(file))}" alt="${esc(alt)}" onerror="this.parentElement.remove()"><figcaption>${esc(alt)}</figcaption></figure>`;
 
 export function quickstartHtml(first: boolean): string {
   const L = QS_LIMITS;
@@ -69,7 +69,7 @@ export function quickstartHtml(first: boolean): string {
     <li><b>Start › Distance</b> or <b>Angle</b>. Two features already selected in the tree fill both slots. Clicking another feature replaces the current slot. Those features are highlighted in the 3D view.</li>
     <li>The dimension plane starts as the principal plane of the active coordinate system that faces you (XY, XZ or YZ). The value is the 3D length or the X, Y or Z component in that system.</li>
     <li>Drag the number along the dimension line, including past the witness lines. The anchor point on the line moves on its own: the number does not follow it, and moving the number does not move the anchor. When the span is short, or the number sits outside the witnesses, the arrows flip to the outside and point inward.</li>
-    <li><b>Click to create · drag to move label/anchor · Enter.</b> A click that does not move creates the feature, including when the hand cursor is over the number or the anchor. A drag only moves that handle. Enter does the same as the click. Dragging the number onto the opposite side of the intersection moves the arc there. Acute stays acute, and 180−x stays 180−x. The extension lines run from the feature to just past the arc. They do not cross the intersection, and they grow with the arc so they always meet it. <b>✓</b> creates it as well. A control on it carries the nominal and the tolerance; the value in the view is the same number.</li>
+    <li><b>Click to create · drag to move label/anchor · Enter.</b> A click that does not move creates the feature, including when the hand cursor is over the number or the anchor. A drag only moves that handle. Enter does the same as the click. The number and the anchor each slide along the arc and straight out along either leg, past the lines that form the angle. The extension lines grow to meet them. Acute, 180−x, 360−x and 360−(180−x) each have their own check feature, and that choice is saved with the project. <b>✓</b> creates it as well.</li>
   </ol>
   <h3 id="qs-6">6. View settings</h3>
   ${fig('qs-ansicht.webp', 'View menu with Hide back faces')}

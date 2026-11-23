@@ -43,8 +43,8 @@ describe('2026.0.64 one angle control, and the label follows it', () => {
       { id: 4, kind: 'Winkel 360', featureIds: [9] },
     ]);
     expect(migrated.controls.map((c) => c.id)).toEqual([1, 3, 4]);
-    expect(migrated.byFeature.get(4)).toBe('acute');
-    expect(migrated.byFeature.get(9)).toBe('explement');
+    expect(migrated.byFeature.get(4)).toEqual({ variant: 'acute', flip: false });
+    expect(migrated.byFeature.get(9)).toEqual({ variant: 'explement', flip: false });
   });
 
   it('shows the ticked component on the label after a switch', () => {

@@ -222,7 +222,7 @@ MW.syncAngleChoice = function syncAngleChoice() {
 
 MW.angleSeg = function angleSeg(src: { supplement?: boolean; variant?: AngleVariant; flip?: boolean }): string {
   const v = angleVariantOf(src);
-  return `<span class="cp-seg" title="${tt('Acute is the measured angle. 180−x is the adjacent angle. 360−x is the long way around that angle. Flip draws the same angle on the opposite side. On 360−x, Flip draws 360−(180−x) instead.')}"><button type="button" data-ang="acute" class="${v === 'acute' ? 'on' : ''}">${tt('Acute')}</button><button type="button" data-ang="supp" class="${v === 'supplement' ? 'on' : ''}">${tt('180−x')}</button><button type="button" data-ang="exp" class="${v === 'explement' ? 'on' : ''}">${tt('360−x')}</button><button type="button" data-ang="flip" class="${src.flip ? 'on' : ''}">${tt('Flip side')}</button></span>`;
+  return `<span class="cp-seg" title="${tt('Acute is the measured angle. 180−x is the adjacent angle. 360−x is the long way around that angle. Flip on 360−x switches to 360−(180−x) and ticks that check feature. The drawing, the value and the ticked check feature stay the same after saving.')}"><button type="button" data-ang="acute" class="${v === 'acute' ? 'on' : ''}">${tt('Acute')}</button><button type="button" data-ang="supp" class="${v === 'supplement' ? 'on' : ''}">${tt('180−x')}</button><button type="button" data-ang="exp" class="${v === 'explement' ? 'on' : ''}">${tt('360−x')}</button><button type="button" data-ang="flip" class="${src.flip ? 'on' : ''}">${tt('Flip side')}</button></span>`;
 }
 MW.bindAngleSeg = function bindAngleSeg(el: ParentNode, get: () => { supplement?: boolean; variant?: AngleVariant; flip?: boolean }, set: (p: { supplement?: boolean; variant?: AngleVariant; flip?: boolean }) => void) {
   el.querySelectorAll<HTMLButtonElement>('[data-ang]').forEach((b) => (b.onclick = () => {
@@ -230,9 +230,9 @@ MW.bindAngleSeg = function bindAngleSeg(el: ParentNode, get: () => { supplement?
     const next = { ...cur } as typeof cur & { sector?: number };
     delete next.sector;
     if (MW.state.mode?.kind === 'con' && (k === 'acute' || k === 'supp' || k === 'exp')) { MW.state.mode.expLock = k === 'exp'; MW.state.mode.sector = undefined; }
-    if (k === 'acute') set(Object.assign(next, { variant: 'acute' as AngleVariant, supplement: false, sector: undefined }));
-    else if (k === 'supp') set(Object.assign(next, { variant: 'supplement' as AngleVariant, supplement: true, sector: undefined }));
-    else if (k === 'exp') set(Object.assign(next, { variant: 'explement' as AngleVariant, supplement: false, sector: undefined }));
+    if (k === 'acute') set(Object.assign(next, { variant: 'acute' as AngleVariant, supplement: false, flip: false, sector: undefined }));
+    else if (k === 'supp') set(Object.assign(next, { variant: 'supplement' as AngleVariant, supplement: true, flip: false, sector: undefined }));
+    else if (k === 'exp') set(Object.assign(next, { variant: 'explement' as AngleVariant, supplement: false, flip: false, sector: undefined }));
     else set(Object.assign(next, { flip: !cur.flip, sector: undefined }));
     MW.renderAll();
   }));

@@ -204,7 +204,7 @@ MW.toggleControl = function toggleControl(kind: ControlKind, id: number, on: boo
   } else if (on && ang) {
     MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === id && angleVariantOfControl(c.kind) && c.kind !== kind));
     if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id);
-    if (f?.type === 'Winkel') MW.showAngleVariant(f, ang);
+    if (f?.type === 'Winkel') MW.showAngleVariant(f, ang, kind === 'Winkel 360s');
   } else if (on) { if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id); }
   else MW.state.controls = MW.state.controls.filter((c) => !(c.kind === kind && c.featureIds[0] === id));
   MW.renderAll();

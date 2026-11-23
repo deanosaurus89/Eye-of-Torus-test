@@ -10,7 +10,7 @@ import { cross, dot, norm, scale, sub, unit, type Vec3 } from './core/linalg';
 import { nominalArcLocal } from './core/trim';
 import { dimLineOpacity } from './core/dim';
 import { angleVariantOf } from './core/anglevar';
-import { DIM_ARROW, arcPicture, arrowSense, extensionOnRay, minArcRadius, pointOnArc } from './core/dimplace';
+import { DIM_ARROW, arcPicture, arrowSense, extensionOnRay, extensionReach, minArcRadius, pointOnAnglePath, pointOnArc } from './core/dimplace';
 import { isWorldAxes, snapAxisView, standardViewDir } from './core/viewsnap';
 import { acceptHit, frontFacing, keepPoint, type ClipPlane } from './core/section';
 import { Labels, ViewCube } from './overlay';
@@ -938,16 +938,16 @@ export class Viewer {
     const plane: Vec3 = (opt?.plane ?? f.normal ?? [0, 0, 1]) as Vec3;
     const vertex = f.center as Vec3;
     const pic = arcPicture(u, v, plane, variant, !!opt?.flip, opt?.sector);
-    const along = Math.max(0.02, Math.min(0.98, opt?.along ?? 0.5));
-    const labelAlong = Math.max(0.02, Math.min(0.98, opt?.labelAlong ?? along));
+    const along = opt?.along ?? 0.5;
+    const labelAlong = opt?.labelAlong ?? along;
     const op = Math.max(0.8, this.planeOpacity(plane));
     const steps = Math.max(16, Math.ceil((pic.sweep * 180 / Math.PI) / 3));
     const arcPts = Array.from({ length: steps + 1 }, (_, i) => {
       const p = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, i / steps);
       return new THREE.Vector3(p[0], p[1], p[2]);
     });
-    const anchor = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, along);
-    const valueAt = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, labelAlong);
+    const anchor = pointOnAnglePath(vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, along);
+    const valueAt = pointOnAnglePath(vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, labelAlong);
     const sense = arrowSense(labelAlong, radius * pic.sweep);
     const coneAt = (t: number, away: number) => {
       const p = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, t);
@@ -982,7 +982,8 @@ export class Viewer {
         const t = dot(inP, ray);
         if (t > bt) { bt = t; best = ft; }
       }
-      const [a, b] = extensionOnRay(vertex, dir, best, pic.normal, radius);
+      const reach = Math.max(extensionReach(radius, pic.sweep, along, which), extensionReach(radius, pic.sweep, labelAlong, which));
+      const [a, b] = extensionOnRay(vertex, dir, best, pic.normal, radius, undefined, reach);
       mark(this.ink([new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(b[0], b[1], b[2])], color, 1, pick == null ? undefined : { kind: 'leg', id: pick, which }), 'leg');
     };
     onRay(pic.ray0, 0);

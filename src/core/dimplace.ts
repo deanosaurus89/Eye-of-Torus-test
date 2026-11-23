@@ -381,7 +381,7 @@ export function arcOvershoot(radius: number): number {
  * It runs from the feature to just past the arc and always covers the arc radius.
  * It never continues through the vertex onto the opposite ray.
  */
-export function extensionOnRay(vertex: Vec3, dir: Vec3, feature: Vec3 | null, normal: Vec3, radius: number, overshoot = arcOvershoot(radius)): [Vec3, Vec3] {
+export function extensionOnRay(vertex: Vec3, dir: Vec3, feature: Vec3 | null, normal: Vec3, radius: number, overshoot = arcOvershoot(radius), minOuter = 0): [Vec3, Vec3] {
   const u = unit(norm(dir) > 1e-12 ? dir : [1, 0, 0]);
   const n = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
   const past = Math.abs(radius) + Math.max(0.4, overshoot);
@@ -404,8 +404,18 @@ export function extensionOnRay(vertex: Vec3, dir: Vec3, feature: Vec3 | null, no
     outer = past;
   }
   if (outer < Math.abs(radius)) outer = past;
+  if (outer < minOuter) outer = minOuter;
   if (inner > Math.abs(radius)) inner = Math.abs(radius);
   return [add(vertex, scale(u, inner)), add(vertex, scale(u, outer))];
+}
+
+/** How far past the vertex an extension must reach so a handle at `t` on this end still sits on the line. */
+export function extensionReach(radius: number, sweep: number, t: number, end: 0 | 1): number {
+  const base = Math.abs(radius) + arcOvershoot(radius);
+  const len = Math.max(Math.abs(radius) * Math.max(sweep, 0.05), 1e-3);
+  if (end === 0 && t < 0) return Math.abs(radius) + (-t) * len + arcOvershoot(radius);
+  if (end === 1 && t > 1) return Math.abs(radius) + (t - 1) * len + arcOvershoot(radius);
+  return base;
 }
 
 export type AnglePictureKind = 'acute' | 'supplement' | 'reflex-acute' | 'reflex-supplement';
@@ -448,6 +458,41 @@ export function arcDegrees(raw: number, kind: AnglePictureKind): number {
 export function pointOnArc(vertex: Vec3, ray0: Vec3, normal: Vec3, sweep: number, radius: number, t: number): Vec3 {
   const dir = rotateAround(ray0, normal, sweep * Math.max(0, Math.min(1, t)));
   return add(vertex, scale(unit(norm(dir) > 1e-12 ? dir : ray0), Math.max(0, radius)));
+}
+
+const ANGLE_T_MIN = -4;
+const ANGLE_T_MAX = 5;
+
+/** Point on the arc, or straight out along a leg once `t` leaves 0..1. The arc radius does not change. */
+export function pointOnAnglePath(vertex: Vec3, ray0: Vec3, ray1: Vec3, normal: Vec3, sweep: number, radius: number, t: number): Vec3 {
+  const R = Math.abs(radius);
+  const len = Math.max(R * Math.max(sweep, 0.05), 1e-3);
+  if (t < 0) return add(vertex, scale(unit(ray0), R + (-t) * len));
+  if (t > 1) return add(vertex, scale(unit(ray1), R + (t - 1) * len));
+  return pointOnArc(vertex, ray0, normal, sweep, R, t);
+}
+
+/**
+ * Where a handle sits under `hit`. Inside the wedge, and not past the arc, it slides along the arc.
+ * Past either leg, or pulled out of a small wedge, it rides that leg's extension. The wedge itself stays put.
+ */
+export function angleSlide(vertex: Vec3, ray0: Vec3, ray1: Vec3, normal: Vec3, sweep: number, radius: number, hit: Vec3): number {
+  const N = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  const rel = sub(hit, vertex);
+  const inP = sub(rel, scale(N, dot(rel, N)));
+  const rad = norm(inP);
+  const ang = dirAngle(inP, ray0, N);
+  const R = Math.abs(radius);
+  const len = Math.max(R * Math.max(sweep, 0.05), 1e-3);
+  const clamp = (t: number) => Math.max(ANGLE_T_MIN, Math.min(ANGLE_T_MAX, t));
+  const extra = Math.max(0, rad - R);
+  if (ang <= sweep + 1e-3) {
+    if (rad <= R * 1.08) return clamp(ang / Math.max(sweep, 1e-4));
+    return clamp(ang <= sweep / 2 ? -extra / len : 1 + extra / len);
+  }
+  const pastEnd = ang - sweep;
+  const pastStart = TAU - ang;
+  return clamp(pastStart <= pastEnd ? -extra / len : 1 + extra / len);
 }
 
 function alongOf(dir: Vec3, ray0: Vec3, normal: Vec3, sweep: number): number {
