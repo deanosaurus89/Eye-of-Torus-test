@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.75.1', date: '2026-11-24', items: [
+    'An angle extension line continues a leg only when the arc lies beyond that leg, and it stops a short way past the arc. Dragging the anchor no longer throws a line out from the anchor.',
+  ] },
   { version: '2026.0.75', date: '2026-11-23', items: [
     'Dragging a distance anchor past a witness extends the dimension line to that point. Arrows point outward while the value is between the witnesses, and inward from the outside when the value sits beyond them, on either side.',
     'An angle number and its anchor slide along the arc. Past either leg the arc itself continues, so the value stays on the circle. Acute, 180−x, 360−x and 360−(180−x) all do this, including a small angle. A click that does not drag still creates the feature.',

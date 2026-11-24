@@ -10,7 +10,7 @@ import { cross, dot, norm, scale, sub, unit, type Vec3 } from './core/linalg';
 import { nominalArcLocal } from './core/trim';
 import { dimLineOpacity } from './core/dim';
 import { angleVariantOf } from './core/anglevar';
-import { DIM_ARROW, arcPicture, arrowSense, extensionOnRay, extensionReach, minArcRadius, pointOnAnglePath, pointOnArc } from './core/dimplace';
+import { DIM_ARROW, angleExtensionLines, arcPicture, arrowSense, legLengthsOnRays, minArcRadius, pointOnAnglePath, pointOnArc } from './core/dimplace';
 import { isWorldAxes, snapAxisView, standardViewDir } from './core/viewsnap';
 import { acceptHit, frontFacing, keepPoint, type ClipPlane } from './core/section';
 import { Labels, ViewCube } from './overlay';
@@ -976,21 +976,14 @@ export class Viewer {
     };
     const pick = opt?.pickId;
     const feats = [opt?.featA, opt?.featB].filter((p): p is Vec3 => !!p);
-    const onRay = (dir: Vec3, which: 0 | 1) => {
-      let best: Vec3 | null = null, bt = 0.2;
-      const ray = unit(dir);
-      for (const ft of feats) {
-        const rel = sub(ft, vertex);
-        const inP = sub(rel, scale(pic.normal, dot(rel, pic.normal)));
-        const t = dot(inP, ray);
-        if (t > bt) { bt = t; best = ft; }
-      }
-      const reach = Math.max(extensionReach(radius, pic.sweep, along, which), extensionReach(radius, pic.sweep, labelAlong, which));
-      const [a, b] = extensionOnRay(vertex, dir, best, pic.normal, radius, undefined, reach);
-      mark(this.ink([new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(b[0], b[1], b[2])], color, 1, pick == null ? undefined : { kind: 'leg', id: pick, which }), 'leg');
-    };
-    onRay(pic.ray0, 0);
-    onRay(pic.ray1, 1);
+    const legs = legLengthsOnRays(vertex, pic.ray0, pic.ray1, pic.normal, feats);
+    const drawnLeg = opt?.leg && opt.leg > 0 ? opt.leg : 0;
+    const lines = angleExtensionLines(vertex, pic.ray0, pic.ray1, radius, Math.max(legs[0], drawnLeg), Math.max(legs[1], drawnLeg), along, labelAlong);
+    lines.forEach((seg, which) => {
+      if (!seg) return;
+      const [a, b] = seg;
+      mark(this.ink([new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(b[0], b[1], b[2])], color, 1, pick == null ? undefined : { kind: 'leg', id: pick, which: which as 0 | 1 }), 'leg');
+    });
     mark(this.ink(arcPts, color, op, pick == null ? undefined : { kind: 'arc', id: pick }), 'arc');
     this.dotAt(vertex, color, selected ? 120 : 150, 'measure');
     this.dotAt(anchor, color, 78, 'anchor', pick == null ? undefined : { kind: 'anchor', id: pick });

@@ -425,6 +425,58 @@ export function extensionReach(radius: number, sweep: number, t: number, end: 0 
   return base;
 }
 
+/**
+ * Extension of one angle leg. The leg already runs from the vertex out to `legLength`.
+ * The arc meets that leg at `radius`. A witness is drawn only when the arc is past the leg:
+ * from the leg end to a small overshoot beyond the arc, collinear with the leg.
+ * The anchor's position along the arc is not an input: moving it cannot aim or lengthen this line.
+ */
+export function legExtensionSegment(vertex: Vec3, dir: Vec3, legLength: number, radius: number, overshoot = arcOvershoot(radius)): [Vec3, Vec3] | null {
+  const R = Math.abs(radius);
+  const leg = Math.max(0, legLength);
+  if (!(R > leg + 1e-6)) return null;
+  const u = unit(norm(dir) > 1e-12 ? dir : [1, 0, 0]);
+  const outer = R + Math.max(0.4, overshoot);
+  if (!(outer > leg + 1e-6)) return null;
+  return [add(vertex, scale(u, leg)), add(vertex, scale(u, outer))];
+}
+
+/** How far each parent lies along its own leg. A center that is not on that leg does not extend it. */
+export function legLengthsOnRays(vertex: Vec3, ray0: Vec3, ray1: Vec3, normal: Vec3, features: Vec3[]): [number, number] {
+  const n = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  const rays = [unit(norm(ray0) > 1e-12 ? ray0 : [1, 0, 0]), unit(norm(ray1) > 1e-12 ? ray1 : [0, 1, 0])];
+  const lens: [number, number] = [0, 0];
+  const taken = [-1, -1];
+  const cands: { i: number; side: 0 | 1; align: number; len: number }[] = [];
+  features.forEach((ft, i) => {
+    const rel = sub(ft, vertex);
+    const inP = sub(rel, scale(n, dot(rel, n)));
+    const d = norm(inP);
+    if (d < 1e-6) return;
+    const u = scale(inP, 1 / d);
+    rays.forEach((ray, side) => {
+      const align = dot(u, ray);
+      if (align > 0.85) cands.push({ i, side: side as 0 | 1, align, len: d * align });
+    });
+  });
+  cands.sort((a, b) => b.align - a.align);
+  for (const c of cands) {
+    if (taken[c.side] >= 0 || taken.includes(c.i)) continue;
+    taken[c.side] = c.i;
+    lens[c.side] = c.len;
+  }
+  return lens;
+}
+
+/** Both extension lines. `along` is accepted so a drag of the anchor can be passed in; it does not change the lines. */
+export function angleExtensionLines(
+  vertex: Vec3, ray0: Vec3, ray1: Vec3, radius: number, leg0: number, leg1: number,
+  _along = 0.5, _labelAlong = _along,
+): ([Vec3, Vec3] | null)[] {
+  void _along; void _labelAlong;
+  return [legExtensionSegment(vertex, ray0, leg0, radius), legExtensionSegment(vertex, ray1, leg1, radius)];
+}
+
 export type AnglePictureKind = 'acute' | 'supplement' | 'reflex-acute' | 'reflex-supplement';
 
 export interface ArcPicture {
