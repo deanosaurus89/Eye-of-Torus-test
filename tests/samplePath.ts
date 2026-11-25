@@ -1,5 +1,6 @@
-// Demo parts live in public/samples. The two scan-like test meshes live in
-// tests/fixtures/samples (pruefplatte, freiform). A test looks in both places.
+// Demo parts the app loads live in public/samples. Test meshes live in
+// tests/fixtures/samples (pruefplatte, freiform, beispielteil, flansch, inseldemo).
+// A test looks in both places.
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';

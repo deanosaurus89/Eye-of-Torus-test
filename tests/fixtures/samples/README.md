@@ -1,12 +1,12 @@
-# Test scans
+# Test meshes
 
-`pruefplatte.stl.gz` and `freiform.stl.gz` are tracked in this folder.
+These gzipped meshes are tracked in this folder. Vitest and the browser checks load them from here.
 
 | File | Role |
 |---|---|
 | `pruefplatte.stl.gz`, `freiform.stl.gz` | Scan-like parts used by the geometry tests. |
-| `flansch.json` | Nominal data for the flange. The mesh is `public/samples/flansch.stl.gz`. |
-
-`beispielteil.stl.gz`, `flansch.stl.gz` and `inseldemo.stl.gz` are tracked under `public/samples/`. The browser checks look in this folder first, then in `public/samples/`.
+| `beispielteil.stl.gz` | Training block used by model-lock and the geometry tests. |
+| `flansch.stl.gz` | Shaft and flange. Nominal data is `flansch.json`. |
+| `inseldemo.stl.gz` | Island demo. |
 
 Martin's private scans stay in `tests/fixtures/real/` and `private-testdata/`. Do not add those, or any reduced copy of them.

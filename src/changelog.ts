@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.76.1', date: '2026-11-25', items: [
+    'Load sample again shows the form deviation demo, the Multi-Feature plate and the CAD model. Flansch, Island demo and the Training part stay in the repository for tests. Help › Test checklist stays.',
+  ] },
   { version: '2026.0.76', date: '2026-11-25', items: [
     'Load sample again includes Flansch, Island demo and the Training part. The form deviation demo is still the part that opens first. Help › Test checklist is back, and the two test scans are in the repository again.',
   ] },

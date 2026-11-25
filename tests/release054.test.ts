@@ -277,20 +277,16 @@ describe('2026.0.54 plane trim on the CAD sample', () => {
     expect(closed).toBeLessThanOrEqual(pairs);
   }, 180000);
 
-  it('offers the sample parts, with the form demo as the automatic start', () => {
+  it('offers the form demo, the multi-feature plate and the CAD model', () => {
     const idx = JSON.parse(fs.readFileSync('public/samples/index.json', 'utf8')) as { key: string; file: string; cad?: boolean; default?: boolean }[];
-    for (const key of ['formdemo', 'multifeature', 'cadsample', 'flansch', 'inseldemo', 'beispielteil']) {
-      expect(idx.some((s) => s.key === key), key).toBe(true);
-    }
+    expect(idx.map((s) => s.key)).toEqual(['formdemo', 'multifeature', 'cadsample']);
     expect(idx.find((s) => s.key === 'formdemo')!.default).toBe(true);
     expect(idx.filter((s) => s.default).map((s) => s.key)).toEqual(['formdemo']);
     expect(idx.find((s) => s.key === 'formdemo')!.file).toBe('formdemo.stl.gz');
     expect(idx.find((s) => s.key === 'multifeature')!.file).toBe('multifeature.stl.gz');
-    expect(idx.find((s) => s.key === 'flansch')!.file).toBe('flansch.stl.gz');
-    expect(idx.find((s) => s.key === 'inseldemo')!.file).toBe('inseldemo.stl.gz');
-    expect(idx.find((s) => s.key === 'beispielteil')!.file).toBe('beispielteil.stl.gz');
     const cad = idx.find((s) => s.key === 'cadsample')!;
     expect(cad.cad).toBe(true);
     expect(cad.file).toContain('cad-sample');
+    for (const gone of ['beispielteil', 'flansch', 'inseldemo']) expect(idx.some((s) => s.key === gone)).toBe(false);
   });
 });
