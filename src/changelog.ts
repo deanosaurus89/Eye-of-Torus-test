@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.76', date: '2026-11-25', items: [
+    'Load sample again includes Flansch, Island demo and the Training part. The form deviation demo is still the part that opens first. Help › Test checklist is back, and the two test scans are in the repository again.',
+  ] },
   { version: '2026.0.75.1', date: '2026-11-24', items: [
     'An angle extension line continues a leg only when the arc lies beyond that leg, and it stops a short way past the arc. Dragging the anchor no longer throws a line out from the anchor.',
   ] },
@@ -62,14 +65,14 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     'OpenCascade ships with the app again. Glue and wasm load from this origin only, and only on the first CAD import, trim, retess or export. The app does not contact a CDN. If the local files fail to load, the app says so.',
   ] },
   { version: '2026.0.67', date: '2026-11-13', items: [
-    'Publish pack. OpenCascade (glue and wasm, 2.0.0-beta.b5ff984) is downloaded from a pinned CDN only when a CAD file is imported, trimmed, retessellated or exported. It is not in the build. If the download fails, the app says so.',
+    'OpenCascade (glue and wasm, 2.0.0-beta.b5ff984) is downloaded from a pinned CDN only when a CAD file is imported, trimmed, retessellated or exported. It is not in the build. If the download fails, the app says so.',
     'The geometry and mesh-edit workers no longer carry a second and third copy of three.js. The main bundle is split into three.js, the BVH, and the app. The tester checklist is no longer part of the shipped app.',
   ] },
   { version: '2026.0.66', date: '2026-11-13', items: [
-    'Fewer sample parts in the published app. Load sample keeps three parts: Form deviation demo, Multi-Feature plate, and the CAD surface model. The training block, shaft/flange and islands demo are no longer shipped.',
+    'Load sample keeps three parts: Form deviation demo, Multi-Feature plate, and the CAD surface model. The training block, shaft/flange and islands demo are no longer included.',
   ] },
   { version: '2026.0.65', date: '2026-11-13', items: [
-    'Ready to publish, no change to measurement. The two large test scans are no longer in git. The training sample is stored gzipped.',
+    'No change to measurement. The two large test scans are no longer in git. The training sample is stored gzipped.',
     'Names and labels that are written into the page are escaped. A stored name cannot carry tags. A check fails if a new name or label is interpolated into HTML without esc().',
     'An uncompressed STL, PLY or OBJ uses the same 512 MB ceiling as a gzip or project zip after unpacking (compressed input is limited to 200 MB). A larger file is refused with a clear message.',
   ] },

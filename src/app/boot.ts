@@ -1212,6 +1212,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-act="new"]').forEach((b) => 
 MW.$('#btn-restore').onclick = () => MW.restoreLast();
 
 document.querySelectorAll<HTMLButtonElement>('#btn-docs, #btn-docs2').forEach((b) => (b.onclick = () => MW.showDocs()));
+document.querySelectorAll<HTMLButtonElement>('#btn-checklist').forEach((b) => (b.onclick = () => { window.open('./test.html', '_blank'); }));
 document.querySelectorAll<HTMLButtonElement>('#btn-quickstart, #btn-quickstart2').forEach((b) => (b.onclick = () => MW.showQuickstart()));
 
 MW.$('#btn-help').onclick = () => {

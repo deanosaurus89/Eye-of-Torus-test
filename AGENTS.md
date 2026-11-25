@@ -8,7 +8,7 @@ This Cursor Origin repository is the only source of truth. The former GitHub rep
 
 Hosting is being moved off GitHub Pages. A future host (for example Vercel) should serve the Vite build at the domain root. `npm run build` uses base `/`. Override with `VITE_BASE` (trailing slash), for example `VITE_BASE=./` when asset URLs must stay relative. The old `PAGES_BASE` variable is still read only if `VITE_BASE` is unset; do not set it for GitHub Pages.
 
-`deploy.sh` was removed. It only exited before the old GitHub Pages steps (version bump, push to `main`, build with `/messwerk-3d/`, force-push of `dist/` to `gh-pages`). Do not add that script back. Connecting a host is a separate step and is not done in this repository yet. The tester checklist is `e2e/test-checklist.html` and is not part of the published app.
+`deploy.sh` was removed. It only exited before the old GitHub Pages steps (version bump, push to `main`, build with `/messwerk-3d/`, force-push of `dist/` to `gh-pages`). Do not add that script back. Connecting a host is a separate step and is not done in this repository yet. The tester checklist is `e2e/test-checklist.html`. Help opens that page.
 
 ## One topic per release
 
@@ -43,14 +43,14 @@ After install, from the repository root:
 | Command | Expected result |
 |---|---|
 | `npm run build` | `tsc` and the Vite build succeed. Writes `dist/`. |
-| `npm test` | Vitest. Must stay green. Cases that need a gitignored mesh skip when the file is absent. |
+| `npm test` | Vitest. Must stay green. |
 | `npm run build:offline` | Single HTML plus zip, no OpenCascade wasm and no CAD sample. Do not commit the zip. |
-| `node e2e/release060-check.mjs` | Prints `release060: OK`. Needs `dist/` and `tests/fixtures/samples/beispielteil.stl.gz`. |
+| `node e2e/release060-check.mjs` | Prints `release060: OK`. Needs `dist/` and `beispielteil.stl.gz`. |
 | `node e2e/interior-check.mjs` | Prints `interior: OK`. |
 | `node e2e/quickstart-scroll.mjs` | Prints `quickstart-scroll: OK`. |
 | `node e2e/model-lock.mjs` | Desktop and iPhone roundtrips identical, and the 0.27 project file loads identically. The only baseline difference is the known cone: control 13 measured `61.921458` against `61.92190267`, feature 7 fit fields, `n` `1977` against `1963`. Do not pass `--baseline`. Needs `dist/` and `beispielteil.stl.gz`. |
 
-`tests/fixtures/samples/*.stl.gz` (`pruefplatte`, `freiform`, `flansch`, `inseldemo`, `beispielteil`) are gitignored, as are the private scans in `tests/fixtures/real/` and `private-testdata/`. Those files exist only on a machine that already has them. A fresh clone skips the vitest cases that need them, and model-lock cannot run until `beispielteil.stl.gz` is present locally.
+`pruefplatte.stl.gz` and `freiform.stl.gz` are tracked under `tests/fixtures/samples/`. `beispielteil.stl.gz`, `flansch.stl.gz` and `inseldemo.stl.gz` are tracked under `public/samples/`. The browser checks find a mesh in either place. Martin's private scans stay in `tests/fixtures/real/` and `private-testdata/`, which are gitignored. Do not add those private scans, or any reduced copy of them.
 
 A saved Cloud Agent environment uses this file only when its environment.json location points at `.cursor/environment.json`. After that, trigger a Build from `main` and make that Build active. New agents then start from the Build and do not re-run install.
 
@@ -88,6 +88,6 @@ A saved Cloud Agent environment uses this file only when its environment.json lo
 | `csysui.ts` | Coordinate systems |
 | `constructui.ts` | Constructed features, including angles |
 
-`src/core/` is the DOM-free geometry kernel and is what vitest covers. `src/viewer.ts` is the three.js scene. In-app help images are `public/docs/`. Sample parts the app loads are `public/samples/` (formdemo, multifeature, cad-sample only). Test meshes that are not shipped — `pruefplatte`, `freiform`, `flansch`, `inseldemo`, `beispielteil` as `tests/fixtures/samples/*.stl.gz` — are not in git (`.gitignore`). Do not commit them. Vitest skips those cases only when the meshes are absent; with the local files present, the cases run. Martin's private scans stay in `tests/fixtures/real/` and `private-testdata/`, which are gitignored.
+`src/core/` is the DOM-free geometry kernel and is what vitest covers. `src/viewer.ts` is the three.js scene. In-app help images are `public/docs/`. Sample parts the app loads are `public/samples/` (formdemo, multifeature, flansch, inseldemo, beispielteil, cad-sample). `pruefplatte.stl.gz` and `freiform.stl.gz` are the tracked test scans under `tests/fixtures/samples/`. Martin's private scans stay in `tests/fixtures/real/` and `private-testdata/`, which are gitignored. Do not add those private scans, or any reduced copy of them.
 
 Screenshots written by Playwright (`docs/*.png`, `docs/*.jpg`) are local output and are gitignored. Do not commit them.

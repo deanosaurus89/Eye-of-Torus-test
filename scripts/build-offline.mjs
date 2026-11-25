@@ -45,7 +45,7 @@ function docsMap() {
 function samples(includeMeshes) {
   const index = JSON.parse(readFileSync(join(root, 'public/samples/index.json'), 'utf8'));
   const files = {};
-  const listed = index.filter((s) => !s.cad).map((s) => {
+  const listed = index.filter((s) => !s.cad && s.embed !== false).map((s) => {
     const thumbPath = join(root, 'public/samples', s.thumb);
     const copy = { ...s, thumb: dataUri(s.thumb, readFileSync(thumbPath)) };
     if (includeMeshes && !s.cad) files[s.file] = b64(readFileSync(join(root, 'public/samples', s.file)));

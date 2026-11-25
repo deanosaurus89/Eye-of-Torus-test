@@ -1,1 +1,1 @@
-# Large test scans stay out of git. See .gitignore.
+# Local files that stay untracked are listed in .gitignore.

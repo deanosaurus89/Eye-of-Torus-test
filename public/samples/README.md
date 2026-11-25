@@ -1,11 +1,14 @@
-# Sample parts shipped with the app
+# Sample parts
 
-**Home › Load sample** shows exactly these three parts:
+**Home › Load sample** shows these parts. The form deviation demo is the one that opens on a new visit.
 
-| File | Part | Download (gzip) |
-|---|---|---|
-| `formdemo.stl.gz` | Form deviation demo (default on first start) | 8.6 MB |
-| `multifeature.stl.gz` | Multi-Feature plate (real scan) | 7.8 MB |
-| `cad-sample.igs.gz` | CAD surface model (IGES, 138 faces) | 1.0 MB |
+| File | Part |
+|---|---|
+| `formdemo.stl.gz` | Form deviation demo (default on first start) |
+| `multifeature.stl.gz` | Multi-Feature plate (real scan) |
+| `flansch.stl.gz` | Flansch |
+| `inseldemo.stl.gz` | Island demo |
+| `beispielteil.stl.gz` | Training part |
+| `cad-sample.igs.gz` | CAD surface model (IGES, 138 faces) |
 
-Further meshes (training block, shaft/flange, islands demo, and the scan-like test parts) live only under `tests/fixtures/samples/` and are not part of the published app.
+The files are fetched when a part is chosen. The offline HTML file does not include the CAD model, the flange, the island demo or the training part.

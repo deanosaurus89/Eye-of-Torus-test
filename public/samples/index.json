@@ -21,6 +21,39 @@
   "thumb": "thumb-multifeature.jpg"
  },
  {
+  "key": "flansch",
+  "name": "Flansch",
+  "file": "flansch.stl.gz",
+  "kind": "Scan-like (isotropic mesh)",
+  "description": "Turned part: flange Ø110 × 16 with a 6 × Ø10 bolt circle on Ø85, shaft Ø50 with a torus groove, step Ø36, cone 53.13°, pin Ø24, bore Ø16. All of them share the Z axis.",
+  "triangles": 304374,
+  "bytes": 11094837,
+  "thumb": "thumb-flansch.jpg",
+  "embed": false
+ },
+ {
+  "key": "inseldemo",
+  "name": "Island demo",
+  "file": "inseldemo.stl.gz",
+  "kind": "Synthetic scan (plate with a bolt circle)",
+  "description": "Plate 80 × 60 × 10: bolt circle 6 × Ø8 on PCD 40, three holes with raised rims, one with a spatter ring, a centre bore Ø14, a local bump, a flat swell and a scan gap. For a plane with all points inside the boundary.",
+  "triangles": 168102,
+  "bytes": 4236740,
+  "thumb": "thumb-inseldemo.jpg",
+  "embed": false
+ },
+ {
+  "key": "beispielteil",
+  "name": "Training part",
+  "file": "beispielteil.stl.gz",
+  "kind": "Scan-like (isotropic mesh, about 0.5 mm, noise σ 8 µm)",
+  "description": "Block 100 × 60 × 20: bores Ø12 and Ø6, a slot, a boss, a cone, a sphere and a torus. Used by datum training.",
+  "triangles": 183612,
+  "bytes": 7071890,
+  "thumb": "thumb-beispielteil.jpg",
+  "embed": false
+ },
+ {
   "key": "cadsample",
   "name": "CAD surface model (IGES)",
   "file": "cad-sample.igs.gz",

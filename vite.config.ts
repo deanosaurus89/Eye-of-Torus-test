@@ -5,11 +5,22 @@ import { fileURLToPath } from 'node:url';
 const version: string = JSON.parse(readFileSync('./package.json', 'utf8')).version;
 const rev = (() => { try { return execSync('git rev-parse --short HEAD').toString().trim(); } catch { return 'dev'; } })();
 const buildInfo = () => JSON.stringify({ version, rev, date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' });
-/** version.json next to index.html. The tester checklist is not shipped; it reads this when served beside the build. */
+/** version.json and the tester checklist sit next to index.html. The checklist reads version.json. */
+const checklistHtml = () => readFileSync(fileURLToPath(new URL('./e2e/test-checklist.html', import.meta.url)));
 const versionJson = {
   name: 'version-json',
-  generateBundle(this: any) { this.emitFile({ type: 'asset', fileName: 'version.json', source: buildInfo() }); },
-  configureServer(server: any) { server.middlewares.use((req: any, res: any, next: any) => { if (req.url?.split('?')[0].endsWith('/version.json')) { res.setHeader('Content-Type', 'application/json'); res.end(buildInfo()); } else next(); }); },
+  generateBundle(this: any) {
+    this.emitFile({ type: 'asset', fileName: 'version.json', source: buildInfo() });
+    this.emitFile({ type: 'asset', fileName: 'test.html', source: checklistHtml() });
+  },
+  configureServer(server: any) {
+    server.middlewares.use((req: any, res: any, next: any) => {
+      const path = req.url?.split('?')[0] ?? '';
+      if (path.endsWith('/version.json')) { res.setHeader('Content-Type', 'application/json'); res.end(buildInfo()); }
+      else if (path.endsWith('/test.html')) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(checklistHtml()); }
+      else next();
+    });
+  },
 };
 /** Public base path. Default '/' is a domain root (a future host such as Vercel).
  *  Set VITE_BASE to override (include the trailing slash), e.g. VITE_BASE=./ for relative
@@ -30,7 +41,7 @@ export default defineConfig({
   base: publicBase(),
   define: { __OFFLINE__: 'false', __BUILD__: JSON.stringify({ version, rev, date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC' }) },
   resolve: {
-    // The published `three` entry is one prebundled file, so any import pulls the renderer.
+    // The prebundled `three` entry is one file, so any import pulls the renderer.
     // The source graph tree-shakes: the app keeps one three chunk, workers only the math they use.
     alias: [{ find: /^three$/, replacement: threeSrc }],
   },

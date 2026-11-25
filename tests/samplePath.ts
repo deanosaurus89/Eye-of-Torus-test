@@ -1,10 +1,5 @@
-// Shipped demo parts live in public/samples (formdemo, multifeature, cad-sample).
-// Larger meshes the app does not ship are local only, under tests/fixtures/samples,
-// and gitignored:
-//   pruefplatte, freiform, flansch, inseldemo, beispielteil (*.stl.gz)
-// Regenerate the scan pair with
-//   python3 scripts/make_scan_parts.py tests/fixtures/samples pruefplatte freiform
-// Tests that need a missing mesh skip.
+// Demo parts live in public/samples. The two scan-like test meshes live in
+// tests/fixtures/samples (pruefplatte, freiform). A test looks in both places.
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';

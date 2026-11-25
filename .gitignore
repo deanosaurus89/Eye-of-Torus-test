@@ -9,10 +9,6 @@ __pycache__/
 test-results/
 playwright-report/
 tests/fixtures/cad/
-# Large meshes the tests load and the app does not ship. They stay untracked.
-# Local copies: tests/fixtures/samples/{pruefplatte,freiform,flansch,inseldemo,beispielteil}.stl.gz
-# Vitest skips a case when its mesh is absent. Do not git add these files.
-tests/fixtures/samples/*.stl.gz
 docs/cad-*
 docs/*.png
 docs/*.jpg

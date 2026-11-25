@@ -2,7 +2,7 @@
 
 Browser app for inspecting a scanned polygon model: features, constructions, distances and angles, and tolerances. The measurement runs in the browser. Files stay on this computer.
 
-This Cursor Origin repository is the only source. The former GitHub repository is abandoned. Do not publish a GitHub Pages copy.
+This Cursor Origin repository is the only source. The former GitHub repository is abandoned. Do not keep a GitHub Pages copy.
 
 ## Run
 

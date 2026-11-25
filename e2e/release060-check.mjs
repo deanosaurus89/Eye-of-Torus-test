@@ -114,7 +114,8 @@ const report = await page.evaluate(async () => {
     S.mode.radius = 24; S.mode.sector = 0; S.mode.variant = 'acute'; S.mode.flip = false;
     A.renderAll();
     const legs = A.viewer.prims.children.filter((o) => o.userData.angleRole === 'leg');
-    if (legs.length < 2) bad.push('legs ' + legs.length);
+    // 0.75.1: a leg that already reaches the arc has no extra line. At most one line per leg.
+    if (legs.length > 2) bad.push('legs ' + legs.length);
     for (const leg of legs) {
       const mat = leg.material;
       if (mat?.isLineDashedMaterial) bad.push('leg is dashed');

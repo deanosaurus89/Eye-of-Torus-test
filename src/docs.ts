@@ -6,7 +6,7 @@ function docSrc(file: string): string {
 }
 const img = (f: string, cap: string, wide = false) => `<figure class="doc-fig${wide ? ' wide' : ''}"><img src="${docSrc(f)}" alt="${cap}" loading="lazy" onerror="this.parentElement.remove()"><figcaption>${cap}</figcaption></figure>`;
 export const DOC_SECTIONS: { id: string; title: string; html: () => string }[] = [
-  { id: 'start', title: 'Getting started', html: () => `<p>${tt('Home › Import loads a polygon model (STL, PLY, OBJ) or a point cloud (XYZ/TXT/ASC). Home › Load sample opens the demo part. Projects (.mw3d) contain mesh, features, controls and view.')}</p>
+  { id: 'start', title: 'Getting started', html: () => `<p><a href="./test.html" target="_blank" rel="noopener">${tt('Test checklist')}</a></p><p>${tt('Home › Import loads a polygon model (STL, PLY, OBJ) or a point cloud (XYZ/TXT/ASC). Home › Load sample opens the demo part. Projects (.mw3d) contain mesh, features, controls and view.')}</p>
     ${img('overview.jpg', tt('Demo part with features, a distance annotation and the controls table'))}
     <p>${tt('The window has a ribbon (top), the tree (features, controls, coordinate systems), the 3D view, the Dialog (details of the selected object) and the controls table. Every panel can be closed; the ☰ panels menu in the top-right corner of the 3D view brings it back.')}</p>` },
   { id: 'actionbar', title: 'Action Bar', html: () => `<p>${tt('The Action Bar is the strip at the bottom of the 3D view. Every tool and every preview shows its options, live statistics and the buttons ↶ undo, ↷ redo, ✕ cancel and ✓ confirm there. Keyboard: Enter = ✓, Esc = ✕.')}</p>
