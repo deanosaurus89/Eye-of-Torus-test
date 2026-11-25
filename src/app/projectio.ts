@@ -235,6 +235,7 @@ MW.applyProject = async function applyProject(json: any, mesh: { positions: Floa
     MW.renderAll();
     if (st.camera) MW.viewer.setCamera(st.camera);
   } finally { MW.restoring = false; }
+  MW.historyClear();
   MW.markClean(); MW.scheduleAutosave();
 }
 

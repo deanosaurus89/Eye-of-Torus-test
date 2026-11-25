@@ -436,7 +436,7 @@ interface DimGesture {
   ext10: number; ext20: number; extStart0: number; extEnd0: number; leg0: number; labelAlong0: number;
   grabT: number; side: Vec3; u: Vec3; normal: Vec3; outward: Vec3; sx: number; sy: number;
   vertex: Vec3; legA: Vec3; legB: Vec3; sweep: number; span: number;
-  origin: Vec3; controls: boolean;
+  origin: Vec3; controls: boolean; noted?: boolean;
 }
 MW.dimGesture = null as DimGesture | null;
 
@@ -524,6 +524,11 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
   const t = g ? dimTarget(g.id) : null;
   if (!g || !t || !MW.viewer) return;
   if (dimClickDecision(x - g.sx, y - g.sy, true) !== 'move') return;
+  if (!g.noted) {
+    g.noted = true;
+    const label = g.kind === 'anchor' ? tt('Move anchor') : g.kind === 'value' ? tt('Move dimension value') : g.kind === 'arc' ? tt('Move angle arc') : tt('Move dimension');
+    MW.checkpoint(label);
+  }
   let hit = MW.viewer.pointOnPlane(x, y, g.origin, g.normal) as Vec3 | null;
   if (!hit) hit = MW.viewer.pointOnPlane(x, y, g.origin, MW.cameraViewDir()) as Vec3 | null;
   if (!hit) return;

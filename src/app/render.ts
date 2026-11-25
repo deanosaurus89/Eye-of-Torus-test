@@ -218,7 +218,7 @@ MW.renderTree = function renderTree() {
   // 0.33: groups Data + Reference (future home of the CAD model); a pinned group stays visible at the top of the tree
   const pinBtn = (d: HTMLElement, k: 'data' | 'ref', extra = '') => { const b = document.createElement('span'); b.className = 'pin-btn' + (MW.treePins.has(k) ? ' on' : ''); b.textContent = '📌';
     b.title = MW.treePins.has(k) ? tt('Unpin – back to its place in the tree') : tt('Pin: keep this group visible at the top of the tree (display only)'); b.dataset.pin = k;
-    b.onclick = (e) => { e.stopPropagation(); if (MW.treePins.has(k)) MW.treePins.delete(k); else MW.treePins.add(k); try { localStorage.setItem('mw3d-tree-pins', JSON.stringify([...MW.treePins])); } catch { /* */ } MW.renderTree(); };
+    b.onclick = (e) => { e.stopPropagation(); MW.checkpoint(MW.treePins.has(k) ? tt('Unpin group') : tt('Pin group')); if (MW.treePins.has(k)) MW.treePins.delete(k); else MW.treePins.add(k); try { localStorage.setItem('mw3d-tree-pins', JSON.stringify([...MW.treePins])); } catch { /* */ } MW.renderTree(); };
     d.appendChild(b); if (extra) d.classList.add(extra); if (MW.treePins.has(k)) d.classList.add('pin'); return d; };
   const dataGroup = () => {
     const pin = MW.treePins.has('data'), c = pin ? ' pin' : '';
@@ -319,6 +319,7 @@ MW.nominalEditor = function nominalEditor(c: Control, f?: FeatureView): HTMLElem
   wrap.className = 'nom-ed' + (nominalIsModified(c) ? ' mod' : '');
   wrap.title = nominalIsModified(c) ? tt('Nominal changed by hand. ↺ restores the value from the Soll geometry.') : tt('Nominal');
   wrap.appendChild(MW.numInput(c.nominal, (x) => {
+    MW.checkpoint(tt('Edit check feature'));
     if (c.nominalFrom == null && f?.soll?.fit) { const v = nominalOfFit(c.kind, f.soll.fit); if (v != null) c.nominalFrom = v; }
     editNominal(c, x); MW.applyTol(c);
   }, 'signed'));
@@ -1047,6 +1048,7 @@ MW.emptyProject = function emptyProject() {
   MW.state.mode = null; MW.state.preview = null; MW.state.csys = []; MW.state.activeCs = null; MW.state.csSel = null; MW.state.csEdit = null;
   MW.state.nextId = 1; MW.state.nextCtrl = 1; MW.state.nextReport = 1; MW.state.nextCs = 1; MW.state.typeCount = {}; MW.state.openReport = null; MW.state.addFeat = null;
   MW.state.hidden.clear(); MW.state.hiddenLabels.clear(); MW.state.labelOffsets.clear(); MW.state.usedPts.clear(); MW.state.usedAux.clear(); MW.ptsCache.clear();
+  MW.historyClear();
   MW.trimCache.clear(); MW.curveCache.clear(); MW.shellCache.clear(); MW.conePrev = null; MW.pvLoops = null;
   MW.viewer.labels.set([]); MW.viewer.clearPrims(); MW.viewer.clearPointMarks();
   document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove();

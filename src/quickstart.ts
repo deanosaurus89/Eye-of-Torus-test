@@ -39,6 +39,7 @@ export function quickstartHtml(first: boolean): string {
     <li><b>Tree</b> on the left: data object, features, controls, coordinate systems.</li>
     <li><b>3D view</b>: the mesh. Drag with the left button to orbit, the wheel to zoom, the middle button to pan. The cube and Top, Front and Right follow the active coordinate system.</li>
     <li><b>Properties</b> and the bar below show the selected feature, the point count, and ✓ to create it.</li>
+    <li><b>Undo</b> and <b>Redo</b> sit in the title bar (on a phone, at the end of the section row). Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes. The tooltip names the action, for example “Undo: Delete Plane 3”. A new action after undo clears the redo list. Opening a project or starting a new one clears the history. While a text field is focused, Ctrl+Z edits that field.</li>
   </ol>
   <h3 id="qs-2">2. Import a data object</h3>
   ${fig('qs-import.webp', 'Load a sample part or import your own STL file')}

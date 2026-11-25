@@ -332,7 +332,7 @@ export interface MwFns {
   bonusTip(bx?: BonusInfo): string;
   seedNominalControls(f: FeatureView): any;
   refreshNominals(f: FeatureView): any;
-  addControl(kind: ControlKind, id: number): any;
+  addControl(kind: ControlKind, id: number, quiet?: boolean): any;
   pickFeatureForDistance(h: Hit): any;
   setDistanceSlot(id: number): any;
   updateDistancePreview(): any;
@@ -434,6 +434,13 @@ export interface MwFns {
   peCompute(): any;
   peToggleCompare(): any;
   peUndo(): any;
+  checkpoint(label: string, copyMesh?: boolean): void;
+  historyUndo(): Promise<void>;
+  historyRedo(): Promise<void>;
+  historyClear(): void;
+  syncHistButtons(): void;
+  canUndo(): boolean;
+  canRedo(): boolean;
   peResetOriginal(): any;
   peScale(): any;
   paintPolyCompare(): boolean;

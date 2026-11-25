@@ -188,24 +188,26 @@ MW.fitInput = function fitInput(c: Control): HTMLInputElement {
   const i = document.createElement('input'); i.type = 'text'; i.className = 'fitcode'; i.value = c.fit ?? ''; i.placeholder = 'H7'; i.size = 4; i.autocapitalize = 'off'; i.spellcheck = false;
   i.title = tt('ISO 286 fit (e.g. H7 hole, g6 shaft, JS9): the tolerances follow from the nominal size. Empty = general tolerance.');
   i.onchange = () => { const v = i.value.trim(); if (v && !iso286(v, Math.max(1, Math.abs(c.nominal ?? 10)))) { MW.toast(tt('Unknown fit code {0} (ISO 286, sizes up to 500 mm)', v)); i.value = c.fit ?? ''; return; }
+    MW.checkpoint(tt('Edit check feature'));
     c.fit = v || undefined; c.tolSrc = undefined; MW.applyTol(c, true); MW.renderAll(); MW.scheduleAutosave(); };
   return i;
 }
 
 /** Katalog-Haken: Prüfmerkmal hinzufügen bzw. entfernen. A distance and an angle each have exactly one ticked component. */
 MW.toggleControl = function toggleControl(kind: ControlKind, id: number, on: boolean) {
+  MW.checkpoint(on ? tt('Change check feature') : tt('Remove check feature'));
   const dist = kind === 'Abstand 3D' || kind === 'Abstand X' || kind === 'Abstand Y' || kind === 'Abstand Z';
   const ang = angleVariantOfControl(kind);
   const f = MW.state.features.find((x) => x.id === id);
   if (on && dist) {
     MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === id && (c.kind === 'Abstand 3D' || c.kind === 'Abstand X' || c.kind === 'Abstand Y' || c.kind === 'Abstand Z') && c.kind !== kind));
-    if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id);
+    if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id, true);
     if (f?.type === 'Abstand') MW.showDistanceComp(f, kind === 'Abstand 3D' ? '3D' : kind.slice(8) as DimComp);
   } else if (on && ang) {
     MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === id && angleVariantOfControl(c.kind) && c.kind !== kind));
-    if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id);
+    if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id, true);
     if (f?.type === 'Winkel') MW.showAngleVariant(f, ang, kind === 'Winkel 360s');
-  } else if (on) { if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id); }
+  } else if (on) { if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === id)) MW.addControl(kind, id, true); }
   else MW.state.controls = MW.state.controls.filter((c) => !(c.kind === kind && c.featureIds[0] === id));
   MW.renderAll();
 }

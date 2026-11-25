@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.77', date: '2026-11-25', items: [
+    'Undo and Redo in the title bar cover features, check features, coordinate systems, annotation moves and mesh edits. Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z (Cmd on macOS). The tooltip names the action. A text field keeps its own undo while it is focused.',
+  ] },
   { version: '2026.0.76.1', date: '2026-11-25', items: [
     'Load sample again shows the form deviation demo, the Multi-Feature plate and the CAD model. Flansch, Island demo and the Training part stay in the repository for tests. Help › Test checklist stays.',
   ] },

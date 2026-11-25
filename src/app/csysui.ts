@@ -170,6 +170,8 @@ MW.activeFrame = function activeFrame(): Frame | null {
 MW.activeCsName = function activeCsName() { const cs = MW.csById(MW.state.activeCs); return cs ? cs.name : tt('Global (WCS)'); }
 
 MW.csActivate = function csActivate(id: number | null) {
+  if (MW.state.activeCs === id) return;
+  MW.checkpoint(id == null ? tt('Activate global coordinates') : tt('Activate {0}', MW.csById(id)?.name ?? tt('coordinate system')));
   MW.state.activeCs = id; const cs = MW.csById(id);
   const r = cs ? MW.csResult(cs) : null;
   if (r?.error) MW.toast(tt('{0}: {1} – global coordinates are used.', cs!.name, tt(r.error)));
@@ -211,6 +213,7 @@ MW.csPick = function csPick(fid: number) {
 MW.csOk = function csOk() {
   const e = MW.state.csEdit; if (!e) return;
   const r = MW.csResult(e.draft); if (r.error) { MW.toast(tt(r.error)); return; }
+  MW.checkpoint(e.orig ? tt('Edit {0}', e.draft.name) : tt('Create {0}', e.draft.name));
   if (e.orig) Object.assign(e.orig, e.draft); else { MW.state.csys.push(e.draft); MW.state.nextCs++; }
   const id = e.draft.id; MW.state.csEdit = null; MW.state.csSel = id;
   if (e.activate) MW.state.activeCs = id;
@@ -223,6 +226,7 @@ MW.csCancel = function csCancel() { MW.state.csEdit = null; MW.renderAll(); }
 
 MW.csDelete = function csDelete(id: number) {
   const cs = MW.csById(id); if (!cs) return;
+  MW.checkpoint(tt('Delete {0}', cs.name));
   MW.state.csys = MW.state.csys.filter((c) => c.id !== id); if (MW.state.activeCs === id) MW.state.activeCs = null; if (MW.state.csSel === id) MW.state.csSel = null;
   MW.status(tt('{0} deleted.', cs.name)); MW.renderAll(); MW.renderCsIndicator();
 }

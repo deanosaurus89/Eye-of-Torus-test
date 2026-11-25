@@ -204,7 +204,7 @@ MW.pe = {
   tool: null as PeTool | null,
   tol: 0.02, normalDeg: 10, featureDeg: 30, maxEdge: 0, minAngle: 0, levels: 1, iters: 5, lambda: 0.5, smoothTol: 0.02, radius: 3,
   cmp: false, scale: 0, dev: null as Float32Array | null, devStats: null as null | { maxPos: number; maxNeg: number },
-  undo: [] as { positions: Float32Array; indices: Uint32Array; label: string }[], edits: [] as string[],
+  undo: [] as { positions: Float32Array; indices: Uint32Array; label: string }[], edits: [] as string[], changed: false,
   live: '', running: false, origTris: 0,
 };
 
@@ -254,8 +254,10 @@ initRibbonSections();
 
 { // iPhone: ↶ ↷ (Quick Access Toolbar) at the right end of the Start section-chip row – no extra height
   const nav = document.querySelector('#ribbon .panel[data-tab="merkmale"] .rsec-nav'); if (nav) { const q = document.createElement('span'); q.className = 'pqat';
-    q.innerHTML = `<button id="q-undo-p" disabled title="${tt('Undo (Ctrl+Z) – for now: the last mesh edit; later: every operation')}">↶</button><button id="q-redo-p" disabled title="${tt('Redo (Ctrl+Y) – comes with the global undo (later)')}">↷</button>`;
-    q.querySelector<HTMLButtonElement>('#q-undo-p')!.onclick = () => MW.peUndo(); nav.appendChild(q); } }
+    q.innerHTML = `<button id="q-undo-p" disabled title="${tt('Undo (Ctrl+Z)')}">↶</button><button id="q-redo-p" disabled title="${tt('Redo (Ctrl+Y)')}">↷</button>`;
+    q.querySelector<HTMLButtonElement>('#q-undo-p')!.onclick = () => { void MW.historyUndo(); };
+    q.querySelector<HTMLButtonElement>('#q-redo-p')!.onclick = () => { void MW.historyRedo(); };
+    nav.appendChild(q); MW.syncHistButtons(); } }
 
 document.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => (b.onclick = () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
@@ -904,13 +906,15 @@ MW.fitApplies = (c: Control) => MW.SIZE_KINDS.includes(c.kind as string) || c.ki
 
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); void MW.newProject(); return; }
-  if ((e.target as HTMLElement).tagName === 'INPUT') return;
+  const tag = (e.target as HTMLElement).tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Pinsel') { e.preventDefault(); MW.undoBrush(); return; }
   if (e.key === 'Escape' && MW.pe.tool) { MW.peExit(); return; }
   if (MW.state.csEdit && (e.key === 'Escape' || e.key === 'Enter')) { e.key === 'Escape' ? MW.csCancel() : MW.csOk(); return; }
   if (e.key === 'Delete' && MW.state.csSel) { MW.csDelete(MW.state.csSel); return; }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !MW.pe.tool && !MW.state.mode && MW.cv.undo.length) { e.preventDefault(); MW.curveUndo(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !MW.state.mode && MW.pe.undo.length && !MW.pe.running) { e.preventDefault(); MW.peUndo(); return; } // QAT ↶
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !MW.pe.tool && !MW.state.mode && MW.cv.undo.length) { e.preventDefault(); MW.curveUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); void MW.historyUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); void MW.historyRedo(); return; }
   if (e.key === 'Escape' && MW.state.curveSel != null) { if (MW.cv.edit) { MW.cv.edit = null; MW.renderDialog(); } else MW.curveSelect(null); return; }
   if (e.key === 'Delete' && MW.state.curveSel != null && !MW.pe.tool) { MW.curveDelete(); return; }
   if (e.key === 'Escape') {
@@ -1026,11 +1030,13 @@ MW.viewer.labels.onMoved = (id, off, pointer) => {
     MW.stepDimGesture('value', MW.dimIdOfValue(id), pointer);
     return;
   }
+  if (!MW.labelHist) { MW.labelHist = true; MW.checkpoint(tt('Move annotation')); }
   MW.state.labelOffsets.set(id, off);
   if (id < 0) MW.renderScene(); else MW.scheduleAutosave();
 };
 
 MW.viewer.labels.onDragEnd = (id, moved) => {
+  MW.labelHist = false;
   if (!moved && (id === -1 || id === -2)) {
     if (MW.dimGesture) MW.endDimGesture();
     MW.confirmActiveDim();
@@ -1065,7 +1071,7 @@ MW.viewer.labels.onSelect = (id) => { if (id >= 0) MW.selectFeature(id); };
 
 MW.viewer.labels.pinTitle = tt('Pinned (dragged) – click to unpin: automatic placement again');
 
-MW.viewer.labels.onUnpin = (id) => { MW.state.labelOffsets.delete(id); MW.status(tt('Annotation unpinned – automatic placement.')); MW.renderScene(); MW.scheduleAutosave(); };
+MW.viewer.labels.onUnpin = (id) => { MW.checkpoint(tt('Unpin annotation')); MW.state.labelOffsets.delete(id); MW.status(tt('Annotation unpinned – automatic placement.')); MW.renderScene(); MW.scheduleAutosave(); };
 
 MW.$('#btn-reset-labels').onclick = () => MW.resetLabelPositions();
 
@@ -1316,8 +1322,9 @@ MW.$('#btn-pe-cmp').onclick = () => MW.peToggleCompare();
 
 assignMwApp({ pe: MW.pe, peRun: MW.peRun, peUndo: MW.peUndo });
 
-MW.$('#q-undo').onclick = () => MW.peUndo();
- // Quick Access Toolbar ↶ (title bar; iPhone: end of the section-chip row) – mesh edits only until the global undo
+MW.$('#q-undo').onclick = () => { void MW.historyUndo(); };
+MW.$('#q-redo').onclick = () => { void MW.historyRedo(); };
+MW.syncHistButtons();
 MW.$('#btn-pe-reset').onclick = () => MW.peResetOriginal();
 
 

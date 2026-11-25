@@ -582,7 +582,9 @@ MW.commitPreview = function commitPreview() {
   if (p.role === 'soll' && MW.state.mode?.kind !== 'dist') { MW.viewer.showCursor(null, 1); MW.commitNominal(p); return; }
   MW.viewer.showCursor(null, 1); // seed feedback ends with the preview
   const t = p.fit.type;
-  const n = (MW.state.typeCount[t] = (MW.state.typeCount[t] ?? 0) + 1);
+  const n = (MW.state.typeCount[t] ?? 0) + 1;
+  MW.checkpoint(tt('Create {0}', `${typeName(t)} ${n}`));
+  MW.state.typeCount[t] = n;
   const f: FeatureView = {
     id: MW.state.nextId++, name: `${typeName(t)} ${n}`, type: t, measured: p.fit, pointCount: p.indices.length,
     method: p.method, color: MW.state.colorMode === 'uniform' ? MW.state.uniformColor : MW.PALETTE[MW.state.features.length % MW.PALETTE.length], indices: p.indices, candidates: p.candidates, refs: p.refs,

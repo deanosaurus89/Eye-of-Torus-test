@@ -171,12 +171,12 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
     ok: { run: () => MW.curveFinish(), disabled: MW.curveDraft.length < 2, title: tt('Create curve') }, undo: { run: () => { MW.curveDraft.pop(); MW.renderAll(); }, disabled: !MW.curveDraft.length }, cancel: { run: () => MW.peExit() } };
   if (MW.pe.tool === 'erase') return { title: `✧ ${tt('Magic eraser')}`, cls: 'brush',
     controls: `<label>r <input id="cp-rad" data-num="abs" type="number" min="0.1" step="0.1" value="${MW.pe.radius}" inputmode="decimal"> mm</label><span><b>${MW.peCount}</b> ${tt('pts')}</span>
-      <button data-a="pe-clear" ${MW.peCount ? '' : 'disabled'}>${tt('Clear selection')}</button><button data-a="pe-undo" ${MW.pe.undo.length ? '' : 'disabled'} title="${tt('Undo mesh edit')}">↶ ${tt('Mesh')}</button><button data-a="pe-cmp" class="${MW.pe.cmp ? 'on' : ''}">◐ ${tt('Compare')}</button>`,
+      <button data-a="pe-clear" ${MW.peCount ? '' : 'disabled'}>${tt('Clear selection')}</button><button data-a="pe-undo" ${MW.canUndo() ? '' : 'disabled'} title="${tt('Undo')}">↶ ${tt('Undo')}</button><button data-a="pe-cmp" class="${MW.pe.cmp ? 'on' : ''}">◐ ${tt('Compare')}</button>`,
     bind: (el) => { el.querySelector<HTMLInputElement>('#cp-rad')!.oninput = (e) => { const v = Number((e.target as HTMLInputElement).value.replace(',', '.')); if (v > 0) { MW.pe.radius = v; const n = document.querySelector<HTMLInputElement>('#pe-rad-n'), r = document.querySelector<HTMLInputElement>('#pe-rad-r'); if (n) n.value = String(v); if (r) r.value = String(v); } };
       el.querySelectorAll<HTMLButtonElement>('button[data-a]').forEach((b) => (b.onclick = () => { const a = b.dataset.a; if (a === 'pe-clear') { MW.peClearSel(); MW.renderScene(); MW.renderModeBar(); } else if (a === 'pe-undo') MW.peUndo(); else MW.peToggleCompare(); })); },
     ok: { run: () => MW.peErase(), disabled: !MW.peCount, title: tt('Remove & fill') }, undo: { run: () => MW.peUndoStroke(), disabled: !MW.peStroke.length, title: tt('Undo brush stroke') }, cancel: { run: () => MW.peExit() } };
   if (MW.pe.tool && MW.pe.tool !== 'curveopts') return { title: MW.PE_NAME[MW.pe.tool], stats: MW.pe.live ? `<span class="cp-live">${MW.pe.live}</span>` : '',
-    ok: MW.pe.running ? null : { run: () => MW.peRun(), title: tt('Apply') }, undo: MW.pe.running ? null : { run: () => MW.peUndo(), disabled: !MW.pe.undo.length, title: tt('Undo mesh edit') },
+    ok: MW.pe.running ? null : { run: () => MW.peRun(), title: tt('Apply') }, undo: MW.pe.running ? null : { run: () => MW.peUndo(), disabled: !MW.canUndo(), title: tt('Undo') },
     cancel: { run: () => (MW.pe.running ? MW.polyEngine.cancel() : MW.peExit()), title: MW.pe.running ? tt('Abort') : tt('Close') } };
   if (MW.state.csEdit) return MW.csSpec();
   const m = MW.state.mode; if (!m) return null;
