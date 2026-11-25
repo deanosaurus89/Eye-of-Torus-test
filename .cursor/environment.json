@@ -1,0 +1,4 @@
+{
+  "name": "Eye of Torus",
+  "install": "npm ci && npx playwright install --with-deps chrome"
+}

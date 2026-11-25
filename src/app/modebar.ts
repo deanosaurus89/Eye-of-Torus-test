@@ -171,12 +171,12 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
     ok: { run: () => MW.curveFinish(), disabled: MW.curveDraft.length < 2, title: tt('Create curve') }, undo: { run: () => { MW.curveDraft.pop(); MW.renderAll(); }, disabled: !MW.curveDraft.length }, cancel: { run: () => MW.peExit() } };
   if (MW.pe.tool === 'erase') return { title: `✧ ${tt('Magic eraser')}`, cls: 'brush',
     controls: `<label>r <input id="cp-rad" data-num="abs" type="number" min="0.1" step="0.1" value="${MW.pe.radius}" inputmode="decimal"> mm</label><span><b>${MW.peCount}</b> ${tt('pts')}</span>
-      <button data-a="pe-clear" ${MW.peCount ? '' : 'disabled'}>${tt('Clear selection')}</button><button data-a="pe-undo" ${MW.pe.undo.length ? '' : 'disabled'} title="${tt('Undo mesh edit')}">↶ ${tt('Mesh')}</button><button data-a="pe-cmp" class="${MW.pe.cmp ? 'on' : ''}">◐ ${tt('Compare')}</button>`,
+      <button data-a="pe-clear" ${MW.peCount ? '' : 'disabled'}>${tt('Clear selection')}</button><button data-a="pe-undo" ${MW.canUndo() ? '' : 'disabled'} title="${tt('Undo')}">↶ ${tt('Undo')}</button><button data-a="pe-cmp" class="${MW.pe.cmp ? 'on' : ''}">◐ ${tt('Compare')}</button>`,
     bind: (el) => { el.querySelector<HTMLInputElement>('#cp-rad')!.oninput = (e) => { const v = Number((e.target as HTMLInputElement).value.replace(',', '.')); if (v > 0) { MW.pe.radius = v; const n = document.querySelector<HTMLInputElement>('#pe-rad-n'), r = document.querySelector<HTMLInputElement>('#pe-rad-r'); if (n) n.value = String(v); if (r) r.value = String(v); } };
       el.querySelectorAll<HTMLButtonElement>('button[data-a]').forEach((b) => (b.onclick = () => { const a = b.dataset.a; if (a === 'pe-clear') { MW.peClearSel(); MW.renderScene(); MW.renderModeBar(); } else if (a === 'pe-undo') MW.peUndo(); else MW.peToggleCompare(); })); },
     ok: { run: () => MW.peErase(), disabled: !MW.peCount, title: tt('Remove & fill') }, undo: { run: () => MW.peUndoStroke(), disabled: !MW.peStroke.length, title: tt('Undo brush stroke') }, cancel: { run: () => MW.peExit() } };
   if (MW.pe.tool && MW.pe.tool !== 'curveopts') return { title: MW.PE_NAME[MW.pe.tool], stats: MW.pe.live ? `<span class="cp-live">${MW.pe.live}</span>` : '',
-    ok: MW.pe.running ? null : { run: () => MW.peRun(), title: tt('Apply') }, undo: MW.pe.running ? null : { run: () => MW.peUndo(), disabled: !MW.pe.undo.length, title: tt('Undo mesh edit') },
+    ok: MW.pe.running ? null : { run: () => MW.peRun(), title: tt('Apply') }, undo: MW.pe.running ? null : { run: () => MW.peUndo(), disabled: !MW.canUndo(), title: tt('Undo') },
     cancel: { run: () => (MW.pe.running ? MW.polyEngine.cancel() : MW.peExit()), title: MW.pe.running ? tt('Abort') : tt('Close') } };
   if (MW.state.csEdit) return MW.csSpec();
   const m = MW.state.mode; if (!m) return null;
@@ -286,7 +286,24 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
       el.querySelectorAll<HTMLButtonElement>('[data-side]').forEach((b) => (b.onclick = async () => { MW.state.opts.lineSide = Number(b.dataset.side) as 0 | 1;
         if (MW.state.preview?.hit && MW.state.preview.fit.type === 'Linie') { try { await MW.previewWithAux(MW.state.preview.hit, 'Linie'); } catch (e: any) { MW.toast(e.message); } } MW.renderAll(); }));
       const tp = el.querySelector<HTMLSelectElement>('#cp-type'); if (tp) tp.onchange = (e) => { const v = (e.target as HTMLSelectElement).value as GeomType | 'auto'; (MW.state.mode as FitMode).type = v; if (MW.state.preview) MW.refitPreview(v); else MW.renderAll(); };
-      const auxRefresh = () => { const pv = MW.state.preview; if (pv?.hit && pv.aux && AUXT.includes(pv.fit.type)) MW.previewWithAux(pv.hit, pv.fit.type as 'Kreis' | 'Langloch' | 'Linie').catch((e) => MW.toast(e.message)).then(() => MW.renderAll()); else MW.renderAll(); };
+      const auxRefresh = () => {
+        const pv = MW.state.preview;
+        const type = pv?.fit.type;
+        const mode = MW.state.mode;
+        if (pv && AUXT.includes(type as string) && mode?.kind === 'fit' && mode.method === 'Pinsel' && pv.indices.length >= 8) {
+          const ref = typeof MW.state.opts.aux === 'number' ? MW.state.features.find((f) => f.id === MW.state.opts.aux) : undefined;
+          const plane = ref?.measured ?? pv.aux?.plane;
+          if (plane) {
+            MW.busy(MW.engine.call<any>({ op: 'fit', indices: pv.indices, type: type as GeomType, plane, crit: MW.state.opts.crit })).then((q) => {
+              if (!MW.state.preview) return;
+              MW.state.preview = { ...MW.state.preview, indices: pv.indices, fit: q.fit, aux: { plane, indices: pv.aux?.indices ?? new Uint32Array(0), source: ref ? ref.name : (pv.aux?.source ?? ''), refId: ref?.id, locked: true } };
+            }).catch((e) => MW.toast(e.message)).then(() => MW.renderAll());
+            return;
+          }
+        }
+        if (pv?.hit && pv.aux && AUXT.includes(type as string)) MW.previewWithAux(pv.hit, type as 'Kreis' | 'Langloch' | 'Linie').catch((e) => MW.toast(e.message)).then(() => MW.renderAll());
+        else MW.renderAll();
+      };
       el.querySelectorAll<HTMLButtonElement>('button[data-aux]').forEach((b) => (b.onclick = () => { const a = b.dataset.aux!;
         if (a === 'plane') { const pls = MW.state.features.filter((f) => f.type === 'Ebene' && f.measured); const last = pls.find((f) => f.id === MW.lastAuxPlane) ?? pls.at(-1);
           if (!last) { MW.toast(tt('Measure the plane first (Plane), then assign it here.')); return; } MW.state.opts.aux = last.id; MW.lastAuxPlane = last.id; }

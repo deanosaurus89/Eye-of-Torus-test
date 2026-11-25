@@ -10,6 +10,160 @@ import { GrowOptions, MeshTopology, gather } from './region';
 import { chooseBandSide, contourOffset, inZone, type BandChoice, type BandSide } from './auxzone';
 const projOnPlane = (pl: FitResult, q: Vec3): Vec3 => sub(q, scale(pl.normal, dot(sub(q, pl.center), pl.normal)));
 
+/** A real circle spans about its own radius. A line fitted as a circle has a radius many times the point spread. */
+function plausibleCurve(fit: FitResult, pts: Vec3[], plane: FitResult): boolean {
+  const q = pts.map((p) => projOnPlane(plane, p));
+  const c: Vec3 = [0, 0, 0];
+  for (const p of q) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; }
+  c[0] /= q.length; c[1] /= q.length; c[2] /= q.length;
+  let ext = 0;
+  for (const p of q) ext = Math.max(ext, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
+  const R = fit.radius ?? (fit.width ?? 0) / 2;
+  if (!(R > 0.05) || !(ext > 0)) return false;
+  if (R > Math.max(2.2 * ext, 2)) return false;
+  if (fit.rms > Math.max(0.25, 0.12 * R)) return false;
+  return true;
+}
+
+/** Triangles of the bore or slot wall that contains this face. A click on the floor steps onto the wall.
+ *  Faces parallel to the auxiliary plane (top, floor, chamfer) stop the walk, so the outer silhouette is not pulled in. */
+function wallComponent(mesh: MeshData, topo: MeshTopology, seedTri: number, axis: Vec3, seedPoint: Vec3, span?: { lo: number; hi: number }): Uint32Array {
+  const fn = mesh.faceNormals; if (!fn) return new Uint32Array(0);
+  const vertical = (t: number) => Math.abs(fn[3 * t] * axis[0] + fn[3 * t + 1] * axis[1] + fn[3 * t + 2] * axis[2]) < 0.45;
+  const along = (t: number) => { const c = cenTri(mesh, t); return c[0] * axis[0] + c[1] * axis[1] + c[2] * axis[2]; };
+  const near = (t: number) => {
+    const c = cenTri(mesh, t);
+    const h = c[0] * axis[0] + c[1] * axis[1] + c[2] * axis[2];
+    const dx = c[0] - seedPoint[0] - axis[0] * (h - (seedPoint[0] * axis[0] + seedPoint[1] * axis[1] + seedPoint[2] * axis[2]));
+    const dy = c[1] - seedPoint[1] - axis[1] * (h - (seedPoint[0] * axis[0] + seedPoint[1] * axis[1] + seedPoint[2] * axis[2]));
+    const dz = c[2] - seedPoint[2] - axis[2] * (h - (seedPoint[0] * axis[0] + seedPoint[1] * axis[1] + seedPoint[2] * axis[2]));
+    return Math.hypot(dx, dy, dz) < 80;
+  };
+  let start = seedTri;
+  if (!vertical(start)) {
+    let n: number | undefined;
+    for (const u of topo.neighbors(seedTri)) if (vertical(u) && near(u)) { n = u; break; }
+    if (n == null) return new Uint32Array(0);
+    start = n;
+  }
+  const nt = mesh.indices.length / 3;
+  const seen = new Uint8Array(nt);
+  const out: number[] = [];
+  const q = [start]; seen[start] = 1;
+  const seedH = seedPoint[0] * axis[0] + seedPoint[1] * axis[1] + seedPoint[2] * axis[2];
+  while (q.length && out.length < 8000) {
+    const t = q.pop()!;
+    out.push(t);
+    for (const u of topo.neighbors(t)) {
+      if (seen[u] || !vertical(u) || !near(u)) continue;
+      if (span) { const h = along(u); if (h < span.lo || h > span.hi) continue; }
+      else if (Math.abs(along(u) - seedH) > 16) continue;
+      seen[u] = 1; q.push(u);
+    }
+  }
+  return Uint32Array.from(out);
+}
+
+/** Wall points of a bore or slot, fitted in a plane that is already chosen.
+ *  The plane's position and normal are kept. Floor points (parallel to the plane) are not the wall. */
+/** Circle in the plate the bore opens through. A click on the bore floor (the small disk) uses the larger
+ *  face above it. A click on a pad that stands above that face keeps the pad. */
+export function circleOnOpening(mesh: MeshData, topo: MeshTopology, seedTri: number, seedPoint: Vec3): AuxResult | null {
+  const fn = mesh.faceNormals, fa = mesh.faceAreas;
+  if (!fn || !fa) return null;
+  const axis0: Vec3 = [fn[3 * seedTri], fn[3 * seedTri + 1], fn[3 * seedTri + 2]];
+  const axis: Vec3 = Math.abs(axis0[2]) > 0.7 ? axis0 : [0, 0, axis0[2] < 0 ? -1 : 1];
+  const wall = wallComponent(mesh, topo, seedTri, axis, seedPoint);
+  if (wall.length < 8) return null;
+  const nt = mesh.indices.length / 3;
+  const seen = new Uint8Array(nt);
+  for (const t of wall) seen[t] = 2;
+  const caps: { tris: number[]; area: number; n: Vec3 }[] = [];
+  const horiz = (t: number, n: Vec3) => Math.abs(fn[3 * t] * n[0] + fn[3 * t + 1] * n[1] + fn[3 * t + 2] * n[2]) > 0.92;
+  const q: { t: number; d: number }[] = [];
+  for (const t of wall) for (const u of topo.neighbors(t)) if (!seen[u]) { seen[u] = 1; q.push({ t: u, d: 1 }); }
+  while (q.length) {
+    const { t: u, d } = q.shift()!;
+    const nz = Math.abs(fn[3 * u + 2]);
+    if (nz > 0.9) {
+      const n: Vec3 = [fn[3 * u], fn[3 * u + 1], fn[3 * u + 2]];
+      const comp = [u]; let area = fa[u];
+      for (let i = 0; i < comp.length && comp.length < 40000; i++) {
+        for (const w of topo.neighbors(comp[i])) {
+          if (seen[w] || !horiz(w, n)) continue;
+          seen[w] = 1; comp.push(w); area += fa[w];
+        }
+      }
+      if (comp.length >= 8) caps.push({ tris: comp, area, n });
+      continue;
+    }
+    if (d >= 40) continue;
+    for (const w of topo.neighbors(u)) if (!seen[w]) { seen[w] = 1; q.push({ t: w, d: d + 1 }); }
+  }
+  if (!caps.length) return null;
+  const zOf = (c: { tris: number[] }) => cenTri(mesh, c.tris[Math.floor(c.tris.length / 2)])[2];
+  const up = caps.filter((c) => c.n[2] > 0.75);
+  if (up.length) caps.splice(0, caps.length, ...up);
+  caps.sort((a, b) => b.area - a.area);
+  const flat = caps.filter((c) => c.n[2] > 0.96 && c.tris.length >= 30);
+  const pool = flat.length ? flat : caps;
+  pool.sort((a, b) => Math.abs(zOf(a) - seedPoint[2]) - Math.abs(zOf(b) - seedPoint[2]) || b.area - a.area);
+  for (const use of pool) {
+    const plane = planeOf(mesh, topo, use.tris, use.n);
+    if (!plane || plane.normal[2] < 0.9) continue;
+    const hit = circleInPlane(mesh, topo, seedTri, seedPoint, plane, { maxAngleDeg: 20, radius: 0 });
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function cenTri(mesh: MeshData, t: number): Vec3 {
+  const P = mesh.positions, F = mesh.indices;
+  const a = 3 * F[3 * t], b = 3 * F[3 * t + 1], c = 3 * F[3 * t + 2];
+  return [(P[a] + P[b] + P[c]) / 3, (P[a + 1] + P[b + 1] + P[c + 1]) / 3, (P[a + 2] + P[b + 2] + P[c + 2]) / 3];
+}
+
+function planeOf(mesh: MeshData, topo: MeshTopology, tris: number[], nHint: Vec3): FitResult | null {
+  const v = topo.regionVertices(Uint32Array.from(tris));
+  const use = v.interior.length >= 20 ? v.interior : v.all;
+  if (use.length < 8) return null;
+  const P = mesh.positions;
+  const step = Math.max(1, Math.floor(use.length / 4000));
+  const pts: Vec3[] = [];
+  for (let i = 0; i < use.length; i += step) { const k = use[i]; pts.push([P[3 * k], P[3 * k + 1], P[3 * k + 2]]); }
+  let plane = fitType('Ebene', pts, pts.map(() => nHint));
+  if (dot(plane.normal, nHint) < 0) plane = { ...plane, normal: scale(plane.normal, -1) };
+  delete plane.residuals;
+  return plane;
+}
+
+export function circleInPlane(mesh: MeshData, topo: MeshTopology, wallTri: number, wallPoint: Vec3, plane: FitResult, _o: GrowOptions): AuxResult | null {
+  const seedH = wallPoint[0] * plane.normal[0] + wallPoint[1] * plane.normal[1] + wallPoint[2] * plane.normal[2];
+  const planeH = plane.center[0] * plane.normal[0] + plane.center[1] * plane.normal[1] + plane.center[2] * plane.normal[2];
+  const gt = wallComponent(mesh, topo, wallTri, plane.normal, wallPoint, { lo: Math.min(seedH, planeH) - 4, hi: Math.max(seedH, planeH) + 1.5 });
+  if (gt.length < 8) return null;
+  const idx = topo.regionVertices(gt).all;
+  const P = mesh.positions, nn = mesh.vertexNormals;
+  const wall: number[] = [];
+  for (const i of idx) {
+    if (nn) {
+      const d = Math.abs(nn[3 * i] * plane.normal[0] + nn[3 * i + 1] * plane.normal[1] + nn[3 * i + 2] * plane.normal[2]);
+      if (d > 0.55) continue;
+    }
+    wall.push(i);
+  }
+  if (wall.length < 12) return null;
+  const pts = wall.map((i) => [P[3 * i], P[3 * i + 1], P[3 * i + 2]] as Vec3);
+  let fit = fitInPlane('Kreis', pts, plane, false);
+  try {
+    const slot = fitInPlane('Langloch', pts, plane, false);
+    if (slot.rms < 0.6 * fit.rms && (slot.length ?? 0) - (slot.width ?? 0) > 0.2 * (slot.width ?? 1)) fit = slot;
+  } catch { /* a circle is enough */ }
+  if (!plausibleCurve(fit, pts, plane)) return null;
+  delete fit.residuals; fit.n = wall.length; fit.outliers = 0;
+  return { fit, plane, wallIdx: Uint32Array.from(wall), planeIdx: new Uint32Array(0) };
+}
+
 /** Kreis/Langloch in einer gegebenen Ebene fitten (robust, 3σ-Ausreißer iterativ). */
 /** robust = drop > 3σ outliers iteratively (selection intelligence); raw (robust = false) = every point counts (Create, 0.30) */
 export function fitInPlane(type: 'Kreis' | 'Langloch', p: Vec3[], plane: FitResult, robust = true): FitResult {
@@ -28,6 +182,26 @@ export function fitInPlane(type: 'Kreis' | 'Langloch', p: Vec3[], plane: FitResu
   }
   r.outliers = p.length - P.length;
   return r;
+}
+
+/** Fit a curve on a plane the user already created. Wall points are projected into that plane, so the result's height is the plane's. */
+export function fitOnAssignedPlane(type: 'Kreis' | 'Langloch' | 'Linie' | 'Zylinder', pts: Vec3[], plane: FitResult): FitResult {
+  if (type === 'Linie') {
+    const f = fitLine(pts.map((p) => projOnPlane(plane, p)), plane);
+    f.n = pts.length;
+    return f;
+  }
+  const fit = fitInPlane(type === 'Langloch' ? 'Langloch' : 'Kreis', pts, plane, false);
+  fit.n = pts.length;
+  if (type !== 'Zylinder') return fit;
+  const n = unit(plane.normal);
+  let lo = Infinity, hi = -Infinity;
+  for (const p of pts) {
+    const t = dot(sub(p, plane.center), n);
+    if (t < lo) lo = t;
+    if (t > hi) hi = t;
+  }
+  return { ...fit, type: 'Zylinder', normal: n, length: Math.max(hi - lo, 0.01), diameter: (fit.radius ?? 0) * 2 };
 }
 
 /** Local aux plane: a band `gap` mm from the contour, `width` mm wide, on the side that has the face. */
@@ -190,9 +364,12 @@ export function tryExtractWithAuxPlane(mesh: MeshData, topo: MeshTopology, seedT
     for (let oi = 0; oi < order.length; oi++) { const [u, du] = order[oi];
       if (du > maxD) continue; // (Liste wächst hinten nach – nicht abbrechen)
       if (visited[u]) continue;
-      let gt = topo.growRegion(u, seedPoint, { ...o, radius: 0, legacy: true, legacyCap: budget, ...go });
+      const big = NT > 80000;
+      let gt = big
+        ? topo.growFit(u, seedPoint, { ...o, radius: 0, ...go })
+        : topo.growRegion(u, seedPoint, { ...o, radius: 0, legacy: true, legacyCap: budget, ...go });
       // ausgelaufen (Scan mit Verrundungen): lokales fit-geführtes Wachstum statt des Kantenwachstums
-      let viaFit = false; if (!gt.length) { budget = Math.max(0.02, budget / 3); gt = topo.growFit(u, seedPoint, { ...o, radius: 0, ...go }); viaFit = true; }
+      let viaFit = big; if (!gt.length) { budget = Math.max(0.02, budget / 3); gt = big ? topo.growRegion(u, seedPoint, { ...o, radius: 0, legacy: true, legacyCap: 0.02, ...go }) : topo.growFit(u, seedPoint, { ...o, radius: 0, ...go }); viaFit = !big ? true : viaFit; }
       // 0.36: Kandidat am Rand der Ausgangsregion wächst nur wieder in dieselbe Fläche (isotropes Netz: Randband mit hoher
       // Krümmung gehört nicht zur Region) -> markieren, Budget nicht belasten
       let seenBefore = 0; for (const t of gt) if (visited[t]) seenBefore++;
@@ -200,11 +377,11 @@ export function tryExtractWithAuxPlane(mesh: MeshData, topo: MeshTopology, seedT
         // Frontier über den neu belegten Randstreifen hinaus fortsetzen (nicht nur um u): dahinter liegt die Nachbarfläche
         for (const t of fresh) for (const w of topo.neighbors(t)) if (!visited[w] && !topo.sliver[w] && !cand.has(w)) { const dw = triDist(w); cand.set(w, dw); order.push([w, dw]); }
         continue; }
-      work += gt.length + 0.01 * NT; if (work > 3 * NT) break; // Rechenbudget (deterministisch, nach Dreiecken)
+      work += gt.length + 0.01 * NT; if (work > (big ? 0.35 : 3) * NT) break; // Rechenbudget (deterministisch, nach Dreiecken)
       if (!gt.length) { visited[u] = 1; if (++tried > 400) break; continue; }
       const g = mk(gt);
-      // fit-geführte Ersatzregion nur nehmen, wenn kein sauberes Kantenwachstum passt
-      if (g.verts.length >= 8 && ok(g)) { if (!viaFit) return g; backup ??= g; }
+      // fit-geführte Ersatzregion nur nehmen, wenn kein sauberes Kantenwachstum passt. On a large scan the local fit is the result.
+      if (g.verts.length >= 8 && ok(g)) { if (!viaFit || big) return g; backup ??= g; }
       if (++tried > 400) break;
     }
     return backup;
@@ -284,6 +461,7 @@ export function tryExtractWithAuxPlane(mesh: MeshData, topo: MeshTopology, seedT
     if (!wall && CONTOUR && type === 'Langloch') { const pl = planeNearWall(60); if (pl && Math.abs(dot(isPlanar(pl).normal, p1.normal)) < 0.2) { wall = r1; planeReg = pl; } }
     if (!wall) { if (isFinite(maxDist)) return null; throw new Error('No wall (hole/slot) found next to the clicked plane'); }
   } else if (p1.ok && givenPlane) {
+    // A single flat facet of a bore is not the wall. Walk to the prismatic surface, as before 0.71.
     wall = findAround(r1, (r) => !isPlanar(r).ok && prismatic(r, givenPlane.normal), maxDist, { prismAxis: givenPlane.normal });
     if (!wall) { if (isFinite(maxDist)) return null; } if (!wall) throw new Error('No matching wall found next to the clicked face');
   } else {
@@ -385,6 +563,10 @@ export function tryExtractWithAuxPlane(mesh: MeshData, topo: MeshTopology, seedT
     bandSide = chosen.side;
   }
   delete fit.residuals; delete plane.residuals;
+  if ((fit.type === 'Kreis' || fit.type === 'Langloch') && !plausibleCurve(fit, wall.p, plane)) {
+    if (isFinite(maxDist)) return null;
+    throw new Error(`Wall does not match ${type === 'auto' ? 'circle/slot' : type === 'Kreis' ? 'circle' : 'slot'} (radius)`);
+  }
   return { fit, plane, wallIdx: wall.verts, planeIdx, bandSide };
 }
 
@@ -401,6 +583,22 @@ export function autoExtract(mesh: MeshData, topo: MeshTopology, seedTri: number,
   const curve = (t: string) => t === 'Kreis' || t === 'Langloch' || t === 'Linie';
   // Curve features only when the pick covers BOTH the wall and the adjacent face. A click in the middle of a face stays a surface feature.
   const edge = pickCoversEdge(mesh, topo, seedTri, seedPoint, o, diag);
+  const largePlane = r.best.type === 'Ebene' && use.length >= 4000;
+  // Large scans only: a click on a bore floor or its rim belongs in the plate the hole opens through.
+  // Smaller meshes keep the previous path so stored reference parts do not move.
+  const bigMesh = mesh.indices.length / 3 > 80000;
+  // Only a click on the rim or on the bore floor. A click in the middle of a wall stays a cylinder.
+  const floorClick = r.best.type === 'Ebene' && use.length < 4000;
+  if (bigMesh && !largePlane && (edge || floorClick)) {
+    const opening = circleOnOpening(mesh, topo, seedTri, seedPoint);
+    if (opening && (opening.fit.type === 'Kreis' || opening.fit.type === 'Langloch')) {
+      const n = opening.plane.normal, c = opening.plane.center;
+      const dist = Math.abs((seedPoint[0] - c[0]) * n[0] + (seedPoint[1] - c[1]) * n[1] + (seedPoint[2] - c[2]) * n[2]);
+      if (seedPoint[2] < c[2] + 1.2 && dist < 20) {
+        return { ...base, indices: opening.wallIdx, fit: opening.fit, aux: { plane: opening.plane, indices: opening.planeIdx } };
+      }
+    }
+  }
   if (edge && ['Ebene', 'Zylinder', 'Kreis', 'Langloch', 'Kugel', 'Torus', 'Kegel'].includes(r.best.type)) {
     const T = o.seedR && o.seedR > 0 ? Math.max(o.seedR, 0.05) : Math.min(3, Math.max(0.5, 0.015 * diag)); // pick circle: plane/wall transition must lie inside it
     const maxD = r.best.type === 'Langloch' ? diag : T;
@@ -574,6 +772,38 @@ export function extractLine(mesh: MeshData, topo: MeshTopology, seedTri: number,
   fit.outliers = wallR.p.length - pts.length; fit.n = wallR.verts.length;
   delete fit.residuals; delete plane.residuals;
   return { fit, plane, wallIdx: wallR.verts, planeIdx, bandSide: lineSide, faces: [r1.verts, r2 ? r2.verts : new Uint32Array(0)] };
+}
+
+/** Circle, slot or line in a plane the user selected, from a second click on the wall.
+ *  The plane click and the wall click are independent: the feature lies in the selected plane,
+ *  and its normal points to the same side as that face. */
+export function curveFromPlaneAndWall(mesh: MeshData, topo: MeshTopology, planeTri: number, planePoint: Vec3, wallTri: number, wallPoint: Vec3, o: GrowOptions): AuxResult | null {
+  H = topo.localEdge(planeTri) * 0.4;
+  const tris = topo.growRegion(planeTri, planePoint, { ...o, radius: 0 });
+  if (!tris.length) return null;
+  const v = topo.regionVertices(tris);
+  const verts = v.interior.length >= 20 ? v.interior : v.all;
+  if (verts.length < 8) return null;
+  const g = gather(mesh, verts, 20000);
+  let plane = fitType('Ebene', g.p, g.n);
+  const fn = mesh.faceNormals;
+  if (fn) {
+    let sx = 0, sy = 0, sz = 0;
+    for (const t of tris) { sx += fn[3 * t]; sy += fn[3 * t + 1]; sz += fn[3 * t + 2]; }
+    if (sx * plane.normal[0] + sy * plane.normal[1] + sz * plane.normal[2] < 0) plane = { ...plane, normal: scale(plane.normal, -1) };
+  }
+  if (plane.rms > Math.max(0.2, 0.01 * (plane.form || 1))) return null;
+  delete plane.residuals;
+  const hit = circleInPlane(mesh, topo, wallTri, wallPoint, plane, { ...o, radius: 0 });
+  if (hit && (hit.fit.type === 'Kreis' || hit.fit.type === 'Langloch')) {
+    return { fit: hit.fit, plane, wallIdx: hit.wallIdx, planeIdx: verts };
+  }
+  try {
+    const line = extractLine(mesh, topo, wallTri, wallPoint, { ...o, radius: 0 }, 0, plane);
+    const fit = { ...line.fit, normal: plane.normal, center: projOnPlane(plane, line.fit.center) };
+    delete fit.residuals;
+    return { fit, plane, wallIdx: line.wallIdx, planeIdx: verts };
+  } catch { return null; }
 }
 
 /** 0.39 Add Region für Kreis/Langloch: Wand an der neuen Klickstelle (in der bestehenden Hilfsebene) bestimmen, mit der

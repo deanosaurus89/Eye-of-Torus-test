@@ -9,10 +9,10 @@ import type { SearchRegion } from './core/reextract';
 import { cross, dot, norm, scale, sub, unit, type Vec3 } from './core/linalg';
 import { nominalArcLocal } from './core/trim';
 import { dimLineOpacity } from './core/dim';
-import { angleLegLength, buildAngleGeom } from './core/dimplane';
-import { angleOfVariant, angleVariantOf } from './core/anglevar';
-import { DIM_ARROW, angleSectors, arcDrawRange, arrowSense, minArcRadius, rotateAround, sectorByIndex, sectorMatching, sectorPoint } from './core/dimplace';
-import { snapAxisView } from './core/viewsnap';
+import { angleVariantOf } from './core/anglevar';
+import { DIM_ARROW, angleExtensionLines, arcPicture, arrowSense, legLengthsOnRays, minArcRadius, pointOnAnglePath, pointOnArc } from './core/dimplace';
+import { isWorldAxes, snapAxisView, standardViewDir } from './core/viewsnap';
+import { acceptHit, frontFacing, keepPoint, type ClipPlane } from './core/section';
 import { Labels, ViewCube } from './overlay';
 
 (THREE.BufferGeometry.prototype as any).computeBoundsTree = computeBoundsTree;
@@ -40,6 +40,8 @@ export class Viewer {
   private ray = new THREE.Raycaster();
   /** Dimension handles rebuilt with the primitives. */
   dimHits: DimHit[] = [];
+  /** Handle under the pointer, so the anchor or the line can light up before the drag. */
+  dimHot: { kind: string; id: number } | null = null;
   radius = 100;
   center = new THREE.Vector3();
   /** Active coordinate-system axes in world coordinates. The navigation cube snaps to these. */
@@ -51,6 +53,7 @@ export class Viewer {
     const mobile = matchMedia('(pointer: coarse)').matches;
     // Mobil: kein MSAA, Pixelverhältnis begrenzt (GPU-Speicher auf iPhone)
     this.renderer = new THREE.WebGLRenderer({ antialias: !mobile, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    this.renderer.localClippingEnabled = true;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 2 : 2));
     el.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.1, 10000);
@@ -107,13 +110,14 @@ export class Viewer {
     if (on && this.model && (this.model as THREE.Mesh).isMesh) {
       this.wire = new THREE.Mesh(this.model.geometry, new THREE.MeshBasicMaterial({ color: 0x1b2633, wireframe: true, transparent: true, opacity: 0.35 }));
       this.wire.raycast = () => {}; this.wire.visible = this.model.visible; this.scene.add(this.wire);
+      this.applySurface();
     }
   }
   /** Drop the polygon model (New project). */
   clearModel() {
     this.setWireframe(false);
     if (this.model) { this.scene.remove(this.model); this.model.geometry.dispose(); this.model = null; }
-    this.colors = null; this.clearPointMarks(); this.clearPrims();
+    this.colors = null; this.visKey = ''; this.clearPointMarks(); this.clearPrims();
   }
   setModel(positions: Float32Array, indices: Uint32Array, normals: Float32Array | null, keepView = false) {
     const hadWire = !!this.wire; this.setWireframe(false);
@@ -138,6 +142,123 @@ export class Viewer {
     this.center.copy(geo.boundingSphere!.center); this.radius = geo.boundingSphere!.radius;
     this.ray.params.Points = { threshold: this.radius / 300 };
     if (!keepView) this.view('iso');
+    this.visKey = '';
+    this.applySurface();
+    this.afterModel?.();
+  }
+
+  /** Recomputed when a mesh is replaced, so a section follows the new bounds. */
+  afterModel: (() => void) | null = null;
+  /** Hide triangles whose back side faces the camera. Scan mesh only. */
+  backHide = false;
+  /** Active clip, shared with materials. Empty = section off. */
+  private pool: THREE.Plane[] = [];
+  clipList: THREE.Plane[] = [];
+  plainClips: ClipPlane[] = [];
+  private clipGen = 0;
+  private visKey = '';
+  private visMask: Uint8Array | null = null;
+
+  modelBounds(): { min: Vec3; max: Vec3 } | null {
+    const g = this.model?.geometry; if (!g) return null;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox!;
+    return { min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z] };
+  }
+
+  setBackHide(on: boolean) {
+    if (this.backHide === on) { this.applySurface(); return; }
+    this.backHide = on; this.visKey = ''; this.applySurface();
+  }
+
+  setClip(planes: ClipPlane[]) {
+    this.plainClips = planes;
+    this.clipGen++;
+    this.visKey = '';
+    while (this.pool.length < planes.length) this.pool.push(new THREE.Plane());
+    if (this.clipList.length !== planes.length) this.clipList = this.pool.slice(0, planes.length);
+    for (let i = 0; i < planes.length; i++) {
+      this.pool[i].normal.set(planes[i].n[0], planes[i].n[1], planes[i].n[2]);
+      this.pool[i].constant = planes[i].d;
+    }
+    this.applySurface();
+  }
+
+  /** True when the point lies in a clipped-away half-space. */
+  pointClipped(x: number, y: number, z: number): boolean {
+    return !keepPoint([x, y, z], this.plainClips);
+  }
+
+  restrictsPicking(): boolean { return this.backHide || this.plainClips.length > 0; }
+
+  /** Vertices that survive the current back-face hide and section. The same array when neither is on. */
+  visibleOf(sel: ArrayLike<number>): Uint32Array {
+    if (!this.backHide && !this.plainClips.length) return sel instanceof Uint32Array ? sel : Uint32Array.from(sel);
+    const mesh = this.model; if (!mesh) return new Uint32Array();
+    const pos = mesh.geometry.getAttribute('position');
+    const mask = this.backHide ? this.visibleMask() : null;
+    const out: number[] = [];
+    for (let i = 0; i < sel.length; i++) {
+      const v = sel[i];
+      if (mask) { if (mask[v]) out.push(v); continue; }
+      if (keepPoint([pos.getX(v), pos.getY(v), pos.getZ(v)], this.plainClips)) out.push(v);
+    }
+    return new Uint32Array(out);
+  }
+
+  private visibleMask(): Uint8Array | null {
+    const mesh = this.model;
+    if (!mesh || !(mesh as THREE.Mesh).isMesh) return null;
+    const geo = mesh.geometry, index = geo.getIndex();
+    if (!index) return null;
+    const dir = new THREE.Vector3(); this.camera.getWorldDirection(dir);
+    const key = this.clipGen + '|' + dir.x.toFixed(3) + ',' + dir.y.toFixed(3) + ',' + dir.z.toFixed(3);
+    if (key === this.visKey && this.visMask) return this.visMask;
+    const pos = geo.getAttribute('position');
+    const keep = new Uint8Array(pos.count);
+    const rd: Vec3 = [dir.x, dir.y, dir.z];
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const ab = new THREE.Vector3(), ac = new THREE.Vector3(), fn = new THREE.Vector3();
+    const arr = index.array;
+    for (let t = 0; t < arr.length; t += 3) {
+      const ia = arr[t], ib = arr[t + 1], ic = arr[t + 2];
+      a.fromBufferAttribute(pos, ia); b.fromBufferAttribute(pos, ib); c.fromBufferAttribute(pos, ic);
+      ab.subVectors(b, a); ac.subVectors(c, a); fn.crossVectors(ab, ac);
+      if (fn.lengthSq() < 1e-20) continue;
+      if (!frontFacing([fn.x, fn.y, fn.z], rd)) continue;
+      for (const v of [ia, ib, ic]) {
+        if (keep[v]) continue;
+        if (keepPoint([pos.getX(v), pos.getY(v), pos.getZ(v)], this.plainClips)) keep[v] = 1;
+      }
+    }
+    this.visKey = key; this.visMask = keep;
+    return keep;
+  }
+
+  private applySurface() {
+    const side = this.backHide ? THREE.FrontSide : THREE.DoubleSide;
+    const planes = this.clipList;
+    const apply = (m: THREE.Material, withSide: boolean) => {
+      let dirty = false;
+      if (withSide && (m as THREE.MeshStandardMaterial).side !== side) { (m as THREE.MeshStandardMaterial).side = side; dirty = true; }
+      if (m.clippingPlanes !== planes) { m.clippingPlanes = planes; dirty = true; }
+      if (dirty) m.needsUpdate = true;
+    };
+    if (this.model) apply(this.model.material as THREE.Material, (this.model as THREE.Mesh).isMesh);
+    if (this.wire) apply(this.wire.material as THREE.Material, true);
+  }
+
+  private firstVisibleHit(): THREE.Intersection | null {
+    if (!this.model) return null;
+    (this.ray as any).firstHitOnly = false;
+    const hits = this.ray.intersectObject(this.model, false);
+    const d = this.ray.ray.direction;
+    const rd: Vec3 = [d.x, d.y, d.z];
+    for (const h of hits) {
+      const n = h.face?.normal;
+      if (acceptHit(n ? [n.x, n.y, n.z] : null, rd, [h.point.x, h.point.y, h.point.z], this.plainClips, this.backHide && !!h.face)) return h;
+    }
+    return null;
   }
 
   resetColors() { if (!this.colors) return; for (let i = 0; i < this.colors.length / 3; i++) this.colors.set(BASE_COLOR, 3 * i); }
@@ -441,16 +562,23 @@ export class Viewer {
   view(dir: 'iso' | '+X' | '-X' | '+Y' | '-Y' | '+Z' | '-Z' | 'fit') {
     const d = new THREE.Vector3();
     const cur = this.camera.position.clone().sub(this.controls.target).normalize();
-    switch (dir) {
-      case '+X': d.set(1, 0, 0); break; case '-X': d.set(-1, 0, 0); break;
-      case '+Y': d.set(0, 1, 0); break; case '-Y': d.set(0, -1, 0); break;
-      case '+Z': d.set(0, 0, 1); break; case '-Z': d.set(0, 0, -1); break;
-      case 'iso': d.set(1, -1.3, 1.1).normalize(); break; default: d.copy(cur);
+    const cs = !isWorldAxes(this.csAxes);
+    if (dir !== 'fit' && cs && this.csAxes) {
+      const pose = standardViewDir(dir, this.csAxes);
+      d.set(pose.dir[0], pose.dir[1], pose.dir[2]);
+      this.camera.up.set(pose.up[0], pose.up[1], pose.up[2]);
+    } else {
+      switch (dir) {
+        case '+X': d.set(1, 0, 0); break; case '-X': d.set(-1, 0, 0); break;
+        case '+Y': d.set(0, 1, 0); break; case '-Y': d.set(0, -1, 0); break;
+        case '+Z': d.set(0, 0, 1); break; case '-Z': d.set(0, 0, -1); break;
+        case 'iso': d.set(1, -1.3, 1.1).normalize(); break; default: d.copy(cur);
+      }
+      if (Math.abs(d.z) > 0.999) d.set(0, -1e-4, Math.sign(d.z) || 1).normalize();
+      this.camera.up.set(0, 0, 1);
     }
     const vf = (this.camera.fov * Math.PI) / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * this.camera.aspect);
     const dist = (this.radius / Math.sin(Math.min(vf, hf) / 2)) * 0.9; // Hochformat: horizontaler Öffnungswinkel begrenzt
-    if (Math.abs(d.z) > 0.999) d.set(0, -1e-4, Math.sign(d.z)).normalize();
-    this.camera.up.set(0, 0, 1);
     this.controls.target.copy(this.center);
     this.camera.position.copy(this.center).addScaledVector(d, dist);
     this.camera.near = dist / 100; this.camera.far = dist * 10; this.camera.updateProjectionMatrix();
@@ -463,8 +591,7 @@ export class Viewer {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
-    (this.ray as any).firstHitOnly = true;
-    const h = this.ray.intersectObject(this.model, false)[0];
+    const h = this.firstVisibleHit();
     if (!h) return null;
     const n = h.face ? h.face.normal.clone() : this.camera.position.clone().sub(h.point).normalize();
     if (n.dot(this.ray.ray.direction) > 0) n.negate();
@@ -488,6 +615,7 @@ export class Viewer {
           if (t.a.distanceTo(c) > radius && t.b.distanceTo(c) > radius && t.c.distanceTo(c) > radius) return false;
           // facing the camera (not only parallel to the tapped face): the hole wall next to a plane is part of the seed area
           fnrm.crossVectors(e1.subVectors(t.b, t.a), e2.subVectors(t.c, t.a)); if (fnrm.dot(e1.subVectors(cam, t.a)) <= 0 && fnrm.dot(n) <= 0) return false;
+          if (this.plainClips.length && !keepPoint([(t.a.x + t.b.x + t.c.x) / 3, (t.a.y + t.b.y + t.c.y) / 3, (t.a.z + t.b.z + t.c.z) / 3], this.plainClips)) return false;
           out.push(t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z); return false; } });
       if (out.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(out), 3));
         this.brushHi = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }));
@@ -631,14 +759,16 @@ export class Viewer {
     for (let i = 1; i < pts.length; i++) span += pts[i].distanceTo(pts[i - 1]);
     if (span < 1e-6) return null;
     const o = Math.max(0, Math.min(1, opacity));
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: o < 0.999, opacity: o, depthTest: false, depthWrite: false }));
+    const hot = !!(hit && this.dimHot && this.dimHot.kind === hit.kind && this.dimHot.id === hit.id);
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: hot ? 0xf5b400 : color, transparent: o < 0.999, opacity: o, depthTest: false, depthWrite: false }));
     line.renderOrder = 8; line.raycast = () => {}; this.prims.add(line);
     if (hit && hit.id != null) this.dimHits.push({ ...hit, pts: pts.map((p) => [p.x, p.y, p.z]) });
     return line;
   }
   private dotAt(p: number[] | THREE.Vector3, color: number, div: number, role: string, hit?: Omit<DimHit, 'pts'>) {
     const v = p instanceof THREE.Vector3 ? p : new THREE.Vector3(p[0], p[1], p[2]);
-    const s = new THREE.Mesh(new THREE.SphereGeometry(Math.max(this.radius / div, 0.12), 12, 8), new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false }));
+    const hot = !!(hit && this.dimHot && this.dimHot.kind === hit.kind && this.dimHot.id === hit.id);
+    const s = new THREE.Mesh(new THREE.SphereGeometry(Math.max(this.radius / (hot ? div * 0.55 : div), 0.12), 12, 8), new THREE.MeshBasicMaterial({ color: hot ? 0xf5b400 : color, depthTest: false, depthWrite: false }));
     s.position.copy(v); s.renderOrder = 9; s.raycast = () => {}; s.userData.dimRole = role; this.prims.add(s);
     if (hit && hit.id != null) this.dimHits.push({ ...hit, pts: [[v.x, v.y, v.z]] });
   }
@@ -665,7 +795,7 @@ export class Viewer {
       if (h.kind === 'anchor') {
         const s = proj(h.pts[0]); if (!s) continue;
         const d = Math.hypot(s.x - sx, s.y - sy);
-        if (d <= 9 && (!anchor || d < anchor.d)) anchor = { h, d };
+        if (d <= 14 && (!anchor || d < anchor.d)) anchor = { h, d };
         continue;
       }
       let md = Infinity;
@@ -679,7 +809,7 @@ export class Viewer {
       if (slot === 'line') { if (!line || md < line.d) line = { h, d: md }; }
       else if (!ext || md < ext.d) ext = { h, d: md };
     }
-    if (anchor && (!line || anchor.d <= 7 || anchor.d + 1 < line.d)) return anchor.h;
+    if (anchor && anchor.d <= 14) return anchor.h;
     if (line) return line.h;
     return ext?.h ?? null;
   }
@@ -798,90 +928,64 @@ export class Viewer {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, sizeAttenuation: false }));
     s.scale.set(0.032, 0.032, 1); s.position.set(p[0], p[1], p[2]); s.renderOrder = 10; s.raycast = () => {}; this.prims.add(s);
   }
-  /** Angle. Both legs are solid lines through the vertex. The arc sits in the wedge the drag chose, at an unlimited radius. */
-  addAngle(f: { center: number[]; p1?: number[]; p2?: number[]; angle?: number; normal?: number[] }, color: number, selected: boolean, opt?: { supplement?: boolean; variant?: 'acute' | 'supplement' | 'explement'; flip?: boolean; along?: number; radius?: number; plane?: number[]; leg?: number; sector?: 0 | 1 | 2 | 3; pickId?: number }): { anchor: [number, number, number]; value: [number, number, number] } {
+  /** Angle. The arc is the wedge of the chosen type. Extension lines stay on that side of the vertex. */
+  addAngle(f: { center: number[]; p1?: number[]; p2?: number[]; angle?: number; normal?: number[] }, color: number, selected: boolean, opt?: { supplement?: boolean; variant?: 'acute' | 'supplement' | 'explement'; flip?: boolean; along?: number; labelAlong?: number; radius?: number; plane?: number[]; leg?: number; sector?: 0 | 1 | 2 | 3; pickId?: number; featA?: Vec3; featB?: Vec3 }): { anchor: [number, number, number]; value: [number, number, number] } {
     const variant = angleVariantOf(opt);
-    const shown = angleOfVariant(f.angle ?? 0, variant);
     const scene = this.radius || 80;
     const radius = Math.max(minArcRadius(scene), opt?.radius ?? Math.max(8, scene * 0.08));
     const u: Vec3 = f.p1 ? [f.p1[0] - f.center[0], f.p1[1] - f.center[1], f.p1[2] - f.center[2]] : [1, 0, 0];
     const v: Vec3 = f.p2 ? [f.p2[0] - f.center[0], f.p2[1] - f.center[1], f.p2[2] - f.center[2]] : [0, 1, 0];
     const plane: Vec3 = (opt?.plane ?? f.normal ?? [0, 0, 1]) as Vec3;
     const vertex = f.center as Vec3;
-    const sectors = angleSectors(u, v, plane);
-    const explement = variant === 'explement';
+    const pic = arcPicture(u, v, plane, variant, !!opt?.flip, opt?.sector);
+    const along = opt?.along ?? 0.5;
+    const labelAlong = opt?.labelAlong ?? along;
     const op = Math.max(0.8, this.planeOpacity(plane));
-    let arcPts: THREE.Vector3[];
-    let anchor: Vec3;
-    let valueAt: Vec3;
-    let drawVertex = vertex;
-    if (explement) {
-      const g = buildAngleGeom(vertex, u, v, plane, shown, radius, opt?.along ?? 0.5, !!opt?.flip, true);
-      drawVertex = g.vertex;
-      const C = new THREE.Vector3(...g.vertex);
-      const steps = Math.max(28, Math.ceil((g.sweep * 180 / Math.PI) / 4));
-      const rot = (ang: number) => {
-        const co = Math.cos(ang), s = Math.sin(ang);
-        const kx = g.axis[0], ky = g.axis[1], kz = g.axis[2];
-        const vx = g.a[0], vy = g.a[1], vz = g.a[2];
-        const cx = ky * vz - kz * vy, cy = kz * vx - kx * vz, cz = kx * vy - ky * vx;
-        const d = kx * vx + ky * vy + kz * vz;
-        return new THREE.Vector3(vx * co + cx * s + kx * d * (1 - co), vy * co + cy * s + ky * d * (1 - co), vz * co + cz * s + kz * d * (1 - co));
-      };
-      arcPts = Array.from({ length: steps + 1 }, (_, i) => C.clone().add(rot((g.sweep * i) / steps).multiplyScalar(g.radius)));
-      anchor = g.label;
-      const mid = rotateAround(g.a, g.axis, g.sweep * 0.5);
-      valueAt = [g.vertex[0] + mid[0] * g.radius, g.vertex[1] + mid[1] * g.radius, g.vertex[2] + mid[2] * g.radius];
-    } else {
-      const sec = opt?.sector != null
-        ? sectorByIndex(sectors, opt.sector)
-        : sectorMatching(sectors, variant === 'supplement' ? 'supplement' : 'acute', !!opt?.flip);
-      const along = opt?.along ?? 0.5;
-      const [t0, t1] = arcDrawRange(along, sec.sweep, radius);
-      const steps = Math.max(16, Math.ceil((sec.sweep * Math.max(0.2, t1 - t0) * 180 / Math.PI) / 3));
-      arcPts = Array.from({ length: steps + 1 }, (_, i) => { const p = sectorPoint(vertex, sec, plane, radius, t0 + (t1 - t0) * (i / steps)); return new THREE.Vector3(p[0], p[1], p[2]); });
-      anchor = sectorPoint(vertex, sec, plane, radius, Math.max(0.02, Math.min(0.98, along)));
-      valueAt = sectorPoint(vertex, sec, plane, radius, along);
-      const sense = arrowSense(along, radius * sec.sweep);
-      const coneAt = (t: number, away: number) => {
-        const p = sectorPoint(vertex, sec, plane, radius, t);
-        const radial = sub(p, vertex);
-        const tang = cross(plane, norm(radial) > 1e-8 ? unit(radial) : [1, 0, 0]);
-        if (norm(tang) < 1e-8) return;
-        const pointing = scale(unit(tang), sense === 'outward' ? away : -away);
-        const h = DIM_ARROW;
-        const tip = new THREE.Vector3(p[0], p[1], p[2]);
-        const dir = new THREE.Vector3(pointing[0], pointing[1], pointing[2]);
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(h / 3, h, 12), new THREE.MeshBasicMaterial({ color, transparent: op < 0.999, opacity: op, depthTest: false, depthWrite: false }));
-        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-        cone.position.copy(tip).addScaledVector(dir, -h / 2);
-        cone.renderOrder = 8; cone.raycast = () => {}; this.prims.add(cone);
-      };
-      coneAt(0, -1);
-      coneAt(1, 1);
-    }
-    const legLen = Math.max(angleLegLength(radius, scene), opt?.leg ?? 0);
-    const C = new THREE.Vector3(...drawVertex);
-    const inPlane = (d: Vec3): Vec3 => {
-      const n = unit(norm(plane) > 1e-12 ? plane : [0, 0, 1]);
-      const p = sub(d, scale(n, dot(d, n)));
-      return norm(p) > 1e-8 ? unit(p) : unit(norm(d) > 1e-8 ? d : [1, 0, 0]);
+    const t0 = Math.min(0, along, labelAlong);
+    const t1 = Math.max(1, along, labelAlong);
+    const spanT = Math.max(1e-4, t1 - t0);
+    const steps = Math.max(16, Math.ceil((pic.sweep * spanT * 180 / Math.PI) / 3));
+    const arcPts = Array.from({ length: steps + 1 }, (_, i) => {
+      const p = pointOnAnglePath(vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, t0 + spanT * (i / steps));
+      return new THREE.Vector3(p[0], p[1], p[2]);
+    });
+    const anchor = pointOnAnglePath(vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, along);
+    const valueAt = pointOnAnglePath(vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, labelAlong);
+    const sense = arrowSense(labelAlong, radius * pic.sweep);
+    const coneAt = (t: number, away: number) => {
+      const p = pointOnArc(vertex, pic.ray0, pic.normal, pic.sweep, radius, t);
+      const radial = sub(p, vertex);
+      const tang = cross(pic.normal, norm(radial) > 1e-8 ? unit(radial) : [1, 0, 0]);
+      if (norm(tang) < 1e-8) return;
+      const pointing = scale(unit(tang), sense === 'outward' ? away : -away);
+      const h = DIM_ARROW;
+      const tip = new THREE.Vector3(p[0], p[1], p[2]);
+      const dir = new THREE.Vector3(pointing[0], pointing[1], pointing[2]);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(h / 3, h, 12), new THREE.MeshBasicMaterial({ color, transparent: op < 0.999, opacity: op, depthTest: false, depthWrite: false }));
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      cone.position.copy(tip).addScaledVector(dir, -h / 2);
+      cone.renderOrder = 8; cone.raycast = () => {}; this.prims.add(cone);
     };
+    coneAt(0, -1);
+    coneAt(1, 1);
     const mark = (line: THREE.Line | null, role: string) => {
       if (!line) return;
       line.userData.angleRole = role;
-      line.userData.angleVertex = [drawVertex[0], drawVertex[1], drawVertex[2]];
+      line.userData.angleVertex = [vertex[0], vertex[1], vertex[2]];
       line.userData.angleRadius = radius;
     };
     const pick = opt?.pickId;
-    const legLine = (dir: Vec3, which: 0 | 1) => {
-      const d = new THREE.Vector3(dir[0], dir[1], dir[2]);
-      mark(this.ink([C.clone().addScaledVector(d, -legLen), C.clone().addScaledVector(d, legLen)], color, 1, pick == null ? undefined : { kind: 'leg', id: pick, which }), 'leg');
-    };
-    legLine(inPlane(u), 0);
-    legLine(inPlane(v), 1);
+    const feats = [opt?.featA, opt?.featB].filter((p): p is Vec3 => !!p);
+    const legs = legLengthsOnRays(vertex, pic.ray0, pic.ray1, pic.normal, feats);
+    const drawnLeg = opt?.leg && opt.leg > 0 ? opt.leg : 0;
+    const lines = angleExtensionLines(vertex, pic.ray0, pic.ray1, radius, Math.max(legs[0], drawnLeg), Math.max(legs[1], drawnLeg), along, labelAlong);
+    lines.forEach((seg, which) => {
+      if (!seg) return;
+      const [a, b] = seg;
+      mark(this.ink([new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(b[0], b[1], b[2])], color, 1, pick == null ? undefined : { kind: 'leg', id: pick, which: which as 0 | 1 }), 'leg');
+    });
     mark(this.ink(arcPts, color, op, pick == null ? undefined : { kind: 'arc', id: pick }), 'arc');
-    this.dotAt(drawVertex, color, selected ? 120 : 150, 'measure');
+    this.dotAt(vertex, color, selected ? 120 : 150, 'measure');
     this.dotAt(anchor, color, 78, 'anchor', pick == null ? undefined : { kind: 'anchor', id: pick });
     return { anchor: [anchor[0], anchor[1], anchor[2]], value: [valueAt[0], valueAt[1], valueAt[2]] };
   }
@@ -911,7 +1015,7 @@ export class Viewer {
     const c = hs.find((h) => h.object.userData.ctrl != null);
     if (c) return { ctrl: c.object.userData.ctrl, point: c.point.toArray() };
     // Kurven: Toleranz in Bildschirmpixeln (Röhren sind dünn) – nächster Kurvenpunkt innerhalb ~10 px
-    const m = this.model && this.model.visible ? this.ray.intersectObject(this.model, false)[0] : undefined;
+    const m = this.model && this.model.visible ? this.firstVisibleHit() : undefined;
     const depth = m ? m.distance : Infinity;
     const hit = hs.find((h) => h.object.userData.curveId != null && h.distance < depth + this.radius / 200);
     if (hit) return { curveId: hit.object.userData.curveId, point: hit.point.toArray() };

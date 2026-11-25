@@ -22,11 +22,13 @@ import './app/viewmenu';
 import './app/contextmenu';
 import './app/projectio';
 import './app/help';
+import './app/quickstartui';
 import './app/training';
 import './app/polyeditui';
 import './app/curvenet';
 import './app/csysui';
 import './app/constructui';
+import './app/histui';
 import './app/boot';
 
 export function registerDialog(p: DialogProvider, before = 'model') {

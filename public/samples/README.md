@@ -1,11 +1,11 @@
-# Beispielteile (mit der App ausgeliefert)
+# Sample parts
 
-**Start › Beispiel laden** zeigt genau diese drei Teile:
+**Home › Load sample** shows these parts. The form deviation demo is the one that opens on a new visit.
 
-| Datei | Teil | Download (gzip) |
-|---|---|---|
-| `formdemo.stl.gz` | Form deviation demo (Standard beim ersten Start) | 8,6 MB |
-| `multifeature.stl.gz` | Multi-Feature plate (realer Scan) | 7,8 MB |
-| `cad-sample.igs.gz` | CAD-Flächenmodell (IGES, 138 Faces) | 1,0 MB |
+| File | Part |
+|---|---|
+| `formdemo.stl.gz` | Form deviation demo (default on first start) |
+| `multifeature.stl.gz` | Multi-Feature plate (real scan) |
+| `cad-sample.igs.gz` | CAD surface model (IGES, 138 faces) |
 
-Weitere Netze (Beispielteil, Flansch, Islands-Demo, Prüfplatte, Freiform) liegen nur lokal unter `tests/fixtures/samples/` und sind nicht Teil der Veröffentlichung.
+The files are fetched when a part is chosen. The offline HTML file does not include the CAD model.

@@ -12,6 +12,7 @@ import { initCtxPanel, setCtx, CtxSpec } from '../ctxpanel';
 import { initLayout, setPaneOpen, paneOpen, initPanelsMenu, showAllPanes } from '../layout';
 
 import { docsHtml } from '../docs';
+import { offlineSampleIndex } from '../offline/embed';
 
 import { provenanceOf, hardParentsOf, dependentsOf } from '../core/provenance';
 
@@ -166,8 +167,10 @@ MW.ANCHOR_N = { Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 5, K
 MW.$ = (<T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T);
 
 MW.engine = new Engine();
+MW.engine.onProgress = (label) => progressUpdate({ label });
 
 MW.viewer = new Viewer(MW.$('#scene'));
+MW.viewer.afterModel = () => MW.applyInterior();
 
 MW.canvas = MW.viewer.renderer.domElement;
 
@@ -201,7 +204,7 @@ MW.pe = {
   tool: null as PeTool | null,
   tol: 0.02, normalDeg: 10, featureDeg: 30, maxEdge: 0, minAngle: 0, levels: 1, iters: 5, lambda: 0.5, smoothTol: 0.02, radius: 3,
   cmp: false, scale: 0, dev: null as Float32Array | null, devStats: null as null | { maxPos: number; maxNeg: number },
-  undo: [] as { positions: Float32Array; indices: Uint32Array; label: string }[], edits: [] as string[],
+  undo: [] as { positions: Float32Array; indices: Uint32Array; label: string }[], edits: [] as string[], changed: false,
   live: '', running: false, origTris: 0,
 };
 
@@ -251,8 +254,10 @@ initRibbonSections();
 
 { // iPhone: ↶ ↷ (Quick Access Toolbar) at the right end of the Start section-chip row – no extra height
   const nav = document.querySelector('#ribbon .panel[data-tab="merkmale"] .rsec-nav'); if (nav) { const q = document.createElement('span'); q.className = 'pqat';
-    q.innerHTML = `<button id="q-undo-p" disabled title="${tt('Undo (Ctrl+Z) – for now: the last mesh edit; later: every operation')}">↶</button><button id="q-redo-p" disabled title="${tt('Redo (Ctrl+Y) – comes with the global undo (later)')}">↷</button>`;
-    q.querySelector<HTMLButtonElement>('#q-undo-p')!.onclick = () => MW.peUndo(); nav.appendChild(q); } }
+    q.innerHTML = `<button id="q-undo-p" disabled title="${tt('Undo (Ctrl+Z)')}">↶</button><button id="q-redo-p" disabled title="${tt('Redo (Ctrl+Y)')}">↷</button>`;
+    q.querySelector<HTMLButtonElement>('#q-undo-p')!.onclick = () => { void MW.historyUndo(); };
+    q.querySelector<HTMLButtonElement>('#q-redo-p')!.onclick = () => { void MW.historyRedo(); };
+    nav.appendChild(q); MW.syncHistButtons(); } }
 
 document.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => (b.onclick = () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
@@ -357,6 +362,7 @@ MW.$('#file').onchange = async (e) => {
   if (hit.kind === 'reject') { MW.toast(tt(hit.reason)); return; }
   const named = nameForFormat(f.name, hit.format);
   if (hit.kind === 'reference' || importTarget(named) === 'reference') {
+    if (__OFFLINE__) { MW.toast('CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.'); return; }
     await cadOpen(new File([bytes], named));
     MW.status(tt('CAD reference imported: {0}. It is under Reference, not the measured mesh.', named));
     return;
@@ -648,7 +654,8 @@ window.addEventListener('pointerup', async (e) => {
   if (MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Klick' && (MW.state.opts.side === 'soll' || (!!aim?.cad && !aim?.mesh))) { await takeNominal(); return; }
   if (!picked) {
     const angReady = MW.state.mode?.kind === 'con' && MW.state.mode.out === 'Winkel' && MW.state.preview?.fit.type === 'Winkel' && MW.state.mode.refs.filter((x) => x != null).length >= 2;
-    if (angReady) { MW.commitPreview(); return; }
+    const distReady = MW.state.mode?.kind === 'dist' && MW.state.mode.a != null && MW.state.mode.b != null && MW.state.preview?.fit.type === 'Abstand';
+    if (angReady || distReady) { MW.commitPreview(); return; }
     const fitClick = MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Klick';
     if (fitClick && (aim?.side === 'soll' || MW.state.opts.side === 'soll')) await takeNominal();
     else if (fitClick) MW.status(tt('No polygon under the pointer for an actual.'));
@@ -842,7 +849,7 @@ MW.anControl = () => (MW.state.an.ctrl != null ? MW.state.controls.find((c) => c
 
 /** 'Show datum features': only for controls with datums; toggles annotations + highlight of the datum features (default off). */
 MW.otherLabelsHtml = () => { const C = MW.anControl(); if (!C?.datumIds?.length) return '';
-  const names = C.datumIds.map((i) => MW.state.features.find((f) => f.id === i)).filter((f): f is FeatureView => !!f).map((f) => (f.datum ? `${f.datum} (${f.name})` : f.name)).join(', ');
+  const names = C.datumIds.map((i) => MW.state.features.find((f) => f.id === i)).filter((f): f is FeatureView => !!f).map((f) => esc(f.datum ? `${f.datum} (${f.name})` : f.name)).join(', ');
   return `<button data-ol class="${MW.state.an.otherLabels ? 'on' : ''}" title="${tt('While analysing only the annotation of the analysed feature is shown. Switch on to also show the annotations of the datum features of this control and highlight them (blue): {0}. Off by default; restored when Analyze is closed.', names)}">🏷 ${tt('Show datum features')}</button>`; };
 
 document.querySelectorAll<HTMLElement>('[data-an]').forEach((b) => (b.onclick = (e) => (b.dataset.an === 'axis' ? MW.axisButton(e as MouseEvent) : MW.analyze(b.dataset.an as AnKind))));
@@ -899,13 +906,15 @@ MW.fitApplies = (c: Control) => MW.SIZE_KINDS.includes(c.kind as string) || c.ki
 
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); void MW.newProject(); return; }
-  if ((e.target as HTMLElement).tagName === 'INPUT') return;
+  const tag = (e.target as HTMLElement).tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement).isContentEditable) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Pinsel') { e.preventDefault(); MW.undoBrush(); return; }
   if (e.key === 'Escape' && MW.pe.tool) { MW.peExit(); return; }
   if (MW.state.csEdit && (e.key === 'Escape' || e.key === 'Enter')) { e.key === 'Escape' ? MW.csCancel() : MW.csOk(); return; }
   if (e.key === 'Delete' && MW.state.csSel) { MW.csDelete(MW.state.csSel); return; }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !MW.pe.tool && !MW.state.mode && MW.cv.undo.length) { e.preventDefault(); MW.curveUndo(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !MW.state.mode && MW.pe.undo.length && !MW.pe.running) { e.preventDefault(); MW.peUndo(); return; } // QAT ↶
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !MW.pe.tool && !MW.state.mode && MW.cv.undo.length) { e.preventDefault(); MW.curveUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); void MW.historyUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); void MW.historyRedo(); return; }
   if (e.key === 'Escape' && MW.state.curveSel != null) { if (MW.cv.edit) { MW.cv.edit = null; MW.renderDialog(); } else MW.curveSelect(null); return; }
   if (e.key === 'Delete' && MW.state.curveSel != null && !MW.pe.tool) { MW.curveDelete(); return; }
   if (e.key === 'Escape') {
@@ -913,6 +922,7 @@ window.addEventListener('keydown', (e) => {
     else if (MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Pinsel') { if (MW.state.brushCount) MW.clearSelectionAll(); else MW.setMethod('Klick'); }
     else MW.stopMode();
   }
+  if (e.key === 'Enter' && MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Pinsel' && MW.state.brushCount) { e.preventDefault(); void MW.brushCreate(); return; }
   if (e.key === 'Enter' && (MW.state.preview || (MW.hoverNominal?.role === 'soll' && MW.hoverNominal.fit))) {
     if (MW.state.preview?.method === 'Konstruiert' || (MW.state.preview && MW.state.preview.role !== 'soll')) MW.commitPreview();
     else void MW.confirmNominal();
@@ -969,7 +979,7 @@ MW.DIALOGS = [
   { id: 'empty', when: () => true, render: (d) => { d.innerHTML = `<div class="dlg-empty">${MW.state.data ? tt('Select an object in the tree or 3D view to show details') : tt('Import a polygon model (STL, PLY, OBJ) or point cloud (XYZ), or load a sample.')}</div>`; } },
 ];
 
-MW.auxSourceText = (a: AuxPlane) => (a.refId ? MW.nameOf(a.refId) : tt('automatic (adjacent face)'));
+MW.auxSourceText = (a: AuxPlane) => (a.refId ? esc(MW.nameOf(a.refId)) : tt('automatic (adjacent face)'));
 
 /** collapsible dialog section; open state remembered per section (localStorage) */
 MW.dsecOpen = (() => { try { return JSON.parse(localStorage.getItem('mw3d-dsec') || '{}'); } catch { return {}; } })();
@@ -1020,11 +1030,20 @@ MW.viewer.labels.onMoved = (id, off, pointer) => {
     MW.stepDimGesture('value', MW.dimIdOfValue(id), pointer);
     return;
   }
+  if (!MW.labelHist) { MW.labelHist = true; MW.checkpoint(tt('Move annotation')); }
   MW.state.labelOffsets.set(id, off);
   if (id < 0) MW.renderScene(); else MW.scheduleAutosave();
 };
 
-MW.viewer.labels.onDragEnd = () => { if (MW.dimGesture) MW.endDimGesture(); };
+MW.viewer.labels.onDragEnd = (id, moved) => {
+  MW.labelHist = false;
+  if (!moved && (id === -1 || id === -2)) {
+    if (MW.dimGesture) MW.endDimGesture();
+    MW.confirmActiveDim();
+    return;
+  }
+  if (MW.dimGesture) MW.endDimGesture();
+};
 
 MW.canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || MW.navPaused || MW.state.mode?.kind === 'fit' || MW.pe.tool) return;
@@ -1039,17 +1058,20 @@ window.addEventListener('pointermove', (e) => {
   if (MW.dimGesture) { MW.moveDimGesture(e.clientX, e.clientY, e.altKey); return; }
   if (MW.state.mode?.kind === 'fit' || MW.pe.tool) return;
   const hit = MW.viewer.pickDim(e.clientX, e.clientY);
-  if (hit) MW.canvas.style.cursor = 'grab';
-  else if (MW.canvas.style.cursor === 'grab') MW.canvas.style.cursor = '';
+  const hot = hit ? hit.kind + ':' + hit.id : '';
+  const prev = MW.viewer.dimHot ? MW.viewer.dimHot.kind + ':' + MW.viewer.dimHot.id : '';
+  if (hot !== prev) { MW.viewer.dimHot = hit ? { kind: hit.kind, id: hit.id } : null; MW.renderScene(); }
+  if (hit) MW.canvas.style.cursor = hit.kind === 'anchor' ? 'crosshair' : 'grab';
+  else if (MW.canvas.style.cursor === 'grab' || MW.canvas.style.cursor === 'crosshair') MW.canvas.style.cursor = '';
 });
 
-window.addEventListener('pointerup', () => { if (MW.dimGesture) MW.endDimGesture(); });
+window.addEventListener('pointerup', (e) => { if (MW.dimGesture) MW.finishDimPointer(e.clientX, e.clientY); });
 
 MW.viewer.labels.onSelect = (id) => { if (id >= 0) MW.selectFeature(id); };
 
 MW.viewer.labels.pinTitle = tt('Pinned (dragged) – click to unpin: automatic placement again');
 
-MW.viewer.labels.onUnpin = (id) => { MW.state.labelOffsets.delete(id); MW.status(tt('Annotation unpinned – automatic placement.')); MW.renderScene(); MW.scheduleAutosave(); };
+MW.viewer.labels.onUnpin = (id) => { MW.checkpoint(tt('Unpin annotation')); MW.state.labelOffsets.delete(id); MW.status(tt('Annotation unpinned – automatic placement.')); MW.renderScene(); MW.scheduleAutosave(); };
 
 MW.$('#btn-reset-labels').onclick = () => MW.resetLabelPositions();
 
@@ -1075,15 +1097,21 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
   const g = document.createElement('div'); g.id = 'view-gear';
   g.innerHTML = `<button class="vg-btn" title="${tt('View')}" aria-label="${tt('View menu')}">⚙</button><div class="vg-menu">
     <button data-vg="center">⌖ ${tt('Center')}</button><button data-vg="fit">⤢ ${tt('Fit all')}</button>
-    <div class="vg-sub"><button data-vg="trans" title="${tt('Data object transparency. Separate from the CAD model. Same switch as Analyze and Home › Options.')}">◌ ${tt('Data object')}</button>
-    <label class="vg-amt" title="${tt('How transparent the data object is (5–95 %).')}">${tt('Transparency [%]')} <input id="vg-trans" type="range" min="5" max="95" step="5" value="${MW.viewTrans.amt}"></label></div>
-    <div class="vg-sub"><button data-vg="cadtrans" title="${tt('CAD model transparency. Separate from the data object. Default is opaque.')}">◌ ${tt('CAD model')}</button>
-    <label class="vg-amt" title="${tt('How transparent the CAD model is (5–95 %).')}">${tt('Transparency [%]')} <input id="vg-cad-trans" type="range" min="5" max="95" step="5" value="${MW.cadTrans.amt}"></label></div>
+    <div class="vg-sub vg-head">${tt('Transparency')}</div>
+    <div class="vg-sub vg-pair"><button data-vg="trans" title="${tt('Data object transparency. Separate from the CAD model. Same switch as Analyze and Home › Options.')}">◌ ${tt('Data object')}</button>
+    <label class="vg-amt" title="${tt('How transparent the data object is (5–95 %).')}"><input id="vg-trans" type="range" min="5" max="95" step="5" value="${MW.viewTrans.amt}"></label></div>
+    <div class="vg-sub vg-pair"><button data-vg="cadtrans" title="${tt('CAD model transparency. Separate from the data object. Default is opaque.')}">◌ ${tt('CAD model')}</button>
+    <label class="vg-amt" title="${tt('How transparent the CAD model is (5–95 %).')}"><input id="vg-cad-trans" type="range" min="5" max="95" step="5" value="${MW.cadTrans.amt}"></label></div>
+    ${MW.interiorHtml()}
+    <div class="vg-sub">
     <button data-vg="prims" data-vt="prims">◎ ${tt('Geometries')}</button><button data-vg="labels" data-vt="labels">🏷 ${tt('Annotations')}</button><button data-vg="relabel" title="${tt('Reset annotation positions: dragged (pinned 🔒) annotations go back to automatic placement – the selected features only, or all if nothing is selected')}">↺ ${tt('Reset positions')}</button>
     <button data-vg="spread" data-vt="aspread" title="${tt('Maximize: spread annotations so more of them fit on screen without covering each other. A label you have dragged stays where you put it.')}">⤢ ${tt('Maximize')}</button>
     <button data-vg="grid" data-vt="agrid" title="${tt('Grid: snap annotations onto a screen raster. A label you have dragged stays fixed and is not moved onto the grid.')}">⊞ ${tt('Grid')}</button>
+    </div>
+    <div class="vg-sub">
     <button data-vg="zone" title="${tt('Show the extraction zone of the feature whose dialog is open (global preference, remembered)')}">⬚ ${tt('Extraction zone')}</button><button data-vg="wire" data-vt="wire">▦ ${tt('Mesh edges')}</button><button data-vg="curves" data-vt="curves" class="on">〰 ${tt('Curves/CAD edges')}</button>
-    <button data-vg="opts">⚙ ${tt('Options …')}</button></div>`;
+    <button data-vg="opts">⚙ ${tt('Options …')}</button>
+    </div></div>`;
   g.addEventListener('pointerdown', (e) => e.stopPropagation());
   g.querySelector<HTMLButtonElement>('.vg-btn')!.onclick = () => { g.classList.toggle('open'); MW.placeGear(); };
   g.addEventListener('mouseenter', () => MW.placeGear());
@@ -1095,6 +1123,7 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
     if (a !== 'trans' && a !== 'cadtrans') g.classList.remove('open'); }));
   g.querySelector<HTMLInputElement>('#vg-trans')!.oninput = (e) => { e.stopPropagation(); MW.setViewTrans(MW.viewTrans.on, Number((e.target as HTMLInputElement).value)); };
   g.querySelector<HTMLInputElement>('#vg-cad-trans')!.oninput = (e) => { e.stopPropagation(); MW.setCadTrans(MW.cadTrans.on, Number((e.target as HTMLInputElement).value)); };
+  MW.bindInterior(g);
   window.addEventListener('pointerdown', (e) => { if (!g.contains(e.target as Node)) g.classList.remove('open'); });
   window.addEventListener('resize', () => MW.placeFloaters());
   const panel = document.getElementById('ctx-panel');
@@ -1131,8 +1160,6 @@ MW.$('#btn-options').onclick = () => MW.openOptions();
 
 MW.$('#btn-whatsnew').onclick = () => showWhatsNew();
 
-MW.$('#btn-testlist').onclick = () => { window.open('test.html', '_blank', 'noopener'); };
-
 MW.$('#btn-toggle-zone').onclick = () => MW.setShowZone(!MW.showZone);
 
 { // dialog closed/opened (pane ✕, phone sheet) → zone visibility follows at once
@@ -1164,7 +1191,8 @@ MW.autoTimer = 0;
     const p = await idbGet('project');
     if (!p && !MW.state.data && !new URLSearchParams(location.search).has('nodemo')) {
       // first start / no saved project: load the default demo model (formdemo)
-      try { MW.samples ??= await (await fetch('./samples/index.json')).json(); const d = MW.samples!.find((s) => s.default); if (d && !MW.state.data) await MW.loadSample(d); } catch { /* offline */ }
+      try { MW.samples ??= offlineSampleIndex() ?? await (await fetch('./samples/index.json')).json(); const d = MW.samples!.find((s) => s.default); if (d && !MW.state.data) await MW.loadSample(d); } catch { /* offline */ }
+      MW.maybeQuickstart();
     }
     if (p && !MW.state.data) {
       const bar = MW.$('#restore-bar');
@@ -1190,6 +1218,8 @@ document.querySelectorAll<HTMLButtonElement>('[data-act="new"]').forEach((b) => 
 MW.$('#btn-restore').onclick = () => MW.restoreLast();
 
 document.querySelectorAll<HTMLButtonElement>('#btn-docs, #btn-docs2').forEach((b) => (b.onclick = () => MW.showDocs()));
+document.querySelectorAll<HTMLButtonElement>('#btn-checklist').forEach((b) => (b.onclick = () => { window.open('./test.html', '_blank'); }));
+document.querySelectorAll<HTMLButtonElement>('#btn-quickstart, #btn-quickstart2').forEach((b) => (b.onclick = () => MW.showQuickstart()));
 
 MW.$('#btn-help').onclick = () => {
   const el = MW.$('#help-view'); el.classList.remove('hidden');
@@ -1250,7 +1280,7 @@ MW.TRAIN_FEATS = { A: ['Ebene', [70, 50, 20], [0, 0, 1]], B: ['Ebene', [50, 0, 1
 
 MW.$('#btn-training').onclick = () => MW.startTraining();
 
-assignMwApp({ setNavPause: (on: boolean) => MW.setNavPause(on), brushCreate: MW.brushCreate, brushAt: MW.brushAt, scheduleBrushFit: MW.scheduleBrushFit, brushLive: () => MW.brushLive, placeGear: MW.placeGear, placeFloaters: MW.placeFloaters, clearSelection: MW.clearSelection, setMethod: MW.setMethod, viewTrans: MW.viewTrans, setViewTrans: MW.setViewTrans, treePins: MW.treePins, showDatumInfo: MW.showDatumInfo, showDocs: MW.showDocs, ovm: MW.ovm, applyExtract: MW.applyExtract, setShowZone: MW.setShowZone, analyze: MW.analyze, addDerived: MW.addDerived, DERIVES, addPlaneRegion: MW.addPlaneRegion, parseNum, ensureFeature: MW.ensureFeature, addControl: MW.addControl, TRAIN_FEATS: MW.TRAIN_FEATS, hitAt: MW.hitAt, previewByClick: MW.previewByClick, setContour: MW.setContour, trimFor: MW.trimFor, previewLoops: MW.previewLoops, islandAt: (h: Hit) => MW.islandAt(h), islSel: () => MW.islSel, setSmoothTol: MW.setSmoothTol, startFitMode: MW.startFitMode, commitPreview: MW.commitPreview, previewFromCad: MW.previewFromCad, nominalFromCad, nominalAtPointer, nominalOnCad, nominalCanConfirm, creationSide, nearerTarget, extractActualFromNominal: MW.extractActualFromNominal, nurbsAccuracy: MW.nurbsAccuracy, renderAll: MW.renderAll, togglePanel: MW.togglePanel, evaluate, ctx: () => MW.ctx, startTraining: MW.startTraining, centerOn: MW.centerOn, showProperties: MW.showProperties, openContext: MW.openContext, renderDialog: MW.renderDialog, setDatum: MW.setDatum, saveProject: MW.saveProject, openProjectFile: MW.openProjectFile, restoreLast: MW.restoreLast, projectJSON: MW.projectJSON, analyzeControl: MW.analyzeControl, newProject: MW.newProject, emptyProject: MW.emptyProject, projectDirty: () => MW.dirty, paintExclude: MW.paintExclude, auxDisplayIndices: MW.auxDisplayIndices, boundaryKind, drawsPointHighlight, coneDisplayShell, cylinderDisplayShell, analyticShell, analyticSphere, evaluateControl: (id: number) => { const c = MW.state.controls.find((x) => x.id === id); return c ? evaluate(c, MW.featMap(), MW.ctx) : null; } });
+assignMwApp({ setBackHide: (on: boolean) => MW.setBackHide(on), setSection: (p: Record<string, unknown>) => MW.setSection(p as Partial<import('../core/section').InteriorState>), resetSection: () => MW.resetSection(), interior: MW.interior, setNavPause: (on: boolean) => MW.setNavPause(on), brushCreate: MW.brushCreate, brushAt: MW.brushAt, scheduleBrushFit: MW.scheduleBrushFit, brushLive: () => MW.brushLive, placeGear: MW.placeGear, placeFloaters: MW.placeFloaters, clearSelection: MW.clearSelection, setMethod: MW.setMethod, viewTrans: MW.viewTrans, setViewTrans: MW.setViewTrans, treePins: MW.treePins, showDatumInfo: MW.showDatumInfo, showDocs: MW.showDocs, ovm: MW.ovm, applyExtract: MW.applyExtract, setShowZone: MW.setShowZone, analyze: MW.analyze, addDerived: MW.addDerived, DERIVES, addPlaneRegion: MW.addPlaneRegion, parseNum, ensureFeature: MW.ensureFeature, addControl: MW.addControl, TRAIN_FEATS: MW.TRAIN_FEATS, hitAt: MW.hitAt, previewByClick: MW.previewByClick, setContour: MW.setContour, trimFor: MW.trimFor, previewLoops: MW.previewLoops, islandAt: (h: Hit) => MW.islandAt(h), islSel: () => MW.islSel, setSmoothTol: MW.setSmoothTol, startFitMode: MW.startFitMode, commitPreview: MW.commitPreview, previewFromCad: MW.previewFromCad, nominalFromCad, nominalAtPointer, nominalOnCad, nominalCanConfirm, creationSide, nearerTarget, extractActualFromNominal: MW.extractActualFromNominal, nurbsAccuracy: MW.nurbsAccuracy, renderAll: MW.renderAll, togglePanel: MW.togglePanel, evaluate, ctx: () => MW.ctx, startTraining: MW.startTraining, centerOn: MW.centerOn, showProperties: MW.showProperties, openContext: MW.openContext, renderDialog: MW.renderDialog, setDatum: MW.setDatum, saveProject: MW.saveProject, openProjectFile: MW.openProjectFile, restoreLast: MW.restoreLast, projectJSON: MW.projectJSON, analyzeControl: MW.analyzeControl, newProject: MW.newProject, emptyProject: MW.emptyProject, projectDirty: () => MW.dirty, paintExclude: MW.paintExclude, auxDisplayIndices: MW.auxDisplayIndices, boundaryKind, drawsPointHighlight, coneDisplayShell, cylinderDisplayShell, analyticShell, analyticSphere, evaluateControl: (id: number) => { const c = MW.state.controls.find((x) => x.id === id); return c ? evaluate(c, MW.featMap(), MW.ctx) : null; } });
 
 MW.dimGestureEndedAt = 0;
 MW.viewer.controls.addEventListener('end', () => {
@@ -1292,8 +1322,9 @@ MW.$('#btn-pe-cmp').onclick = () => MW.peToggleCompare();
 
 assignMwApp({ pe: MW.pe, peRun: MW.peRun, peUndo: MW.peUndo });
 
-MW.$('#q-undo').onclick = () => MW.peUndo();
- // Quick Access Toolbar ↶ (title bar; iPhone: end of the section-chip row) – mesh edits only until the global undo
+MW.$('#q-undo').onclick = () => { void MW.historyUndo(); };
+MW.$('#q-redo').onclick = () => { void MW.historyRedo(); };
+MW.syncHistButtons();
 MW.$('#btn-pe-reset').onclick = () => MW.peResetOriginal();
 
 

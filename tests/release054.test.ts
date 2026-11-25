@@ -277,9 +277,11 @@ describe('2026.0.54 plane trim on the CAD sample', () => {
     expect(closed).toBeLessThanOrEqual(pairs);
   }, 180000);
 
-  it('ships exactly the three sample parts, including the CAD surface model', () => {
-    const idx = JSON.parse(fs.readFileSync('public/samples/index.json', 'utf8')) as { key: string; file: string; cad?: boolean }[];
-    expect(idx.map((s) => s.key).sort()).toEqual(['cadsample', 'formdemo', 'multifeature']);
+  it('offers the form demo, the multi-feature plate and the CAD model', () => {
+    const idx = JSON.parse(fs.readFileSync('public/samples/index.json', 'utf8')) as { key: string; file: string; cad?: boolean; default?: boolean }[];
+    expect(idx.map((s) => s.key)).toEqual(['formdemo', 'multifeature', 'cadsample']);
+    expect(idx.find((s) => s.key === 'formdemo')!.default).toBe(true);
+    expect(idx.filter((s) => s.default).map((s) => s.key)).toEqual(['formdemo']);
     expect(idx.find((s) => s.key === 'formdemo')!.file).toBe('formdemo.stl.gz');
     expect(idx.find((s) => s.key === 'multifeature')!.file).toBe('multifeature.stl.gz');
     const cad = idx.find((s) => s.key === 'cadsample')!;

@@ -6,7 +6,7 @@ import { Vec3, add, norm, scale, sub, unit } from './linalg';
 import { toLocal, dirLocal } from './csys';
 import { DATUM_CONTROLS, DatumKindCtl, EvalCtx, datumKind, evalDatumControl, isDatumControl } from './datum';
 import { medianLine, straightnessMZ } from './median';
-import { angleOfVariant, angleVariantOfControl, type AngleVariant } from './anglevar';
+import { angleOfVariant, angleReflexOfControl, angleVariantOfControl, type AngleVariant } from './anglevar';
 import { measurePair } from './dimpair';
 import { distanceComponent } from './dim';
 export type { EvalCtx } from './datum';
@@ -49,7 +49,7 @@ export type ControlKind =
   | 'Durchmesser' | 'Radius' | 'X' | 'Y' | 'Z' | 'Länge' | 'Breite' | 'Kegelwinkel'
   | 'Form' | 'Winkel X' | 'Winkel Y' | 'Winkel Z' | 'Std.-Abw.'
   | 'Rohrdurchmesser' | 'Rohrradius'
-  | 'Abstand 3D' | 'Abstand X' | 'Abstand Y' | 'Abstand Z' | 'Winkelwert' | 'Winkel 180' | 'Winkel 360' | 'Teilung' | 'Geradheit Achse' | DatumKindCtl;
+  | 'Abstand 3D' | 'Abstand X' | 'Abstand Y' | 'Abstand Z' | 'Winkelwert' | 'Winkel 180' | 'Winkel 360' | 'Winkel 360s' | 'Teilung' | 'Geradheit Achse' | DatumKindCtl;
 
 export interface Control {
   id: number;
@@ -125,6 +125,7 @@ export function controlCatalog(t: GeomType): CatalogGroup[] {
       { kind: 'Winkelwert', label: 'Acute', symbol: '∠', note: 'the angle between the two elements' },
       { kind: 'Winkel 180', label: '180−x', symbol: '∠', note: 'adjacent angle: 180° minus the acute angle' },
       { kind: 'Winkel 360', label: '360−x', symbol: '∠', note: 'explement: 360° minus the acute angle' },
+      { kind: 'Winkel 360s', label: '360−(180−x)', symbol: '∠', note: 'explement of the adjacent angle: 180° plus the acute angle' },
     ] }];
     case 'Abstand': return [{ group: 'Distance', items: (['3D', 'X', 'Y', 'Z'] as const).map((k) => ({ kind: `Abstand ${k}` as ControlKind, label: `Distance ${k}`, symbol: '↔' })) }];
   }
@@ -154,13 +155,13 @@ export function parseDatumText(txt: string): { letters: string[]; mods: ('M' | '
   return { letters, mods };
 }
 
-const KIND_EN: Partial<Record<ControlKind, string>> = { 'Geradheit Achse': 'Straightness of axis', Winkelwert: 'Acute', 'Winkel 180': '180−x', 'Winkel 360': '360−x', Teilung: 'Pitch deviation', Durchmesser: 'Diameter', Länge: 'Length', Breite: 'Width', Kegelwinkel: 'Cone angle', 'Std.-Abw.': 'Std. dev.', Rohrdurchmesser: 'Tube Ø', Rohrradius: 'Tube radius' };
+const KIND_EN: Partial<Record<ControlKind, string>> = { 'Geradheit Achse': 'Straightness of axis', Winkelwert: 'Acute', 'Winkel 180': '180−x', 'Winkel 360': '360−x', 'Winkel 360s': '360−(180−x)', Teilung: 'Pitch deviation', Durchmesser: 'Diameter', Länge: 'Length', Breite: 'Width', Kegelwinkel: 'Cone angle', 'Std.-Abw.': 'Std. dev.', Rohrdurchmesser: 'Tube Ø', Rohrradius: 'Tube radius' };
 export function controlLabel(c: Control, f?: Feature): string {
   if (isDatumControl(c.kind)) return DATUM_ITEM[c.kind].label;
   if (f?.type === 'Torus' && c.kind === 'Durchmesser') return 'Center circle Ø';
   if (c.kind === 'Form' && f) return FORM_NAME[f.type];
   if (c.kind === 'X' || c.kind === 'Y' || c.kind === 'Z') return 'Position ' + c.kind;
-  if (c.kind === 'Winkelwert' || c.kind === 'Winkel 180' || c.kind === 'Winkel 360') return KIND_EN[c.kind]!;
+  if (c.kind === 'Winkelwert' || c.kind === 'Winkel 180' || c.kind === 'Winkel 360' || c.kind === 'Winkel 360s') return KIND_EN[c.kind]!;
   if (c.kind.startsWith('Winkel ')) return `Angle to ${c.kind.slice(7)} axis`;
   if (c.kind.startsWith('Abstand ')) return 'Distance ' + c.kind.slice(8);
   return KIND_EN[c.kind] ?? c.kind;
@@ -212,15 +213,15 @@ export function selectedAngleVariant(kinds: string[], shown: AngleVariant = 'acu
 }
 
 /** Drop every angle control after the first one on each feature. The first stays. */
-export function keepFirstAngleControls<T extends { id: number; kind: string; featureIds: number[] }>(controls: T[]): { controls: T[]; byFeature: Map<number, AngleVariant> } {
+export function keepFirstAngleControls<T extends { id: number; kind: string; featureIds: number[] }>(controls: T[]): { controls: T[]; byFeature: Map<number, { variant: AngleVariant; flip: boolean }> } {
   const seen = new Set<number>();
   const drop = new Set<number>();
-  const byFeature = new Map<number, AngleVariant>();
+  const byFeature = new Map<number, { variant: AngleVariant; flip: boolean }>();
   for (const c of controls) {
     const variant = angleCompOf(c.kind);
     if (variant == null) continue;
     const fid = c.featureIds[0];
-    if (!seen.has(fid)) { seen.add(fid); byFeature.set(fid, variant); }
+    if (!seen.has(fid)) { seen.add(fid); byFeature.set(fid, { variant, flip: angleReflexOfControl(c.kind) }); }
     else drop.add(c.id);
   }
   return { controls: drop.size ? controls.filter((c) => !drop.has(c.id)) : controls, byFeature };
@@ -280,6 +281,7 @@ export function measuredValue(c: Control, feats: Map<number, Feature>, ctx: Eval
     case 'Winkelwert': return f.angle == null ? null : angleOfVariant(f.angle, 'acute');
     case 'Winkel 180': return f.angle == null ? null : angleOfVariant(f.angle, 'supplement');
     case 'Winkel 360': return f.angle == null ? null : angleOfVariant(f.angle, 'explement');
+    case 'Winkel 360s': return f.angle == null ? null : 180 + f.angle;
     case 'Teilung': return f.pattern ? f.pattern.pitchDev : null;
     case 'Geradheit Achse': { // derived median line, minimum zone (floating + tilted Ø zone)
       const P = ctx.points?.(c.featureIds[0]); if (!P || P.length < 64) return null;

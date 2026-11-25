@@ -17,6 +17,7 @@ import { docsHtml } from '../docs';
 import { provenanceOf, hardParentsOf, dependentsOf } from '../core/provenance';
 
 import { unionIndices } from '../core/region';
+import type { InteriorState } from '../core/section';
 
 import { AxisAnalysis, analyzeAxis, axisNominal } from '../core/axisan';
 
@@ -331,7 +332,7 @@ export interface MwFns {
   bonusTip(bx?: BonusInfo): string;
   seedNominalControls(f: FeatureView): any;
   refreshNominals(f: FeatureView): any;
-  addControl(kind: ControlKind, id: number): any;
+  addControl(kind: ControlKind, id: number, quiet?: boolean): any;
   pickFeatureForDistance(h: Hit): any;
   setDistanceSlot(id: number): any;
   updateDistancePreview(): any;
@@ -354,7 +355,7 @@ export interface MwFns {
   setDistComp(c: DimComp): any;
   showDistanceComp(f: FeatureView, comp: DimComp): any;
   syncDistanceControl(f: FeatureView, comp: DimComp): any;
-  showAngleVariant(f: FeatureView, variant: import('../core/anglevar').AngleVariant): any;
+  showAngleVariant(f: FeatureView, variant: import('../core/anglevar').AngleVariant, reflexOfSupplement?: boolean): any;
   syncAngleControl(f: FeatureView, variant: import('../core/anglevar').AngleVariant): any;
   syncAngleChoice(): any;
   migrateDistanceControls(): any;
@@ -374,6 +375,8 @@ export interface MwFns {
   featNormals(fid: number): Vec3[] | null;
   setShowZone(on: boolean): any;
   showDocs(sec?: string): any;
+  showQuickstart(first?: boolean): void;
+  maybeQuickstart(): void;
   clearAuxHover(): any;
   edgeTol(touch?: any): number;
   nominalPointerNote(): string;
@@ -395,6 +398,8 @@ export interface MwFns {
   clearSelectionAll(): any;
   brushAddToPreview(): any;
   setMethod(m: 'Klick' | 'Pinsel'): any;
+  showRecognised(): void;
+  combineAutoClick(pv: Preview, h: Hit): Promise<boolean>;
   sizeRows(f: FitResult): [string, string][];
   previewStats(p: Preview): string;
   renderModeBar(): any;
@@ -429,6 +434,13 @@ export interface MwFns {
   peCompute(): any;
   peToggleCompare(): any;
   peUndo(): any;
+  checkpoint(label: string, copyMesh?: boolean): void;
+  historyUndo(): Promise<void>;
+  historyRedo(): Promise<void>;
+  historyClear(): void;
+  syncHistButtons(): void;
+  canUndo(): boolean;
+  canRedo(): boolean;
   peResetOriginal(): any;
   peScale(): any;
   paintPolyCompare(): boolean;
@@ -510,6 +522,15 @@ export interface MwFns {
   applyCadOpacity(): any;
   setViewTrans(on: boolean, amt?: number): any;
   setCadTrans(on: boolean, amt?: number): any;
+  interior: InteriorState;
+  interiorHtml(): string;
+  bindInterior(root: ParentNode): void;
+  syncInteriorUi(): void;
+  setBackHide(on: boolean): void;
+  setSection(patch: Partial<InteriorState>): void;
+  resetSection(): void;
+  applyInterior(): void;
+  keepVisiblePreview(): Promise<void>;
   syncTransUi(): any;
   bindSharedTrans(el: ParentNode): any;
   auxDisplayIndices(f: FeatureView): Uint32Array | undefined;

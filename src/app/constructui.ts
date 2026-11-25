@@ -115,7 +115,7 @@ import { idbDel, idbGet, idbSet, packIndices, readProject, unpackIndex, writePro
 import { Tour, TourStep } from '../training';
 
 import { type Vec3, sub, scale, dot, norm, add, basis, cross, unit } from '../core/linalg';
-import { angleOfVariant, angleVariantLabel, angleVariantOf, type AngleVariant } from '../core/anglevar';
+import { displayedAngle, angleVariantLabel, angleVariantOf, type AngleVariant } from '../core/anglevar';
 import { esc } from '../core/html';
 
 import type { LabelSpec } from '../overlay';
@@ -163,7 +163,8 @@ MW.setConstruction = function setConstruction(key: string) {
 
 MW.conPick = function conPick(id: number) {
   const m = MW.state.mode as ConMode, c = conByKey(m.key)!, f = MW.state.features.find((x) => x.id === id); if (!f) return;
-  const s = slotFor(c, m.slot);
+  let s = slotFor(c, m.slot);
+  if (!s && c.slots.length) { m.slot = c.slots.length - 1; s = slotFor(c, m.slot); }
   if (!s) { MW.status(tt('All inputs are set – ✓ to create, or remove one first.')); return; }
   if (featureBuilderHost(localStorage.getItem('mw3d-fb-layout')) === 'dialog' && !geometryForSide(f, MW.state.opts.side, false)) {
     MW.toast(MW.state.opts.side === 'soll' ? tt('{0} has no nominal geometry.', f.name) : tt('{0} has no measured geometry.', f.name)); return;
@@ -199,7 +200,7 @@ MW.updateConPreview = function updateConPreview() {
 
 MW.conStats = function conStats(fit: FitResult): string {
   const rows: [string, string][] = [];
-  if (fit.type === 'Winkel') { const variant = MW.state.mode?.kind === 'con' ? angleVariantOf(MW.state.mode) : 'acute'; const shown = angleOfVariant(fit.angle ?? 0, variant); rows.push([tt(angleVariantLabel(variant)), MW.fmt(shown, 4) + '°']); }
+  if (fit.type === 'Winkel') { const variant = MW.state.mode?.kind === 'con' ? angleVariantOf(MW.state.mode) : 'acute'; const shown = displayedAngle(fit.angle ?? 0, variant, !!(MW.state.mode?.kind === 'con' && MW.state.mode.flip)); rows.push([tt(angleVariantLabel(variant)), MW.fmt(shown, 4) + '°']); }
   if (fit.pattern) rows.push([tt('Holes'), String(fit.pattern.n)], [tt('Pitch'), MW.fmt(fit.pattern.pitch, 3) + '°'], [tt('Pitch deviation'), MW.fmt(fit.pattern.pitchDev, 4) + '°']);
   if (fit.diameter != null && fit.type !== 'Winkel') rows.push(['Ø', MW.fmt(fit.diameter, 4)]);
   if (fit.form) rows.push([FORM_NAME[fit.type] ?? tt('Form'), MW.fmt(fit.form, 4)]);
@@ -221,7 +222,7 @@ MW.syncAngleChoice = function syncAngleChoice() {
 
 MW.angleSeg = function angleSeg(src: { supplement?: boolean; variant?: AngleVariant; flip?: boolean }): string {
   const v = angleVariantOf(src);
-  return `<span class="cp-seg" title="${tt('Acute is the measured angle. 180−x is the adjacent angle. 360−x is the explement. Only the one on screen is ticked. Flip draws that arc on the opposite side.')}"><button type="button" data-ang="acute" class="${v === 'acute' ? 'on' : ''}">${tt('Acute')}</button><button type="button" data-ang="supp" class="${v === 'supplement' ? 'on' : ''}">${tt('180−x')}</button><button type="button" data-ang="exp" class="${v === 'explement' ? 'on' : ''}">${tt('360−x')}</button><button type="button" data-ang="flip" class="${src.flip ? 'on' : ''}">${tt('Flip side')}</button></span>`;
+  return `<span class="cp-seg" title="${tt('Acute is the measured angle. 180−x is the adjacent angle. 360−x is the long way around that angle. Flip on 360−x switches to 360−(180−x) and ticks that check feature. The drawing, the value and the ticked check feature stay the same after saving.')}"><button type="button" data-ang="acute" class="${v === 'acute' ? 'on' : ''}">${tt('Acute')}</button><button type="button" data-ang="supp" class="${v === 'supplement' ? 'on' : ''}">${tt('180−x')}</button><button type="button" data-ang="exp" class="${v === 'explement' ? 'on' : ''}">${tt('360−x')}</button><button type="button" data-ang="flip" class="${src.flip ? 'on' : ''}">${tt('Flip side')}</button></span>`;
 }
 MW.bindAngleSeg = function bindAngleSeg(el: ParentNode, get: () => { supplement?: boolean; variant?: AngleVariant; flip?: boolean }, set: (p: { supplement?: boolean; variant?: AngleVariant; flip?: boolean }) => void) {
   el.querySelectorAll<HTMLButtonElement>('[data-ang]').forEach((b) => (b.onclick = () => {
@@ -229,9 +230,9 @@ MW.bindAngleSeg = function bindAngleSeg(el: ParentNode, get: () => { supplement?
     const next = { ...cur } as typeof cur & { sector?: number };
     delete next.sector;
     if (MW.state.mode?.kind === 'con' && (k === 'acute' || k === 'supp' || k === 'exp')) { MW.state.mode.expLock = k === 'exp'; MW.state.mode.sector = undefined; }
-    if (k === 'acute') set(Object.assign(next, { variant: 'acute' as AngleVariant, supplement: false, sector: undefined }));
-    else if (k === 'supp') set(Object.assign(next, { variant: 'supplement' as AngleVariant, supplement: true, sector: undefined }));
-    else if (k === 'exp') set(Object.assign(next, { variant: 'explement' as AngleVariant, supplement: false, sector: undefined }));
+    if (k === 'acute') set(Object.assign(next, { variant: 'acute' as AngleVariant, supplement: false, flip: false, sector: undefined }));
+    else if (k === 'supp') set(Object.assign(next, { variant: 'supplement' as AngleVariant, supplement: true, flip: false, sector: undefined }));
+    else if (k === 'exp') set(Object.assign(next, { variant: 'explement' as AngleVariant, supplement: false, flip: false, sector: undefined }));
     else set(Object.assign(next, { flip: !cur.flip, sector: undefined }));
     MW.renderAll();
   }));
@@ -247,7 +248,7 @@ MW.conSpec = function conSpec(m: ConMode): CtxSpec {
     title: `🔗 ${tt('Construct')} ${typeName(m.out)}`,
     controls: `<select id="cp-con">${opts}</select>${chips}${m.out === 'Winkel' ? MW.angleSeg(m) : ''}`,
     stats: (p ? MW.conStats(p.fit) : `<span class="cp-hint">${MW.conError ? '⚠ ' + MW.conError : tt('Pick: {0}', tt(slotFor(c, m.slot)?.label ?? ''))}</span>`)
-      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Move the cursor around the vertex. The sector stays put near a leg. Click or Enter keeps the sector you see; Esc cancels. The dialog shows that same angle, and only that check feature is created.')}</span>` : ''),
+      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Click to create · drag to move label/anchor · Enter')}</span>` : ''),
     bind: (el) => {
       el.querySelector<HTMLSelectElement>('#cp-con')!.onchange = (e) => MW.setConstruction((e.target as HTMLSelectElement).value);
       el.querySelectorAll<HTMLButtonElement>('[data-cslot]').forEach((b) => (b.onclick = () => { m.slot = Number(b.dataset.cslot); MW.renderAll(); }));
@@ -367,7 +368,7 @@ MW.conPanelSpec = function conPanelSpec(m: ConMode): CtxSpec {
     title: `${tt('Construct')} ${typeName(m.out)}`, cls: 'fb-compact',
     controls: `${MW.sidePathHtml('construct')}<div class="cp-acts"><select id="cp-out" title="${tt('Feature type')}">${outs}</select><select id="cp-con">${opts}</select></div>${m.out === 'Winkel' ? MW.angleSeg(m) : ''}${rows}${pars}<p class="note">${tt('A constructed feature keeps its dependency. Change the parent features later in the properties; the result is recomputed.')}</p>`,
     stats: (p ? MW.conStats(p.fit) : `<span class="cp-hint">${MW.conError ? '⚠ ' + MW.conError : tt('Pick: {0}', tt(slotFor(c, m.slot)?.label ?? ''))}</span>`)
-      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Move the cursor around the vertex. The sector stays put near a leg. Click or Enter keeps the sector you see; Esc cancels. The dialog shows that same angle, and only that check feature is created.')}</span>` : ''),
+      + (m.out === 'Winkel' && p ? `<span class="cp-hint">${tt('Click to create · drag to move label/anchor · Enter')}</span>` : ''),
     bind: (el) => {
       MW.bindSidePath(el);
       const lay = el.querySelector<HTMLButtonElement>('[data-a="fblayout"]');
@@ -405,7 +406,8 @@ MW.renderConDialog = function renderConDialog(d: HTMLElement) {
   d.innerHTML = `<h3>${ICON[m.out] ?? ''} ${tt('Create feature')}: ${typeName(m.out)}</h3><p class="row"><button type="button" data-a="fblayout" class="cp-layout">${tt('New layout')}</button></p>${MW.methodSeg(m.out, 'con')}
     <h4>${tt('Construction')}</h4><div class="con-list">${list.map((x) => `<label class="con-item"><input type="radio" name="con-k" value="${x.key}" ${x.key === m.key ? 'checked' : ''}> ${tt(x.label)}</label>`).join('')}</div>
     ${m.out === 'Winkel' ? `<div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Dragging changes the radius only; the vertex and the plane stay put.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(m)}</div>
-      <p class="note">${tt('The vertex stays on the intersection. Move the cursor in the view plane to choose the sector; it does not flicker on a leg. Click or Enter keeps that sector. Only that angle is ticked.')}</p>
+      <p class="note">${tt('Click to create · drag to move label/anchor · Enter')}</p>
+      <p class="note">${tt('The vertex stays on the intersection. Move the cursor in the view plane to choose the sector; it does not flicker on a leg. Only that angle is ticked.')}</p>
       <div class="row"><button type="button" class="btn" id="d-ang-undo" ${m.refs.length ? '' : 'disabled'}>↶</button><button type="button" class="btn" id="d-ang-cancel">✕</button><button type="button" class="btn primary" id="d-ang-ok" ${p ? '' : 'disabled'}>✓</button></div>` : ''}
     <h4>${tt('Inputs')}</h4>${Array.from({ length: n }, (_, i) => { const s = slotFor(c, i)!, id = m.refs[i];
       return `<div class="cs-row ${m.slot === i ? 'act' : ''}"><label>${i + 1}</label><span style="flex:1">${id != null ? esc(MW.nameOf(id)) : `<i>${tt(s.label)}</i>`}</span><button class="btn cs-pick ${m.slot === i ? 'on' : ''}" data-cslot="${i}" title="${tt('Pick in 3D view or tree')}">⌖</button>${id != null ? `<button class="btn" data-crm="${i}" title="${tt('Remove')}">✕</button>` : ''}</div>`; }).join('')}
@@ -433,7 +435,7 @@ MW.conRows = function conRows(fit: FitResult): [string, string][] {
   const rows: [string, string][] = [];
   if (fit.type === 'Winkel') {
     const variant = MW.state.mode?.kind === 'con' ? angleVariantOf(MW.state.mode) : 'acute';
-    rows.push([tt(angleVariantLabel(variant)) + ' [°]', MW.fmt(angleOfVariant(fit.angle ?? 0, variant), 4)]);
+    rows.push([tt(angleVariantLabel(variant)) + ' [°]', MW.fmt(displayedAngle(fit.angle ?? 0, variant, !!(MW.state.mode?.kind === 'con' && MW.state.mode.flip)), 4)]);
   }
   if (fit.pattern) rows.push([tt('Holes'), String(fit.pattern.n)], [tt('Nominal pitch [°]'), MW.fmt(fit.pattern.pitch, 3)], [tt('Pitch deviation [°]'), MW.fmt(fit.pattern.pitchDev, 4)], [tt('Angles [°]'), fit.pattern.angles.map((a) => a.toFixed(2)).join(', ')]);
   if (fit.type !== 'Winkel') rows.push(...MW.fitRows(fit, 0).filter(([k]) => k !== tt('Points') && k !== 'Max. +' && k !== 'Max. −' && k !== tt('Std. dev. (RMS)')));
@@ -447,10 +449,10 @@ MW.provenanceHTML = function provenanceHTML(f: FeatureView): string {
   if (p.kind === 'mesh') { rows.push([tt('Method'), methodName(p.method)], [tt('Points'), String(p.points)]);
     if (p.seed) rows.push([tt('Seed point'), p.seed.map((v) => MW.fmt(v, 3)).join(' ')]);
     if (p.params) rows.push([tt('Max. angle'), MW.fmt(p.params.maxAngleDeg ?? 0, 1) + '°'], [tt('Growth limit r'), p.params.radius ? MW.fmt(p.params.radius, 2) + ' mm' : tt('unlimited')]);
-    if (p.aux) rows.push([tt('Auxiliary plane'), `${p.aux.source} (${p.aux.points} ${tt('pts')})`]);
+    if (p.aux) rows.push([tt('Auxiliary plane'), `${esc(p.aux.source)} (${p.aux.points} ${tt('pts')})`]);
     if (f.fp?.zoneSrc === 'geom') rows.push([tt('Boundary from'), `${tt('Fitted geometry')} (± ${MW.fmt(f.fp.zoneBand ?? 0, 3)} mm${f.fp.inset ? ` · ${tt('Boundary excl.')} ${MW.fmt(f.fp.inset, 2)} mm` : ''})`]); }
-  else if (p.kind === 'derived') { const d = DERIVES.find((x) => x.key === p.key); rows.push([tt('Method'), `🔗 ${tt('Derived from Analyze')}`], [tt('Derivation'), d ? tt(d.label) : p.key], [tt('Parent'), esc(MW.nameOf(p.parents[0]))]);
-    if (p.error) rows.push([tt('Error'), `⚠ ${p.error}`]); rows.push([tt('Update'), tt('recomputed automatically when the parent changes')]); }
+  else if (p.kind === 'derived') { const d = DERIVES.find((x) => x.key === p.key); rows.push([tt('Method'), `🔗 ${tt('Derived from Analyze')}`], [tt('Derivation'), d ? tt(d.label) : esc(p.key)], [tt('Parent'), esc(MW.nameOf(p.parents[0]))]);
+    if (p.error) rows.push([tt('Error'), `⚠ ${esc(p.error)}`]); rows.push([tt('Update'), tt('recomputed automatically when the parent changes')]); }
   else if (p.kind === 'anchor') { rows.push([tt('Method'), tt('Anchor')]); p.pts.forEach((q, i) => rows.push([`P${i + 1}`, q.map((v) => MW.fmt(v, 3)).join(' ')])); }
   else if (p.kind === 'cad') { rows.push([tt('Method'), tt('From CAD')], [tt('Nominal'), tt('nominal')]); if (f.soll?.faceId != null) rows.push([tt('CAD face'), String(f.soll.faceId + 1)]); }
   else return '';
@@ -472,9 +474,9 @@ MW.conDefinitionHTML = function conDefinitionHTML(f: FeatureView): string {
       <button type="button" class="btn" data-cmv="${i}" ${i ? '' : 'disabled'} title="${tt('Swap with the input above')}">↑</button>${c?.multi && n > min ? `<button type="button" class="btn" data-crm="${i}" title="${tt('Remove this input')}">✕</button>` : ''}</div>`; }).join('');
   const addable = c?.multi ? optsFor(n).filter((g) => !refs.includes(g.id)) : [];
   const add = addable.length ? `<div class="row con-in"><label>${tt('Add input')}</label><select data-cadd><option value="">＋ …</option>${addable.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>` : '';
-  return `<h4>🔗 ${tt('Construction')}</h4>${MW.kv([[tt('Method'), c ? tt(c.label) : f.cons.key], [tt('Inputs'), `${n}${c?.multi ? ` (${tt('min. {0}', min)})` : ''}`]])}
+  return `<h4>🔗 ${tt('Construction')}</h4>${MW.kv([[tt('Method'), c ? tt(c.label) : esc(f.cons.key)], [tt('Inputs'), `${n}${c?.multi ? ` (${tt('min. {0}', min)})` : ''}`]])}
     <div class="note">${tt('Source features – change, swap, add or remove; the feature and everything built on it (coordinate systems, controls, report) recompute at once.')}</div>${rows}${add}
-    ${(c?.params ?? []).map((q) => `<div class="row"><label>${tt(q.label)}${q.unit ? ` [${q.unit}]` : ''}</label><input data-fpar="${q.key}" value="${f.cons!.params?.[q.key] ?? q.def}" inputmode="decimal" data-num="signed"></div>`).join('')}
+    ${(c?.params ?? []).map((q) => `<div class="row"><label>${tt(q.label)}${q.unit ? ` [${q.unit}]` : ''}</label><input data-fpar="${q.key}" value="${esc(f.cons!.params?.[q.key] ?? q.def)}" inputmode="decimal" data-num="signed"></div>`).join('')}
     ${f.cons.error ? `<div class="cs-dof err">⚠ ${esc(f.cons.error)}</div>` : ''}`;
 }
 

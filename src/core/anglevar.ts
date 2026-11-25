@@ -14,18 +14,24 @@ export function angleOfVariant(raw: number, variant: AngleVariant): number {
   return raw;
 }
 
+/** Degrees drawn on the arc. Flip on 360−x is 360−(180−x); the stored 360−x control stays 360−x. */
+export function displayedAngle(raw: number, variant: AngleVariant, flip = false): number {
+  if (variant === 'explement' && flip) return 180 + raw;
+  return angleOfVariant(raw, variant);
+}
+
 export function angleVariantLabel(variant: AngleVariant): string {
   if (variant === 'supplement') return '180−x';
   if (variant === 'explement') return '360−x';
   return 'Acute';
 }
 
-export type AngleControlKind = 'Winkelwert' | 'Winkel 180' | 'Winkel 360';
+export type AngleControlKind = 'Winkelwert' | 'Winkel 180' | 'Winkel 360' | 'Winkel 360s';
 
-/** The one Prüfmerkmal that stores the wedge shown on screen. */
-export function angleControlOf(variant: AngleVariant): AngleControlKind {
+/** The one check feature that stores the wedge on screen. Flip on 360−x is 360−(180−x). */
+export function angleControlOf(variant: AngleVariant, flip = false): AngleControlKind {
   if (variant === 'supplement') return 'Winkel 180';
-  if (variant === 'explement') return 'Winkel 360';
+  if (variant === 'explement') return flip ? 'Winkel 360s' : 'Winkel 360';
   return 'Winkelwert';
 }
 
@@ -33,8 +39,13 @@ export function angleControlOf(variant: AngleVariant): AngleControlKind {
 export function angleVariantOfControl(kind: string): AngleVariant | null {
   if (kind === 'Winkelwert') return 'acute';
   if (kind === 'Winkel 180') return 'supplement';
-  if (kind === 'Winkel 360') return 'explement';
+  if (kind === 'Winkel 360' || kind === 'Winkel 360s') return 'explement';
   return null;
+}
+
+/** True when the ticked control is 360−(180−x), the reflex of the supplement. */
+export function angleReflexOfControl(kind: string): boolean {
+  return kind === 'Winkel 360s';
 }
 
 /** Nominal and actual of one variant, and the deviation (actual − nominal). */

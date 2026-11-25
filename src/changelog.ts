@@ -3,21 +3,88 @@ import { bindEscClose, bindSwipeClose } from './ui/overlay';
 import { t } from './i18n';
 declare const __BUILD__: { version: string; rev: string; date: string } | undefined;
 export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: 'dev', rev: 'dev', date: new Date().toISOString().slice(0, 10) };
-/** Semantic version YEAR.MAJOR.DEPLOY (package.json; deploy.sh bumps the last number). */
+/** Semantic version YEAR.MAJOR.DEPLOY (package.json). */
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.77', date: '2026-11-25', items: [
+    'Undo and Redo in the title bar cover features, check features, coordinate systems, annotation moves and mesh edits. Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z (Cmd on macOS). The tooltip names the action. A text field keeps its own undo while it is focused.',
+  ] },
+  { version: '2026.0.76.1', date: '2026-11-25', items: [
+    'Load sample again shows the form deviation demo, the Multi-Feature plate and the CAD model. Flansch, Island demo and the Training part stay in the repository for tests. Help › Test checklist stays.',
+  ] },
+  { version: '2026.0.76', date: '2026-11-25', items: [
+    'Load sample again includes Flansch, Island demo and the Training part. The form deviation demo is still the part that opens first. Help › Test checklist is back, and the two test scans are in the repository again.',
+  ] },
+  { version: '2026.0.75.1', date: '2026-11-24', items: [
+    'An angle extension line continues a leg only when the arc lies beyond that leg, and it stops a short way past the arc. Dragging the anchor no longer throws a line out from the anchor.',
+  ] },
+  { version: '2026.0.75', date: '2026-11-23', items: [
+    'Dragging a distance anchor past a witness extends the dimension line to that point. Arrows point outward while the value is between the witnesses, and inward from the outside when the value sits beyond them, on either side.',
+    'An angle number and its anchor slide along the arc. Past either leg the arc itself continues, so the value stays on the circle. Acute, 180−x, 360−x and 360−(180−x) all do this, including a small angle. A click that does not drag still creates the feature.',
+    'Points added with the brush after recognition are stored on the feature, used in the fit and the form, and kept in the project file. This holds for every feature type.',
+    'A circle, slot, line or cylinder keeps its wall points when the auxiliary plane is not found. Choosing an existing plane projects those points onto it, so the position and the height come from that plane.',
+  ] },
+  { version: '2026.0.74', date: '2026-11-23', items: [
+    'The angle number and its anchor each slide along the arc and straight out along either leg. The extension lines grow to meet them. A click that does not drag still creates the feature.',
+    'A distance number follows the mouse for 3D, X, Y and Z, including when a user coordinate system is active.',
+    '360−(180−x) is its own check feature. The drawing, the value and the ticked control stay together, including after saving and opening the project.',
+  ] },
+  { version: '2026.0.73.1', date: '2026-11-18', items: [
+    'An angle arc follows the number into the opposite wedge of the same type. Extension lines run from the feature to just past the arc and meet it at any radius. Acute, 180−x, 360−x and 360−(180−x) all move the same way, and the anchor stays on the arc.',
+    'A circle used after a direction is already set aims that axis at the circle center, in the plane perpendicular to the locked axis. Fully constrained is shown only when the direction is really determined. The X, Y and Z boxes are offsets in millimetres.',
+  ] },
+  { version: '2026.0.73', date: '2026-11-18', items: [
+    'A click on a ready distance or angle creates it, including while the hand cursor is over the number or the anchor. A drag still only moves that handle. Enter creates it as well.',
+    'Each datum of a coordinate system says what it constrains. A circle can put the origin on its center, or also use its plane normal as the axis. A point locks the origin only. Choices that cannot work are disabled, and the dialog shows which of the six degrees of freedom are still open.',
+  ] },
+  { version: '2026.0.72', date: '2026-11-17', items: [
+    'The active coordinate system drives X/Y/Z values, controls, the view cube and the standard views. The mesh itself does not move. Switching back to Global restores the numbers.',
+    'A distance or an angle opened with two features already selected fills both slots. Another click replaces the current slot, and those features are highlighted in the 3D view. The dimension plane is a principal plane of the active coordinate system.',
+    'The dimension number slides along the line on its own. The anchor point moves on its own. Arrows point inward when the span is short or the number sits outside the witnesses.',
+  ] },
+  { version: '2026.0.71.2', date: '2026-11-17', items: [
+    'The Quickstart window scrolls with the wheel, the touchpad, the keyboard, and a finger on a phone, in the web app and in the offline file.',
+  ] },
+  { version: '2026.0.71.1', date: '2026-11-17', items: [
+    'A circle, slot, or line with an auxiliary plane keeps that plane’s height, including when the click or the brush is on the bore wall and when an existing plane is chosen. Brushed points stay the feature points. The status names the step and the calculation can be cancelled. Recognition on the demo part is much faster. The view menu labels Transparency above Data object and CAD model.',
+  ] },
+  { version: '2026.0.71', date: '2026-11-17', items: [
+    'Smart Detect shows the recognised type after the first click and after every further click. A plane plus a wall, in either order, becomes a circle, slot, or line in the plane you selected, with the normal on that side. Switching to Brush keeps that auxiliary plane.',
+    'Quickstart has its own icon and opens in a separate window. The guide describes the current tools, including coordinate systems and five special features. The offline test file has no CAD sample.',
+    'The product name shown in the app, reports, and guides is Eye of Torus.',
+  ] },
+  { version: '2026.0.70.1', date: '2026-11-17', items: [
+    'The whole interface and the in-app documentation are English. Hide back faces stays in the view menu. Section plane and section box are hidden until that feature is reworked. Quickstart stays on Home and Help, and is no longer in the view menu. The view menu is compact so it fits a desktop screen without scrolling. Internal feature names in project files are unchanged.',
+    'npm run build:offline writes a separate single-file test build without OpenCascade. The regular web build still includes it.',
+  ] },
+  { version: '2026.0.70', date: '2026-11-17', items: [
+    'Quickstart. A short guide (Start and Help › Quickstart, also in the ⚙ menu) with screenshots: import, features, constructions, distance and angle, the view including back faces and the section, tolerances, and measured size limits. An empty project can offer it once; it can be closed and opened again. The app still runs only in the browser.',
+  ] },
+  { version: '2026.0.69', date: '2026-11-17', items: [
+    'Interior view of an enclosing scan. The view menu (and Options › Display) has Hide back faces: back faces of the scan are not drawn, so a room can be seen from outside. Section plane and Section box cut the scan and the CAD model from any side. Picking lands on the surface that is still visible. Fits and check features are unchanged; the section is not saved into the measurement.',
+  ] },
+  { version: '2026.0.68.1', date: '2026-11-13', items: [
+    'A construction or derived-feature error from a project file is escaped before it is written into the feature tree, so it cannot break out of the title attribute.',
+  ] },
+  { version: '2026.0.68', date: '2026-11-13', items: [
+    'OpenCascade ships with the app again. Glue and wasm load from this origin only, and only on the first CAD import, trim, retess or export. The app does not contact a CDN. If the local files fail to load, the app says so.',
+  ] },
+  { version: '2026.0.67', date: '2026-11-13', items: [
+    'OpenCascade (glue and wasm, 2.0.0-beta.b5ff984) is downloaded from a pinned CDN only when a CAD file is imported, trimmed, retessellated or exported. It is not in the build. If the download fails, the app says so.',
+    'The geometry and mesh-edit workers no longer carry a second and third copy of three.js. The main bundle is split into three.js, the BVH, and the app. The tester checklist is no longer part of the shipped app.',
+  ] },
   { version: '2026.0.66', date: '2026-11-13', items: [
-    'Beispielteile reduziert für Veröffentlichung. Load sample keeps three parts: Form deviation demo, Multi-Feature plate, and the CAD surface model. The training block, shaft/flange and islands demo are no longer shipped.',
+    'Load sample keeps three parts: Form deviation demo, Multi-Feature plate, and the CAD surface model. The training block, shaft/flange and islands demo are no longer included.',
   ] },
   { version: '2026.0.65', date: '2026-11-13', items: [
-    'Veröffentlichungsfähigkeit/Sicherheit, keine Funktionsänderung. The two large test scans are no longer in git, so the publish pack does not grow them back. The training sample is stored gzipped.',
+    'No change to measurement. The two large test scans are no longer in git. The training sample is stored gzipped.',
     'Names and labels that are written into the page are escaped. A stored name cannot carry tags. A check fails if a new name or label is interpolated into HTML without esc().',
     'An uncompressed STL, PLY or OBJ uses the same 512 MB ceiling as a gzip or project zip after unpacking (compressed input is limited to 200 MB). A larger file is refused with a clear message.',
   ] },
   { version: '2026.0.64', date: '2026-11-12', items: [
     'Creating an angle is steadier. The sector has a dead zone on the legs so it does not flicker, and the arc follows the cursor in the view plane with no size cap, including off the part. A click or Enter keeps the sector you see; Esc cancels.',
-    'The sector on screen is the angle type in the dialog (acute, 180−x, 360−x) and the one Prüfmerkmal that is created. The dialog buttons follow the preview.',
+    'The sector on screen is the angle type in the dialog (acute, 180−x, 360−x) and the one check feature that is created. The dialog buttons follow the preview.',
     'An angle has exactly one ticked check feature, like a distance. Switching it in Control Properties switches the arc and the value. Older projects keep the first ticked angle control.',
     'The dimension label shows that check feature. Switching Distance 3D to Distance Z, or an angle to 180−x, changes the label text as well as the picture. Nothing from creation is left behind.',
     'After you pick a dimension plane, dragging the distance keeps that plane and drops the offset from the previous one. Until you pick one, creation still follows the view.',
@@ -140,10 +207,10 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     'CAD nominal: recognition can be confirmed with Create nominal (and ✓). The feature is added to the tree with its orientation stored. Fit criterion and the normal angle are not on this path; brush radius stays. Surface and curve features both confirm. Intersecting two nominal planes creates a nominal line that depends on them.',
   ] },
   { version: '2026.0.45', date: '2026-10-28', items: [
-    'New project clears the whole scene: features, annotations, CAD reference, data object and overlays. A label left on screen after Neues Projekt (seen on iOS) is removed with the rest.',
+    'New project clears the whole scene: features, annotations, CAD reference, data object and overlays. A label left on screen after New project (seen on iOS) is removed with the rest.',
     'CAD opacity is separate from the data object and starts opaque. The gear above the view cube has a Data object control and a CAD control; the same split is in the View ribbon, the CAD context menu and the dialog (Options, polygon model, CAD).',
     'CAD nominal: a click highlights the recognised geometry, then ✓ creates it. Auto follows the hit (CAD → Soll, polygon → Ist); Advanced can still force one side. Forcing Soll no longer falls through to a scan fit. Freeform is not an Auto result — only an explicit Freeform type. The CAD-Soll panel has no brush radius, fit criterion or other scan parameters.',
-    'Tree groups: Datenobjekte, Referenzobjekte, Merkmale (coordinate systems, curves and reports stay). CAD faces sit under the reference object and start collapsed.',
+    'Tree groups: Data, Reference, Features (coordinate systems, curves and reports stay). CAD faces sit under the reference object and start collapsed.',
     'Surface boundary on a scan is the triangle edges of the selection, slightly darker than the fill. The smoothed outline is gone. Cylinder, cone, sphere and torus: Boundary from Geometry | Points is active again and shown in the create dialog. Geometry is the analytic fit (full wall or frustum); Points is the clicked selection. Dismissing an island closes that opening in the geometry. Boundary exclusion distance and boundary smoothing stay greyed out on a scan.',
   ] },
   { version: '2026.0.44', date: '2026-10-28', items: [

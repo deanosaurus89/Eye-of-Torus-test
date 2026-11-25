@@ -172,6 +172,8 @@ export function buildProjectedDim(
   const span = inPlane ? L : dot(sub(b, a), up);
   const d1 = add(a, scale(side, height));
   const d2 = add(d1, scale(up, span));
+  // Drag follows the drawn line. A negative axis component runs d2 back along `up`, so the handle direction is that way too.
+  const drawn = Math.abs(span) < 1e-9 ? up : (span > 0 ? up : scale(up, -1));
   const label = add(d1, scale(sub(d2, d1), Math.max(-0.65, Math.min(1.65, along))));
   const footOf = (p: Vec3): Vec3 => add(d1, scale(up, dot(sub(p, d1), up)));
   const one = (ref: Vec3): WitnessParts => {
@@ -197,7 +199,7 @@ export function buildProjectedDim(
   };
   const w1 = one(ref1), w2 = one(ref2);
   return {
-    d1, d2, label, side, u: up, normal: n, ref1, ref2,
+    d1, d2, label, side, u: drawn, normal: n, ref1, ref2,
     w1: w1.solid, w2: w2.solid, dash1: w1.dash, dash2: w2.dash,
   };
 }

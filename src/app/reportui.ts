@@ -164,8 +164,11 @@ MW.renderReport = function renderReport() {
 
 MW.deleteSelected = function deleteSelected() {
   if (MW.state.selControl != null && MW.state.controls.some((c) => c.id === MW.state.selControl)) {
+    MW.checkpoint(tt('Delete check feature'));
     MW.state.controls = MW.state.controls.filter((c) => c.id !== MW.state.selControl); MW.state.selControl = null;
   } else if (MW.state.sel.length) {
+    const names = MW.state.sel.map((id) => MW.state.features.find((f) => f.id === id)?.name).filter(Boolean);
+    MW.checkpoint(names.length === 1 ? tt('Delete {0}', names[0]!) : tt('Delete {0} features', names.length));
     const s = new Set(MW.state.sel);
     // cascade: everything computed from the deleted features (provenance: constructions, distances, chains)
     for (const id of dependentsOf(MW.state.features, s)) s.add(id);

@@ -324,7 +324,8 @@ MW.refreshNominals = function refreshNominals(f: FeatureView) {
   }
 }
 
-MW.addControl = function addControl(kind: ControlKind, id: number) {
+MW.addControl = function addControl(kind: ControlKind, id: number, quiet = false) {
+  if (!quiet) MW.checkpoint(tt('Add {0}', kindName(kind)));
   const t = defaultTolerance(kind);
   const c: Control = { id: MW.state.nextCtrl++, kind, featureIds: [id], nominal: t.nominal, tolUp: t.up, tolLo: t.lo };
   const host = MW.state.features.find((x) => x.id === id);

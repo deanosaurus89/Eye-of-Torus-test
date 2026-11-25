@@ -262,6 +262,21 @@ function arcFraction(along0: number, hit0: Vec3, hit: Vec3, vertex: Vec3, legA: 
   return along0 + d / Math.max(sweep, 0.2);
 }
 
+/**
+ * The number and the anchor are different handles.
+ * Dragging the number slides only `labelAlong`. Dragging the anchor slides only `along`.
+ * Dragging the dimension line changes only its offset. Neither handle moves the other.
+ */
+export function applyHandleDrag(
+  kind: 'value' | 'anchor' | 'line',
+  state: { along: number; labelAlong: number; height: number },
+  delta: Vec3, u: Vec3, side: Vec3, span: number,
+): { along: number; labelAlong: number; height: number } {
+  if (kind === 'value') return { ...state, labelAlong: moveValueAlong(state.labelAlong, delta, u, span) };
+  if (kind === 'anchor') return { ...state, along: moveAnchor(state.along, delta, u, span) };
+  return { ...state, height: state.height + dot(delta, side) };
+}
+
 /** The number slides along the dimension line and may pass either witness. */
 export function moveValueAlong(along0: number, delta: Vec3, u: Vec3, span: number): number {
   const s = Math.max(Math.abs(span), 1e-6);
@@ -294,6 +309,15 @@ export function arrowSense(along: number, span: number, minInside = 8): ArrowSen
 /** One arrowhead, in millimetres. The outside tail is exactly this long and does not grow with the overhang. */
 export const DIM_ARROW = 2.5;
 
+/** A press that stays inside this many pixels confirms the dimension. Beyond it, the handle moves. */
+export const DIM_CLICK_PX = 4;
+
+/** Click creates a ready distance or angle. A real drag only moves the handle. */
+export function dimClickDecision(dx: number, dy: number, ready: boolean, threshold = DIM_CLICK_PX): 'create' | 'move' | 'ignore' {
+  if (Math.hypot(dx, dy) > threshold) return 'move';
+  return ready ? 'create' : 'ignore';
+}
+
 /**
  * How far the dimension line runs past each witness intersection.
  * The arrow tips themselves stay on the intersections. Inside, with room, there is no overhang.
@@ -306,6 +330,13 @@ export function dimensionLine(along: number, span: number, arrow = DIM_ARROW): {
   const toStart = along < 0 ? -along * s : 0;
   const toEnd = along > 1 ? (along - 1) * s : 0;
   return { sense, extStart: Math.max(arrow, toStart), extEnd: Math.max(arrow, toEnd) };
+}
+
+/** The line reaches both the value and the anchor. Arrows follow the value: inside they point outward, outside they point inward. */
+export function lineToHandles(labelAlong: number, anchorAlong: number, span: number, arrow = DIM_ARROW): { sense: ArrowSense; extStart: number; extEnd: number } {
+  const value = dimensionLine(labelAlong, span, arrow);
+  const knot = dimensionLine(anchorAlong, span, arrow);
+  return { sense: value.sense, extStart: Math.max(value.extStart, knot.extStart), extEnd: Math.max(value.extEnd, knot.extEnd) };
 }
 
 /** Arrow tips are the witness intersections, never the free ends of an overhang. */
@@ -345,4 +376,219 @@ export function extendLineEnds(d1: Vec3, d2: Vec3, extStart: number, extEnd: num
 export function autoLinePad(span: number): number {
   if (!(span < 8)) return 0;
   return (8 - Math.max(0, span)) / 2;
+}
+
+/** How far an extension line runs past the arc. It grows with the arc and is never a fixed cap. */
+export function arcOvershoot(radius: number): number {
+  return Math.max(1.2, Math.abs(radius) * 0.08);
+}
+
+/**
+ * Extension line on the ray `vertex + t * dir`, t ≥ 0.
+ * It runs from the feature to just past the arc and always covers the arc radius.
+ * It never continues through the vertex onto the opposite ray.
+ */
+export function extensionOnRay(vertex: Vec3, dir: Vec3, feature: Vec3 | null, normal: Vec3, radius: number, overshoot = arcOvershoot(radius), minOuter = 0): [Vec3, Vec3] {
+  const u = unit(norm(dir) > 1e-12 ? dir : [1, 0, 0]);
+  const n = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  const past = Math.abs(radius) + Math.max(0.4, overshoot);
+  let feat = -1;
+  if (feature) {
+    const rel = sub(feature, vertex);
+    const inP = sub(rel, scale(n, dot(rel, n)));
+    feat = dot(inP, u);
+  }
+  let inner: number;
+  let outer: number;
+  if (feat > Math.abs(radius)) {
+    inner = Math.max(0, Math.abs(radius) - Math.max(0.4, overshoot));
+    outer = feat;
+  } else if (feat > 0) {
+    inner = feat;
+    outer = past;
+  } else {
+    inner = 0;
+    outer = past;
+  }
+  if (outer < Math.abs(radius)) outer = past;
+  if (outer < minOuter) outer = minOuter;
+  if (inner > Math.abs(radius)) inner = Math.abs(radius);
+  return [add(vertex, scale(u, inner)), add(vertex, scale(u, outer))];
+}
+
+/** How far past the vertex an extension must reach so a handle at `t` on this end still sits on the line. */
+export function extensionReach(radius: number, sweep: number, t: number, end: 0 | 1): number {
+  const base = Math.abs(radius) + arcOvershoot(radius);
+  const len = Math.max(Math.abs(radius) * Math.max(sweep, 0.05), 1e-3);
+  if (end === 0 && t < 0) return Math.abs(radius) + (-t) * len + arcOvershoot(radius);
+  if (end === 1 && t > 1) return Math.abs(radius) + (t - 1) * len + arcOvershoot(radius);
+  return base;
+}
+
+/**
+ * Extension of one angle leg. The leg already runs from the vertex out to `legLength`.
+ * The arc meets that leg at `radius`. A witness is drawn only when the arc is past the leg:
+ * from the leg end to a small overshoot beyond the arc, collinear with the leg.
+ * The anchor's position along the arc is not an input: moving it cannot aim or lengthen this line.
+ */
+export function legExtensionSegment(vertex: Vec3, dir: Vec3, legLength: number, radius: number, overshoot = arcOvershoot(radius)): [Vec3, Vec3] | null {
+  const R = Math.abs(radius);
+  const leg = Math.max(0, legLength);
+  if (!(R > leg + 1e-6)) return null;
+  const u = unit(norm(dir) > 1e-12 ? dir : [1, 0, 0]);
+  const outer = R + Math.max(0.4, overshoot);
+  if (!(outer > leg + 1e-6)) return null;
+  return [add(vertex, scale(u, leg)), add(vertex, scale(u, outer))];
+}
+
+/** How far each parent lies along its own leg. A center that is not on that leg does not extend it. */
+export function legLengthsOnRays(vertex: Vec3, ray0: Vec3, ray1: Vec3, normal: Vec3, features: Vec3[]): [number, number] {
+  const n = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  const rays = [unit(norm(ray0) > 1e-12 ? ray0 : [1, 0, 0]), unit(norm(ray1) > 1e-12 ? ray1 : [0, 1, 0])];
+  const lens: [number, number] = [0, 0];
+  const taken = [-1, -1];
+  const cands: { i: number; side: 0 | 1; align: number; len: number }[] = [];
+  features.forEach((ft, i) => {
+    const rel = sub(ft, vertex);
+    const inP = sub(rel, scale(n, dot(rel, n)));
+    const d = norm(inP);
+    if (d < 1e-6) return;
+    const u = scale(inP, 1 / d);
+    rays.forEach((ray, side) => {
+      const align = dot(u, ray);
+      if (align > 0.85) cands.push({ i, side: side as 0 | 1, align, len: d * align });
+    });
+  });
+  cands.sort((a, b) => b.align - a.align);
+  for (const c of cands) {
+    if (taken[c.side] >= 0 || taken.includes(c.i)) continue;
+    taken[c.side] = c.i;
+    lens[c.side] = c.len;
+  }
+  return lens;
+}
+
+/** Both extension lines. `along` is accepted so a drag of the anchor can be passed in; it does not change the lines. */
+export function angleExtensionLines(
+  vertex: Vec3, ray0: Vec3, ray1: Vec3, radius: number, leg0: number, leg1: number,
+  _along = 0.5, _labelAlong = _along,
+): ([Vec3, Vec3] | null)[] {
+  void _along; void _labelAlong;
+  return [legExtensionSegment(vertex, ray0, leg0, radius), legExtensionSegment(vertex, ray1, leg1, radius)];
+}
+
+export type AnglePictureKind = 'acute' | 'supplement' | 'reflex-acute' | 'reflex-supplement';
+
+export interface ArcPicture {
+  ray0: Vec3;
+  ray1: Vec3;
+  sweep: number;
+  normal: Vec3;
+  sector: SectorIndex;
+  flip: boolean;
+  kind: AnglePictureKind;
+}
+
+/** The arc that belongs to this type. Flip on 360−x draws 360−(180−x); otherwise flip is the opposite wedge of the same value. */
+export function arcPicture(legA: Vec3, legB: Vec3, normal: Vec3, variant: AngleVariant, flip: boolean, sector: number | null | undefined): ArcPicture {
+  const sectors = angleSectors(legA, legB, normal);
+  const N = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  if (variant === 'explement') {
+    const family: 'acute' | 'supplement' = flip ? 'supplement' : 'acute';
+    let wedge = sector != null ? sectorByIndex(sectors, sector) : sectorMatching(sectors, family, false);
+    if (wedge.variant !== family) wedge = sectorMatching(sectors, family, false);
+    const sweep = Math.max(1e-3, TAU - wedge.sweep);
+    return { ray0: wedge.end, ray1: wedge.start, sweep, normal: N, sector: wedge.index, flip, kind: family === 'acute' ? 'reflex-acute' : 'reflex-supplement' };
+  }
+  const want: 'acute' | 'supplement' = variant === 'supplement' ? 'supplement' : 'acute';
+  let wedge = sector != null ? sectorByIndex(sectors, sector) : sectorMatching(sectors, want, flip);
+  if (wedge.variant !== want) wedge = sectorMatching(sectors, want, flip);
+  return { ray0: wedge.start, ray1: wedge.end, sweep: wedge.sweep, normal: N, sector: wedge.index, flip: wedge.flip, kind: want };
+}
+
+/** Degrees printed on this arc. Acute and its opposite share a value; so do the two supplements. */
+export function arcDegrees(raw: number, kind: AnglePictureKind): number {
+  if (kind === 'supplement') return 180 - raw;
+  if (kind === 'reflex-acute') return 360 - raw;
+  if (kind === 'reflex-supplement') return 180 + raw;
+  return raw;
+}
+
+export function pointOnArc(vertex: Vec3, ray0: Vec3, normal: Vec3, sweep: number, radius: number, t: number): Vec3 {
+  const dir = rotateAround(ray0, normal, sweep * Math.max(0, Math.min(1, t)));
+  return add(vertex, scale(unit(norm(dir) > 1e-12 ? dir : ray0), Math.max(0, radius)));
+}
+
+const ANGLE_T_MIN = -4;
+const ANGLE_T_MAX = 5;
+
+/** Point on the circle, including past either leg. `t` 0 and 1 are the legs; outside that the same arc continues. */
+export function pointOnAnglePath(vertex: Vec3, ray0: Vec3, _ray1: Vec3, normal: Vec3, sweep: number, radius: number, t: number): Vec3 {
+  const dir = rotateAround(ray0, normal, sweep * t);
+  return add(vertex, scale(unit(norm(dir) > 1e-12 ? dir : ray0), Math.max(0, Math.abs(radius))));
+}
+
+/** Slide a handle along the arc. Past a leg, `t` leaves 0..1 and the arc continues on the same circle. */
+export function angleSlide(vertex: Vec3, ray0: Vec3, _ray1: Vec3, normal: Vec3, sweep: number, _radius: number, hit: Vec3): number {
+  const N = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  const rel = sub(hit, vertex);
+  const inP = sub(rel, scale(N, dot(rel, N)));
+  const ang = dirAngle(inP, ray0, N);
+  const sw = Math.max(sweep, 1e-4);
+  let t: number;
+  if (ang <= sw) t = ang / sw;
+  else {
+    const before = TAU - ang;
+    const after = ang - sw;
+    t = before < after ? -before / sw : 1 + after / sw;
+  }
+  return Math.max(ANGLE_T_MIN, Math.min(ANGLE_T_MAX, t));
+}
+
+function alongOf(dir: Vec3, ray0: Vec3, normal: Vec3, sweep: number): number {
+  let rel = dirAngle(dir, ray0, normal);
+  if (rel > sweep) rel = (TAU - rel) < (rel - sweep) ? 0 : sweep;
+  return Math.max(0.02, Math.min(0.98, rel / Math.max(sweep, 1e-3)));
+}
+
+export interface AngleFollow {
+  sector: SectorIndex;
+  flip: boolean;
+  labelAlong: number;
+  radius: number;
+  kind: AnglePictureKind;
+  sweep: number;
+}
+
+/**
+ * Put the arc in the wedge under the pointer without changing the angle type.
+ * Acute stays acute, including the opposite vertical angle. 360−x stays on its reflex.
+ */
+export function followAngleLabel(
+  legA: Vec3, legB: Vec3, normal: Vec3, vertex: Vec3, hit: Vec3,
+  variant: AngleVariant, flip: boolean, sector: number | null | undefined,
+): AngleFollow {
+  const sectors = angleSectors(legA, legB, normal);
+  const N = unit(norm(normal) > 1e-12 ? normal : [0, 0, 1]);
+  const radius = norm(sub(hit, vertex));
+  const dir = sub(hit, vertex);
+  if (variant === 'explement') {
+    const family: 'acute' | 'supplement' = flip ? 'supplement' : 'acute';
+    const pool = sectors.filter((s) => s.variant === family);
+    let best = pool[0] ?? sectors[0];
+    let bestD = Infinity;
+    for (const w of pool) {
+      const sweep = Math.max(1e-3, TAU - w.sweep);
+      const mid = rotateAround(w.end, N, sweep / 2);
+      const u = norm(dir) > 1e-8 ? unit(dir) : mid;
+      const d = Math.acos(Math.min(1, Math.max(-1, dot(u, unit(mid)))));
+      if (d < bestD) { bestD = d; best = w; }
+    }
+    const sweep = Math.max(1e-3, TAU - best.sweep);
+    return { sector: best.index, flip, labelAlong: alongOf(dir, best.end, N, sweep), radius, kind: family === 'acute' ? 'reflex-acute' : 'reflex-supplement', sweep };
+  }
+  const want: 'acute' | 'supplement' = variant === 'supplement' ? 'supplement' : 'acute';
+  const hitSec = sectorContaining(sectors, dir, N, legA);
+  const wedge = hitSec.variant === want ? hitSec : (sector != null && sectorByIndex(sectors, sector).variant === want ? sectorByIndex(sectors, sector) : sectorMatching(sectors, want, flip));
+  return { sector: wedge.index, flip: wedge.flip, labelAlong: alongOf(dir, wedge.start, N, wedge.sweep), radius, kind: want, sweep: wedge.sweep };
 }

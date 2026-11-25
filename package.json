@@ -1,11 +1,12 @@
 {
   "name": "metrology-web",
-  "version": "2026.0.66",
-  "description": "",
+  "version": "2026.0.77",
+  "description": "Eye of Torus",
   "main": "index.js",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:offline": "node scripts/build-offline.mjs",
     "test": "vitest run",
     "preview": "vite preview --port 8080",
     "i18n": "node scripts/i18n-extract.mjs"

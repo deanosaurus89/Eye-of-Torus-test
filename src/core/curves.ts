@@ -3,8 +3,8 @@
 // und daraus resultierende Patch-Aufteilung (Seitenzahl je Patch, 4-seitig bevorzugt).
 import type { MeshData } from './mesh';
 import type { Vec3 } from './linalg';
-import { MeshBVH } from 'three-mesh-bvh';
-import * as THREE from 'three';
+import type { MeshBVH } from 'three-mesh-bvh/src/core/MeshBVH.js';
+import { Vector3 } from 'three';
 import { buildBVH } from './polyedit';
 
 export type CurveKind = 'Kante' | 'Tangente' | 'Übergang' | 'Benutzer' | 'Vorschlag';
@@ -139,7 +139,7 @@ export function makeCurve(g: EdgeGraph, bvh: MeshBVH, chain: number[], kind: Cur
   const P = g.m.positions; const pts: Vec3[] = chain.map((v) => [P[3 * v], P[3 * v + 1], P[3 * v + 2]]);
   const len = chainLen(g, chain);
   const ctrl = fitBSpline(pts, Math.max(4, Math.min(40, Math.round(len / (6 * g.el)))), 1e-3);
-  const ns = Math.max(8, Math.min(400, Math.round(len / (0.5 * g.el)))); const out: Vec3[] = []; const q = new THREE.Vector3(), tg: any = {};
+  const ns = Math.max(8, Math.min(400, Math.round(len / (0.5 * g.el)))); const out: Vec3[] = []; const q = new Vector3(), tg: any = {};
   for (let i = 0; i <= ns; i++) { const p = evalBSpline(ctrl, i / ns); q.set(p[0], p[1], p[2]); const h = bvh.closestPointToPoint(q, tg); out.push(h ? [h.point.x, h.point.y, h.point.z] : p); }
   let sl = 0; for (let i = 1; i < out.length; i++) sl += Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1], out[i][2] - out[i - 1][2]);
   return { kind, chain, closed, ctrl, pts: out, length: sl || len };
@@ -367,7 +367,7 @@ function multiPath(g: EdgeGraph, src: number[], dst: Set<number>, allow: (u: num
 
 /** Kurve aus (bearbeiteten) Kontrollpunkten: B-Spline abtasten, auf das Netz legen, Kantenkette neu bestimmen. */
 export function curveFromCtrl(g: EdgeGraph, bvh: MeshBVH, ctrl: Vec3[], kind: CurveKind, closed = false): CurveData {
-  const q = new THREE.Vector3(), tg: any = {}; const F = g.m.indices, P = g.m.positions;
+  const q = new Vector3(), tg: any = {}; const F = g.m.indices, P = g.m.positions;
   // Kontrollpunkte selbst aufs Netz
   const C = ctrl.map((p) => { q.set(p[0], p[1], p[2]); const h = bvh.closestPointToPoint(q, tg); return (h ? [h.point.x, h.point.y, h.point.z] : p) as Vec3; });
   let est = 0; for (let i = 1; i < C.length; i++) est += Math.hypot(C[i][0] - C[i - 1][0], C[i][1] - C[i - 1][1], C[i][2] - C[i - 1][2]);

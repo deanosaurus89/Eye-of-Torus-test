@@ -314,8 +314,8 @@ export function toIGES(f: NurbsFit, name = 'Freiformflaeche'): string {
   const line = (s: string, sec: string, n: number) => s.padEnd(72).slice(0, 72) + sec + String(n).padStart(7);
   const wrap = (s: string, w: number) => { const out: string[] = []; let cur = ''; for (const tok of s.split(/(?<=,)/)) { if ((cur + tok).length > w) { out.push(cur); cur = ''; } cur += tok; } if (cur) out.push(cur); return out; };
   const date = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15).replace(/^(\d{8})(\d{6}).*/, '$1.$2');
-  const G = `1H,,1H;,${name.length}H${name},${(name + '.igs').length}H${name}.igs,11HMessWerk 3D,3H1.0,32,38,6,308,15,${name.length}H${name},1.,2,2HMM,1,0.01,15H${date},1E-06,1000.,4HUser,6HMesswk,11,0,15H${date};`;
-  const out: string[] = [line('MessWerk 3D - B-Spline-Flaechenrueckfuehrung', 'S', 1)];
+  const G = `1H,,1H;,${name.length}H${name},${(name + '.igs').length}H${name}.igs,12HEye of Torus,3H1.0,32,38,6,308,15,${name.length}H${name},1.,2,2HMM,1,0.01,15H${date},1E-06,1000.,4HUser,12HEye of Torus,11,0,15H${date};`;
+  const out: string[] = [line('Eye of Torus - B-spline surface', 'S', 1)];
   wrap(G, 72).forEach((s, i) => out.push(line(s, 'G', i + 1)));
   const D: string[] = [], P: string[] = []; let pLine = 1;
   ents.forEach((e, k) => {
@@ -358,7 +358,7 @@ export function toSTEP(f: NurbsFit, name = 'Freiformflaeche'): string {
   const pds = e(`PRODUCT_DEFINITION_SHAPE('','',#${pd})`);
   e(`SHAPE_DEFINITION_REPRESENTATION(#${pds},#${rep})`);
   const d = new Date().toISOString().slice(0, 19);
-  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('MessWerk 3D B-Spline-Flaechenrueckfuehrung'),'2;1');\nFILE_NAME('${name}.stp','${d}',(''),(''),'MessWerk 3D','MessWerk 3D','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n${L.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
+  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Eye of Torus B-spline surface'),'2;1');\nFILE_NAME('${name}.stp','${d}',(''),(''),'Eye of Torus','Eye of Torus','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n${L.join('\n')}\nENDSEC;\nEND-ISO-10303-21;\n`;
 }
 export function toJSON(f: NurbsFit) {
   const S = f.surface;

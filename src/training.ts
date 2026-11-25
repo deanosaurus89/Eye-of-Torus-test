@@ -32,7 +32,7 @@ export class Tour {
   private busy = false; private showList = false;
   /** Schritte < k, deren Ergebnis fehlt, automatisch ausführen (z. B. Beispiel laden, Merkmal erzeugen, Bezug zuweisen). */
   async ensureUpTo(k: number) {
-    for (let i = 0; i < k; i++) { const s = this.steps[i]; if (s.auto && !(s.check?.() ?? true)) { this.status(`Automatisch: ${s.title} …`); try { await s.auto(); } catch (e) { console.warn('Training auto', e); } } }
+    for (let i = 0; i < k; i++) { const s = this.steps[i]; if (s.auto && !(s.check?.() ?? true)) { this.status(`Automatic: ${s.title} …`); try { await s.auto(); } catch (e) { console.warn('Training auto', e); } } }
   }
   async skip() { if (this.busy) return; this.busy = true; try { await this.ensureUpTo(this.idx + 1); } finally { this.busy = false; } if (this.idx < this.steps.length - 1) this.go(this.idx + 1); else this.render(); }
   async jump(k: number) { if (this.busy) return; this.busy = true; this.showList = false; try { if (k > this.idx) await this.ensureUpTo(k); } finally { this.busy = false; } this.go(k); }
@@ -48,14 +48,14 @@ export class Tour {
   private ok() { const s = this.steps[this.idx]; return !s.check || s.check(); }
   private render() {
     const s = this.steps[this.idx], last = this.idx === this.steps.length - 1, ok = this.ok();
-    this.card.innerHTML = `<div class="tc-head"><span class="tc-badge">🎓 ${esc(this.name)}</span><span class="tc-n">Schritt ${this.idx + 1}/${this.steps.length}</span>
-      <button class="tc-x" title="Training beenden">✕</button></div>
+    this.card.innerHTML = `<div class="tc-head"><span class="tc-badge">🎓 ${esc(this.name)}</span><span class="tc-n">Step ${this.idx + 1}/${this.steps.length}</span>
+      <button class="tc-x" title="End training">✕</button></div>
       <div class="tc-title">${s.title}</div><div class="tc-text">${s.text}</div>
-      ${s.check ? `<div class="tc-state ${ok ? 'ok' : ''}">${ok ? '✔ Erledigt' : '… warte auf deine Aktion'}</div>` : ''}
-      <div class="tc-btns"><button class="btn" id="tc-back" ${this.idx === 0 ? 'disabled' : ''}>◀ Zurück</button>
-      <button class="btn" id="tc-list" title="Schrittliste">☰ Schritte</button>
+      ${s.check ? `<div class="tc-state ${ok ? 'ok' : ''}">${ok ? '✔ Done' : '… waiting for you'}</div>` : ''}
+      <div class="tc-btns"><button class="btn" id="tc-back" ${this.idx === 0 ? 'disabled' : ''}>◀ Back</button>
+      <button class="btn" id="tc-list" title="Step list">☰ Steps</button>
       ${!ok && !last ? `<button class="btn" id="tc-skip" title="Skip step – the result is created automatically">Skip ⏭</button>` : ''}
-      <button class="btn primary" id="tc-next" ${ok ? '' : 'disabled'}>${last ? 'Fertig' : 'Weiter ▶'}</button></div>
+      <button class="btn primary" id="tc-next" ${ok ? '' : 'disabled'}>${last ? 'Finish' : 'Next ▶'}</button></div>
       ${this.showList ? `<ol class="tc-list">${this.steps.map((x, i) => `<li><button data-i="${i}" class="${i === this.idx ? 'cur' : ''} ${x.check && x.check() ? 'done' : ''}">${i + 1}. ${x.title}</button></li>`).join('')}</ol>` : ''}`;
     this.card.dataset.step = String(this.idx);
     this.card.querySelector<HTMLButtonElement>('.tc-x')!.onclick = () => this.end();

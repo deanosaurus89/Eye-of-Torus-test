@@ -4,13 +4,13 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 let BASE = process.argv[2] && process.argv[2] !== '-' ? process.argv[2] : null, srv = null;
-if (!BASE) { BASE = 'http://localhost:8770/'; srv = spawn('npx', ['serve', '-l', '8770', 'public'], { stdio: 'ignore' }); await sleep(2500); }
+if (!BASE) { BASE = 'http://localhost:8770/'; srv = spawn('npx', ['serve', '-l', '8770', 'e2e'], { stdio: 'ignore' }); await sleep(2500); }
 const browser = await chromium.launch({ channel: 'chrome' });
 const fail = (m) => { console.error('FEHLER:', m); process.exitCode = 1; };
 for (const v of [{ name: 'desktop', viewport: { width: 1400, height: 900 } }, { name: 'iphone', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]) {
   const ctx = await browser.newContext(v), page = await ctx.newPage(), errors = []; page.on('pageerror', (e) => errors.push(String(e)));
   await page.route('**/version.json', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: '2026.0.40', rev: 'test' }) }));
-  await page.goto(BASE + 'test.html'); await sleep(800);
+  await page.goto(BASE + 'test-checklist.html'); await sleep(800);
   const r = await page.evaluate(async () => { const w = (ms) => new Promise((r) => setTimeout(r, ms)); localStorage.clear();
     const p1 = [...document.querySelectorAll('.it[data-grp="p1"]')], av = p1.filter((e) => !e.classList.contains('unavail')).map((e) => e.dataset.id);
     const closed = !document.querySelector('#arch').open && !document.querySelector('#tolsec').open;

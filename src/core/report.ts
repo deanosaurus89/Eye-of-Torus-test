@@ -70,24 +70,24 @@ export function reportTablesHTML(r: Report): string {
   return `<h2>${esc(r.name)}</h2><p class="meta">Created: ${esc(r.created)} · File: ${esc(r.source)} · ${r.features.length} features · ${r.controls.length} controls
     (<span class="io">${r.io} OK</span>, <span class="nio">${r.nio} NOK</span>)</p>
   <h3>Features</h3><table><thead><tr><th>Name</th><th>Type</th><th>X</th><th>Y</th><th>Z</th><th>Size</th><th>Form</th><th>RMS</th><th>Points</th></tr></thead><tbody>
-  ${r.features.map((f) => `<tr><td>${esc(f.name)}${f.aux ? `<div class="aux">${esc(f.aux)}</div>` : ''}</td><td>${f.type}</td><td class="n">${n(f.x, 3)}</td><td class="n">${n(f.y, 3)}</td><td class="n">${n(f.z, 3)}</td>
-    <td class="n">${esc(f.size)}</td><td class="n">${f.form == null ? '' : `${f.formName} ${n(f.form)}`}</td><td class="n">${n(f.rms)}</td><td class="n">${f.points}</td></tr>`).join('')}
+  ${r.features.map((f) => `<tr><td>${esc(f.name)}${f.aux ? `<div class="aux">${esc(f.aux)}</div>` : ''}</td><td>${esc(f.type)}</td><td class="n">${n(f.x, 3)}</td><td class="n">${n(f.y, 3)}</td><td class="n">${n(f.z, 3)}</td>
+    <td class="n">${esc(f.size)}</td><td class="n">${f.form == null ? '' : `${esc(f.formName)} ${n(f.form)}`}</td><td class="n">${n(f.rms)}</td><td class="n">${f.points}</td></tr>`).join('')}
   </tbody></table>
   <h3>Controls</h3><table><thead><tr><th>Feature</th><th>Control</th><th>Nominal</th><th>Actual</th><th>Dev.</th><th>Tol +</th><th>Tol −</th>${r.tolCol ? '<th>Tol. source</th>' : ''}<th>Status</th></tr></thead><tbody>
   ${r.controls.length ? r.controls.map((c) => `<tr><td>${esc(c.feature)}</td><td>${esc(c.control)}</td><td class="n">${n(c.nominal)}</td><td class="n">${n(c.measured)}</td>
-    <td class="n ${c.status}">${n(c.deviation)}</td><td class="n">${n(c.tolUp)}</td><td class="n">${n(c.tolLo)}</td>${r.tolCol ? `<td class="src">${esc(c.tolSrc ?? '')}</td>` : ''}<td><span class="st ${c.status === '—' ? 'none' : c.status}">${statusText(c.status)}</span></td></tr>`).join('')
+    <td class="n ${esc(c.status)}">${n(c.deviation)}</td><td class="n">${n(c.tolUp)}</td><td class="n">${n(c.tolLo)}</td>${r.tolCol ? `<td class="src">${esc(c.tolSrc ?? '')}</td>` : ''}<td><span class="st ${c.status === '—' ? 'none' : esc(c.status)}">${esc(statusText(c.status))}</span></td></tr>`).join('')
     : `<tr><td colspan="${r.tolCol ? 9 : 8}">No controls selected.</td></tr>`}
   </tbody></table>
   ${r.views?.length ? `<h3>Dimension views</h3><table><thead><tr><th>Name</th><th>Features</th></tr></thead><tbody>${r.views.map((v) => `<tr><td>${esc(v.name)}</td><td>${esc(v.features)}</td></tr>`).join('')}</tbody></table>` : ''}`;
 }
 
 export function reportHTML(r: Report): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(r.name)} – MessWerk 3D</title><style>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(r.name)} – Eye of Torus</title><style>
   body{font-family:"Segoe UI",system-ui,sans-serif;font-size:12px;color:#1d2833;margin:18px}
   h2{margin:0 0 4px}h3{margin:16px 0 6px}.meta{color:#55626f}table{border-collapse:collapse;width:100%}
   th,td{border:1px solid #c9d0d8;padding:3px 6px;text-align:left}th{background:#eef2f6}td.n{text-align:right;font-variant-numeric:tabular-nums}
   .io{color:#1a9b3c}.nio{color:#d32f2f}td.IO{color:#1a9b3c;font-weight:600}td.NIO{color:#d32f2f;font-weight:600}
   .st{color:#fff;border-radius:3px;padding:1px 6px;font-weight:600}.st.IO{background:#1a9b3c}.st.NIO{background:#d32f2f}.st.none{background:#9aa5b1}
   .aux{color:#55626f;font-size:11px}@media print{body{margin:8mm}}</style></head><body>
-  <div style="font-weight:600;color:#1f5fa8">◆ MessWerk 3D – Inspection report</div>${reportTablesHTML(r)}</body></html>`;
+  <div style="font-weight:600;color:#1f5fa8">◆ Eye of Torus – Inspection report</div>${reportTablesHTML(r)}</body></html>`;
 }

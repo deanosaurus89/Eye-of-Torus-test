@@ -1,4 +1,4 @@
-// CAD-Worker: OpenCascade (WASM, ~50 MB, gzip ~14 MB) wird erst beim ersten CAD-Import geladen.
+// CAD worker. OpenCascade (glue + wasm) is loaded from this app on the first CAD import, trim, retess or export.
 import * as C from './cad/occcore';
 import type { TrimOp } from './cad/occcore';
 import type { TessTol } from './cad/tesspolicy';
@@ -11,10 +11,19 @@ export type CadReq =
 
 let oc: any = null, orig: any[] = [], shape: any = null, diag = 100;
 const cache = new Map<number, { key: string; shape: any; area: number }>();
+const OC_FAIL = 'OpenCascade could not be loaded. Reload the page and try the CAD import again.';
 async function getOC() {
   if (oc) return oc;
-  const [{ default: mainJS }, { default: wasmUrl }] = await Promise.all([import('opencascade.js/dist/opencascade.full.js' as any), import('opencascade.js/dist/opencascade.full.wasm?url' as any)]);
-  oc = await new mainJS({ locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p) });
+  try {
+    const [{ default: mainJS }, { default: wasmUrl }] = await Promise.all([
+      import('opencascade.js/dist/opencascade.full.js' as any),
+      import('opencascade.js/dist/opencascade.full.wasm?url' as any),
+    ]);
+    oc = await new mainJS({ locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p) });
+  } catch {
+    oc = null;
+    throw new Error(OC_FAIL);
+  }
   return oc;
 }
 const post = (m: any, tr: Transferable[] = []) => (self as any).postMessage(m, tr);
@@ -60,8 +69,8 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: CadReq }>) => {
       r = { changed, errors };
     } else {
       const o = oc; const list = req.faces.map((i) => cache.get(i)?.shape ?? orig[i]);
-      prog(`${req.fmt === 'step' ? 'STEP' : 'IGES'} schreiben …`, { step: 1, steps: 2 }); const bytes = C.writeCAD(o, list, req.fmt);
-      prog('Prüfung: wieder einlesen …', { step: 2, steps: 2 });
+      prog(`Writing ${req.fmt === 'step' ? 'STEP' : 'IGES'} …`, { step: 1, steps: 2 }); const bytes = C.writeCAD(o, list, req.fmt);
+      prog('Check: reading the file back …', { step: 2, steps: 2 });
       // Prüfung: wieder einlesen, Fläche und Gültigkeit vergleichen
       const back = C.readCAD(o, bytes, req.fmt === 'step' ? 'x.stp' : 'x.igs');
       const want = list.reduce((s, x) => s + C.area(o, x), 0), got = C.area(o, back);

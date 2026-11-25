@@ -136,7 +136,7 @@ import { MW } from './mw';
 
 
 
-MW.peReset = function peReset() { MW.pe.undo = []; MW.pe.edits = []; MW.pe.dev = null; MW.pe.devStats = null; MW.pe.cmp = false; MW.pe.origTris = 0; MW.pe.live = ''; }
+MW.peReset = function peReset() { MW.pe.undo = []; MW.pe.edits = []; MW.pe.changed = false; MW.pe.dev = null; MW.pe.devStats = null; MW.pe.cmp = false; MW.pe.origTris = 0; MW.pe.live = ''; }
 
 MW.curMesh = function curMesh() { const m = MW.meshArrays(); return { positions: m.positions.slice(), indices: m.indices.slice() }; }
 
@@ -147,8 +147,8 @@ MW.renderPolyRibbon = function renderPolyRibbon() {
   document.querySelectorAll<HTMLButtonElement>('[data-pe]').forEach((b) => b.classList.toggle('on', MW.pe.tool === b.dataset.pe));
   MW.$('#btn-curve-draw').classList.toggle('on', MW.pe.tool === 'curve'); MW.$('#btn-curve-layout').classList.toggle('on', MW.state.showLayout);
   MW.$('#btn-pe-cmp').classList.toggle('on', MW.pe.cmp);
-  document.querySelectorAll<HTMLButtonElement>('#q-undo, #q-undo-p').forEach((b) => (b.disabled = !MW.pe.undo.length));
-  (MW.$('#btn-pe-reset') as HTMLButtonElement).disabled = !MW.pe.undo.length;
+  MW.syncHistButtons();
+  (MW.$('#btn-pe-reset') as HTMLButtonElement).disabled = !MW.pe.changed;
   const i = MW.$('#pe-info'); if (i) i.textContent = MW.pe.edits.length ? `${MW.pe.edits.length} ${tt('edit(s)')} · ${MW.state.data?.triCount.toLocaleString('en-US')} ${tt('triangles')}` : tt('Original');
 }
 
@@ -197,7 +197,7 @@ MW.renderPolyDialog = function renderPolyDialog(d: HTMLElement) {
     <div class="row"><button class="btn ${MW.pe.cmp ? 'on' : ''}" id="pe-cmp">◐ ${MW.pe.cmp ? tt('Color comparison to original: on') : tt('Color comparison to original: off')}</button></div>
     ${MW.pe.cmp && MW.pe.devStats ? `<div class="row"><span class="note">${tt('Deviation to original')}: +${MW.pe.devStats.maxPos.toFixed(4)} / ${MW.pe.devStats.maxNeg.toFixed(4)} mm</span></div>
       <div class="row"><label>${tt('Color scale ±')}</label><input type="number" id="pe-scale" value="${MW.pe.scale || ''}" placeholder="auto ${MW.peScale().toFixed(3)}" min="0" step="0.001" inputmode="decimal"><span class="unit">mm</span></div>` : ''}
-    <div class="row"><button class="btn" id="pe-undo" ${MW.pe.undo.length ? '' : 'disabled'}>↶ ${tt('Undo')}</button><button class="btn" id="pe-reset" ${MW.pe.undo.length ? '' : 'disabled'}>⟲ ${tt('Original')}</button><button class="btn" id="pe-exit">${tt('Close')}</button></div>
+    <div class="row"><button class="btn" id="pe-undo" ${MW.canUndo() ? '' : 'disabled'}>↶ ${tt('Undo')}</button><button class="btn" id="pe-reset" ${MW.pe.changed ? '' : 'disabled'}>⟲ ${tt('Original')}</button><button class="btn" id="pe-exit">${tt('Close')}</button></div>
     ${MW.pe.edits.length ? `<p class="note">${tt('History')}: ${MW.pe.edits.join(' → ')}</p>` : ''}
     <p class="note">${tt('Features are kept; their points are transferred to the edited mesh. Refit actual values in the properties if needed.')}</p>`;
   if (t === 'reduce' || t === 'subdiv') MW.bindTol(d, 'pe-tol', (v) => (MW.pe.tol = v));
@@ -263,7 +263,7 @@ MW.pePaint = async function pePaint(h: Hit) {
     const cam = MW.viewer.camera.position, f = [cam.x - h.point[0], cam.y - h.point[1], cam.z - h.point[2]], l = Math.hypot(f[0], f[1], f[2]) || 1;
     const r = await MW.engine.call<any>({ op: 'brush', center: h.point, radius: MW.pe.radius, facing: [f[0] / l, f[1] / l, f[2] / l] });
     const st = MW.peStroke[MW.peStroke.length - 1] ?? [];
-    for (const v of r.indices as Uint32Array) {
+    for (const v of MW.viewer.visibleOf(r.indices as Uint32Array)) {
       if (!MW.pePaintErase && !MW.peMask[v]) { MW.peMask[v] = 1; MW.peCount++; st.push(v + 1); }
       else if (MW.pePaintErase && MW.peMask[v]) { MW.peMask[v] = 0; MW.peCount--; st.push(-(v + 1)); }
     }
@@ -297,7 +297,7 @@ MW.peErase = async function peErase() {
 
 /** Neues Netz übernehmen: Rückgängig-Stapel, Worker-Netz + Merkmalspunkte umrechnen, Anzeige ohne Kamerasprung, ggf. Farbvergleich neu. */
 MW.applyEditedMesh = async function applyEditedMesh(positions: Float32Array, indices: Uint32Array, label: string | null, pushUndo = true) {
-  if (pushUndo) { MW.pe.undo.push({ ...MW.curMesh(), label: label ?? '' }); if (MW.pe.undo.length > 8) MW.pe.undo.shift(); }
+  if (pushUndo) { MW.checkpoint(label || tt('Edit mesh'), true); MW.pe.changed = true; }
   if (!MW.pe.origTris) MW.pe.origTris = MW.state.data!.triCount;
   const lists: (Uint32Array | null)[] = [];
   for (const f of MW.state.features) lists.push(f.indices ?? null, f.auxIndices ?? null, f.src ?? null, f.frozenIdx ?? null);
@@ -335,15 +335,12 @@ MW.peToggleCompare = async function peToggleCompare() {
   if (MW.pe.cmp && MW.pe.devStats) MW.status(tt('Color comparison to original: max. +{0} / {1} mm', MW.pe.devStats.maxPos.toFixed(4), MW.pe.devStats.maxNeg.toFixed(4)));
 }
 
-MW.peUndo = async function peUndo() {
-  const u = MW.pe.undo.pop(); if (!u) { MW.toast('Nothing to undo.'); return; }
-  await MW.applyEditedMesh(u.positions, u.indices, null, false); MW.toast(tt('Edit undone.'));
-}
+MW.peUndo = async function peUndo() { await MW.historyUndo(); }
 
 MW.peResetOriginal = async function peResetOriginal() {
-  if (!MW.pe.undo.length) return;
+  if (!MW.pe.changed) return;
   const o = await MW.busy(MW.engine.call<any>({ op: 'getOriginal' }));
-  MW.pe.undo = []; await MW.applyEditedMesh(o.positions, o.indices, null, false); MW.pe.edits = []; MW.pe.origTris = 0; MW.renderAll();
+  await MW.applyEditedMesh(o.positions, o.indices, tt('Restore original mesh'), true); MW.pe.changed = false; MW.pe.edits = []; MW.pe.origTris = 0; MW.renderAll();
   MW.toast(tt('Original polygon model restored.'));
 }
 

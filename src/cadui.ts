@@ -12,6 +12,7 @@ import { SURFACE_HIGHLIGHT } from './core/nominalui';
 import { materialForOpacity } from './core/cadview';
 import { resolveTess, type TessTol } from './cad/tesspolicy';
 import { assignMwApp } from './app/appapi';
+const OFFLINE_CAD_NOTE = 'CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.';
 
 class CadEngine {
   private w: Worker | null = null; private seq = 0;
@@ -28,7 +29,7 @@ class CadEngine {
     this.pending.clear(); this.w?.terminate(); this.w = null; this.seq = 0;
   }
   call<T = any>(req: CadReq, prog?: (t: string) => void, tr: Transferable[] = []): Promise<T> { if (!this.w) this.make(); const id = ++this.seq;
-    progressBegin(req.op === 'load' ? 'CAD laden' : req.op === 'retess' ? 'CAD tessellate' : req.op === 'apply' ? 'CAD beschneiden' : 'CAD exportieren');
+    progressBegin(req.op === 'load' ? 'Loading CAD' : req.op === 'retess' ? 'CAD tessellate' : req.op === 'apply' ? 'Trimming CAD' : 'Exporting CAD');
     return new Promise<T>((res, rej) => { this.pending.set(id, { res, rej, prog }); this.w!.postMessage({ id, req }, tr); }).finally(progressEnd); }
 }
 
@@ -54,6 +55,17 @@ export const cad = {
 let X: CadCtx; const eng = new CadEngine();
 const group = new THREE.Group(); const overlay = new THREE.Group(); let meshes: THREE.Mesh[] = []; let ghosts: (THREE.Mesh | null)[] = [];
 const ray = new THREE.Raycaster();
+let activeClip: THREE.Plane[] = [];
+function clipMat(mat: THREE.Material | THREE.Material[] | undefined) {
+  const list = Array.isArray(mat) ? mat : mat ? [mat] : [];
+  for (const m of list) m.clippingPlanes = activeClip;
+}
+/** Section planes for every CAD face. Back-face hiding does not apply to CAD. */
+export function cadSetClip(planes: THREE.Plane[]) {
+  activeClip = planes;
+  for (const m of meshes) if (m) { clipMat(m.material); for (const c of m.children) clipMat((c as THREE.Mesh).material); }
+  for (const g of ghosts) if (g) clipMat(g.material);
+}
 
 function geo(t: Tess) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(t.positions, 3)); g.setAttribute('normal', new THREE.BufferAttribute(t.normals, 3)); g.setIndex(new THREE.BufferAttribute(t.indices, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; }
 /** CAD-Kanten (Flächenränder/Knicke) ein/aus. */
@@ -66,10 +78,10 @@ function backTint<M extends THREE.Material>(m: M): M {
 }
 function buildFace(f: CadFace) {
   const old = meshes[f.id]; if (old) { group.remove(old); old.geometry.dispose(); } const og = ghosts[f.id]; if (og) { group.remove(og); og.geometry.dispose(); ghosts[f.id] = null; }
-  const m = new THREE.Mesh(geo(f.res ? f.res.tess : f.tess), backTint(new THREE.MeshStandardMaterial({ color: TYPE_COLOR[f.type], roughness: 0.5, metalness: 0.08, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
+  const m = new THREE.Mesh(geo(f.res ? f.res.tess : f.tess), backTint(new THREE.MeshStandardMaterial({ color: TYPE_COLOR[f.type], roughness: 0.5, metalness: 0.08, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, clippingPlanes: activeClip })));
   m.userData.face = f.id; meshes[f.id] = m; group.add(m);
-  { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 25), new THREE.LineBasicMaterial({ color: 0x23303d })); e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn; m.add(e); }
-  if (f.res) { const g = new THREE.Mesh(geo(f.tess), new THREE.MeshBasicMaterial({ color: 0xe53935, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3 })); g.raycast = () => {}; g.renderOrder = 1; ghosts[f.id] = g; group.add(g); }
+  { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 25), new THREE.LineBasicMaterial({ color: 0x23303d, clippingPlanes: activeClip })); e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn; m.add(e); }
+  if (f.res) { const g = new THREE.Mesh(geo(f.tess), new THREE.MeshBasicMaterial({ color: 0xe53935, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3, clippingPlanes: activeClip })); g.raycast = () => {}; g.renderOrder = 1; ghosts[f.id] = g; group.add(g); }
 }
 let cadOpacity = 1;
 /** Opacity of the CAD model only (1 = opaque). Independent of the polygon model. */
@@ -157,7 +169,8 @@ function outline(kind: 'circle' | 'rect', a: V3, b: V3): V3[] {
 }
 function setRay(x: number, y: number) { const r = X.viewer.renderer.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), X.viewer.camera); }
 function rayHit(x: number, y: number): { id: number; p: V3; dist: number; normal: V3 } | null {
-  setRay(x, y); const h = ray.intersectObjects(meshes.filter((m) => m && m.visible), false)[0];
+  setRay(x, y); const hits = ray.intersectObjects(meshes.filter((m) => m && m.visible), false);
+  const h = hits.find((q) => !X.viewer.pointClipped(q.point.x, q.point.y, q.point.z));
   if (!h) return null;
   const n = h.face?.normal;
   let normal: V3 = n ? [n.x, n.y, n.z] : [0, 0, 1];
@@ -208,6 +221,7 @@ export async function cadRetess(tol: TessTol) {
   cad.busy = false; X.renderDialog();
 }
 export async function cadOpen(file: File) {
+  if (__OFFLINE__) { X.toast(OFFLINE_CAD_NOTE); return; }
   const t0 = performance.now(); cad.busy = true; document.body.classList.add('busy');
   try {
     const bytes = new Uint8Array(await file.arrayBuffer()); const first = !eng.loaded;
@@ -228,7 +242,7 @@ function setTool(t: Tool) {
   if (cad.tool && cad.tool !== 'export' && !cad.sel.size) X.toast('Select face(s) first – then ' + (cad.tool === 'offset' ? 'enter the distance' : 'draw in the view') + '.');
   else if (cad.tool === 'cut') X.toast('Cut line: tap points, “Done” (or double-click), then tap the side to remove.');
   else if (cad.tool === 'circle') X.toast('Island circle: tap center and boundary point.');
-  else if (cad.tool === 'rect') X.toast('Insel Rechteck: zwei Ecken antippen.');
+  else if (cad.tool === 'rect') X.toast('Island rectangle: tap two corners.');
   if (X.isPhone()) X.togglePanel('dialog', cad.tool === 'offset' || cad.tool === 'export');
   X.renderDialog();
 }
@@ -402,7 +416,7 @@ export function initCad(ctx: CadCtx) {
     else if (e.key === 'Enter' && cad.tool === 'cut' && cutStage === 'draw') closeLine(); // same as ✓ / right-click
   }, true);
   const inp = $('#cad-file') as HTMLInputElement; inp.onchange = () => { const f = inp.files?.[0]; if (f) cadOpen(f); inp.value = ''; };
-  document.querySelectorAll<HTMLButtonElement>('[data-cadtool]').forEach((b) => (b.onclick = () => { if (!cad.faces.length) { X.toast('Open a STEP or IGES file first.'); return; } cutStage = 'draw'; setTool(b.dataset.cadtool as Tool); }));
+  document.querySelectorAll<HTMLButtonElement>('[data-cadtool]').forEach((b) => (b.onclick = () => { if (__OFFLINE__) { X.toast(OFFLINE_CAD_NOTE); return; } if (!cad.faces.length) { X.toast('Open a STEP or IGES file first.'); return; } cutStage = 'draw'; setTool(b.dataset.cadtool as Tool); }));
   $('#btn-cad-undo').onclick = () => cadUndo();
   $('#btn-cad-reset').onclick = async () => { if (!cad.ops.length) return; snapshot(); cad.ops = []; await apply(); };
   $('#btn-cad-all').onclick = () => { const all = cad.sel.size < cad.faces.filter((f) => f.visible).length; cad.sel = new Set(all ? cad.faces.filter((f) => f.visible).map((f) => f.id) : []); cadPaint(); X.renderTree(); X.renderDialog(); };

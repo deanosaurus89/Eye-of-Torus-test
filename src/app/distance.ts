@@ -121,7 +121,7 @@ import {
   type PlaneId, type AngleGeom,
 } from '../core/dimplane';
 import {
-  anglePlacementFromHit, angleSectors, dimensionLine, extendLineEnds, freeArcRadius, moveAnchor, moveArc, moveArcAnchor, moveArcValue, moveLine, moveValueAlong, stableSector,
+  anglePlacementFromHit, angleSectors, angleSlide, applyHandleDrag, arcPicture, dimClickDecision, extendLineEnds, freeArcRadius, lineToHandles, moveArc, moveLine, stableSector,
   sectorByIndex, sectorMatching,
   type SectorIndex,
 } from '../core/dimplace';
@@ -268,29 +268,30 @@ MW.dimParents = function dimParents(refs?: number[] | null): [FitResult, FitResu
 }
 
 /** Dimension projected into the stored plane. Witnesses start at the reference points; the drop onto the plane is dashed. */
-MW.dimGeometry = function dimGeometry(fit: FitResult, comp: DimComp, place?: { height?: number; along?: number; plane?: Vec3; planeId?: PlaneId; ext1?: number; ext2?: number; extStart?: number; extEnd?: number } | null, parents?: [FitResult, FitResult] | null) {
+MW.dimGeometry = function dimGeometry(fit: FitResult, comp: DimComp, place?: { height?: number; along?: number; labelAlong?: number; plane?: Vec3; planeId?: PlaneId; ext1?: number; ext2?: number; extStart?: number; extEnd?: number } | null, parents?: [FitResult, FitResult] | null) {
   const { u, L } = MW.dimDir(fit, comp);
   const p1 = fit.p1 ?? fit.center, p2 = fit.p2 ?? [p1[0] + u[0] * L, p1[1] + u[1] * L, p1[2] + u[2] * L];
   const n = place?.plane ?? MW.captureDimPlane(fit, comp, parents ?? null);
   const height = place?.height ?? Math.max(6, Math.abs(L) * 0.18);
-  const along = place?.along ?? 0.5;
+  const anchorT = place?.along ?? 0.5;
+  const labelT = place?.labelAlong ?? anchorT;
   const rad = MW.viewer?.radius || 50;
   const gap = Math.max(0.25, Math.min(Math.abs(L) * 0.035, rad * 0.012));
   const overshoot = Math.max(0.3, gap * 1.15);
   const ref1 = parents ? referencePoint(parents[0], parents[1]) : p1;
   const ref2 = parents ? referencePoint(parents[1], parents[0]) : p2;
-  const g = buildProjectedDim(ref1, ref2, p1, p2, u, L, n, height, along, gap, overshoot);
+  const g = buildProjectedDim(ref1, ref2, p1, p2, u, L, n, height, anchorT, gap, overshoot);
   // Witnesses follow the dimension line. They are not lengthened on their own.
   const w1 = g.w1, w2 = g.w2;
   const span = Math.hypot(g.d2[0] - g.d1[0], g.d2[1] - g.d1[1], g.d2[2] - g.d1[2]);
-  const cover = dimensionLine(along, span);
+  const cover = lineToHandles(labelT, anchorT, span);
   const [draw1, draw2] = extendLineEnds(g.d1, g.d2, Math.max(0, place?.extStart ?? 0, cover.extStart), Math.max(0, place?.extEnd ?? 0, cover.extEnd));
   const valueAt: Vec3 = [
-    g.d1[0] + (g.d2[0] - g.d1[0]) * along,
-    g.d1[1] + (g.d2[1] - g.d1[1]) * along,
-    g.d1[2] + (g.d2[2] - g.d1[2]) * along,
+    g.d1[0] + (g.d2[0] - g.d1[0]) * labelT,
+    g.d1[1] + (g.d2[1] - g.d1[1]) * labelT,
+    g.d1[2] + (g.d2[2] - g.d1[2]) * labelT,
   ];
-  return { ...g, w1, w2, draw1, draw2, valueAt, along };
+  return { ...g, w1, w2, draw1, draw2, valueAt, along: labelT };
 }
 
 MW.dimComps = function dimComps(plane: Vec3 | undefined, planeId?: PlaneId | null): DimComp[] {
@@ -333,12 +334,13 @@ MW.showDistanceComp = function showDistanceComp(f: FeatureView, comp: DimComp) {
 };
 
 /** Exactly one angle control, and the arc shows that wedge. */
-MW.showAngleVariant = function showAngleVariant(f: FeatureView, variant: import('../core/anglevar').AngleVariant) {
-  f.ang = { ...(f.ang ?? {}), variant, supplement: variant === 'supplement', sector: undefined };
+MW.showAngleVariant = function showAngleVariant(f: FeatureView, variant: import('../core/anglevar').AngleVariant, reflexOfSupplement = false) {
+  const flip = variant === 'explement' ? !!reflexOfSupplement : false;
+  f.ang = { ...(f.ang ?? {}), variant, supplement: variant === 'supplement', flip, sector: undefined };
 };
 
 MW.syncAngleControl = function syncAngleControl(f: FeatureView, variant: import('../core/anglevar').AngleVariant) {
-  const kind = angleControlOf(variant) as ControlKind;
+  const kind = angleControlOf(variant, !!f.ang?.flip) as ControlKind;
   MW.state.controls = MW.state.controls.filter((c) => !(c.featureIds[0] === f.id && angleVariantOfControl(c.kind) && c.kind !== kind));
   if (!MW.state.controls.some((c) => c.kind === kind && c.featureIds[0] === f.id)) MW.addControl(kind, f.id);
 };
@@ -431,14 +433,14 @@ type DimKind = 'witness' | 'leg' | 'line' | 'arc' | 'anchor' | 'value';
 interface DimGesture {
   kind: DimKind; id: number; which: 0 | 1; hit0: Vec3;
   height0: number; radius0: number; along0: number;
-  ext10: number; ext20: number; extStart0: number; extEnd0: number; leg0: number;
-  grabT: number; side: Vec3; u: Vec3; normal: Vec3; outward: Vec3;
+  ext10: number; ext20: number; extStart0: number; extEnd0: number; leg0: number; labelAlong0: number;
+  grabT: number; side: Vec3; u: Vec3; normal: Vec3; outward: Vec3; sx: number; sy: number;
   vertex: Vec3; legA: Vec3; legB: Vec3; sweep: number; span: number;
-  origin: Vec3; controls: boolean;
+  origin: Vec3; controls: boolean; noted?: boolean;
 }
 MW.dimGesture = null as DimGesture | null;
 
-function dimTarget(id: number): { ang: boolean; fit: FitResult; place: Record<string, unknown> & { comp?: DimComp; height?: number; along?: number; radius?: number; plane?: Vec3; ext1?: number; ext2?: number; extStart?: number; extEnd?: number; leg?: number; sector?: SectorIndex; flip?: boolean; variant?: import('../core/anglevar').AngleVariant; supplement?: boolean; expLock?: boolean }; parents: [FitResult, FitResult] | null } | null {
+function dimTarget(id: number): { ang: boolean; fit: FitResult; place: Record<string, unknown> & { comp?: DimComp; height?: number; along?: number; labelAlong?: number; radius?: number; plane?: Vec3; ext1?: number; ext2?: number; extStart?: number; extEnd?: number; leg?: number; sector?: SectorIndex; flip?: boolean; variant?: import('../core/anglevar').AngleVariant; supplement?: boolean; expLock?: boolean }; parents: [FitResult, FitResult] | null } | null {
   if (id === -1 && MW.state.mode?.kind === 'dist' && MW.state.preview?.fit?.type === 'Abstand') {
     return { ang: false, fit: MW.state.preview.fit, place: MW.state.mode as DimGesture extends never ? never : DistMode, parents: MW.dimParents(MW.state.preview.refs) };
   }
@@ -511,7 +513,8 @@ MW.beginDimGesture = function beginDimGesture(kind: DimKind, id: number, x: numb
   MW.dimGesture = {
     kind, id, which, hit0: hit, height0, radius0: t.place.radius ?? MW.defaultArcRadius(), along0: t.place.along ?? 0.5,
     ext10: t.place.ext1 ?? 0, ext20: t.place.ext2 ?? 0, extStart0: t.place.extStart ?? 0, extEnd0: t.place.extEnd ?? 0,
-    leg0: t.place.leg ?? 0, grabT, side, u, normal, outward, vertex, legA, legB, sweep, span, origin, controls,
+    labelAlong0: t.place.labelAlong ?? t.place.along ?? 0.5,
+    leg0: t.place.leg ?? 0, grabT, side, u, normal, outward, vertex, legA, legB, sweep, span, origin, controls, sx: x, sy: y,
   };
   return true;
 };
@@ -520,6 +523,12 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
   const g = MW.dimGesture;
   const t = g ? dimTarget(g.id) : null;
   if (!g || !t || !MW.viewer) return;
+  if (dimClickDecision(x - g.sx, y - g.sy, true) !== 'move') return;
+  if (!g.noted) {
+    g.noted = true;
+    const label = g.kind === 'anchor' ? tt('Move anchor') : g.kind === 'value' ? tt('Move dimension value') : g.kind === 'arc' ? tt('Move angle arc') : tt('Move dimension');
+    MW.checkpoint(label);
+  }
   let hit = MW.viewer.pointOnPlane(x, y, g.origin, g.normal) as Vec3 | null;
   if (!hit) hit = MW.viewer.pointOnPlane(x, y, g.origin, MW.cameraViewDir()) as Vec3 | null;
   if (!hit) return;
@@ -532,19 +541,24 @@ MW.moveDimGesture = function moveDimGesture(x: number, y: number, alt = false) {
     // A witness is not a separate handle. Pulling it moves the dimension line; the witness follows.
     t.place.height = g.height0 + dot(delta, g.side);
   } else if (g.kind === 'value' && !t.ang) {
-    t.place.height = g.height0 + dot(delta, g.side);
-    t.place.along = moveValueAlong(g.along0, delta, g.u, g.span);
-    const cover = dimensionLine(t.place.along, g.span);
+    const next = applyHandleDrag('value', { along: g.along0, labelAlong: g.labelAlong0, height: g.height0 }, delta, g.u, g.side, g.span);
+    t.place.labelAlong = next.labelAlong;
+    const cover = lineToHandles(next.labelAlong, t.place.along ?? next.labelAlong, g.span);
     t.place.extStart = cover.extStart;
     t.place.extEnd = cover.extEnd;
   } else if (g.kind === 'value') {
-    t.place.radius = moveArc(g.radius0, g.hit0, hit, g.vertex, scene);
-    t.place.along = moveArcValue(g.along0, g.hit0, hit, g.vertex, g.legA, g.normal, g.sweep);
-    if (t.place.along >= 0 && t.place.along <= 1) t.place.leg = undefined;
+    const pic = arcPicture(g.legA, g.legB, g.normal, angleVariantOf(t.place), !!t.place.flip, t.place.sector);
+    const radius = t.place.radius ?? g.radius0;
+    t.place.labelAlong = angleSlide(g.vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, hit);
   } else if (g.kind === 'anchor' && !t.ang) {
-    t.place.along = moveAnchor(g.along0, delta, g.u, g.span);
+    t.place.along = applyHandleDrag('anchor', { along: g.along0, labelAlong: g.labelAlong0, height: g.height0 }, delta, g.u, g.side, g.span).along;
+    const knot = lineToHandles(t.place.labelAlong ?? t.place.along, t.place.along, g.span);
+    t.place.extStart = knot.extStart;
+    t.place.extEnd = knot.extEnd;
   } else if (g.kind === 'anchor') {
-    t.place.along = moveArcAnchor(g.along0, g.hit0, hit, g.vertex, g.legA, g.normal, g.sweep);
+    const pic = arcPicture(g.legA, g.legB, g.normal, angleVariantOf(t.place), !!t.place.flip, t.place.sector);
+    const radius = t.place.radius ?? g.radius0;
+    t.place.along = angleSlide(g.vertex, pic.ray0, pic.ray1, pic.normal, pic.sweep, radius, hit);
   } else if (g.kind === 'arc') {
     // Radius only. The wedge (acute, opposite, 180−x) stays what the dialog stored.
     t.place.radius = moveArc(g.radius0, g.hit0, hit, g.vertex, scene);
@@ -566,10 +580,27 @@ MW.endDimGesture = function endDimGesture() {
   if (g) MW.renderDialog();
 };
 
+/** Pointer released on a dimension. A click creates a ready preview; a drag only moved the handle. */
+MW.finishDimPointer = function finishDimPointer(x: number, y: number) {
+  const g = MW.dimGesture;
+  if (!g) return;
+  const decision = dimClickDecision(x - g.sx, y - g.sy, g.id < 0);
+  MW.endDimGesture();
+  if (decision === 'create') MW.confirmActiveDim();
+};
+
 /** Continue a drag started on the bare value or on a scene handle. The opening call only records the pointer. */
 MW.stepDimGesture = function stepDimGesture(kind: DimKind, id: number, pointer: { x: number; y: number; alt?: boolean }, which: 0 | 1 = 0) {
   if (!MW.dimGesture || MW.dimGesture.id !== id || MW.dimGesture.kind !== kind) { MW.beginDimGesture(kind, id, pointer.x, pointer.y, which); return; }
   MW.moveDimGesture(pointer.x, pointer.y, !!pointer.alt);
+};
+
+/** A click that did not drag creates the distance or the angle. A drag never does. */
+MW.confirmActiveDim = function confirmActiveDim() {
+  const m = MW.state.mode;
+  const distReady = m?.kind === 'dist' && m.a != null && m.b != null && MW.state.preview?.fit.type === 'Abstand';
+  const angReady = m?.kind === 'con' && m.out === 'Winkel' && MW.state.preview?.fit.type === 'Winkel' && m.refs.filter((x) => x != null).length >= 2;
+  if (distReady || angReady) MW.commitPreview();
 };
 
 MW.distSpec = function distSpec(m: DistMode): CtxSpec {
@@ -579,7 +610,7 @@ MW.distSpec = function distSpec(m: DistMode): CtxSpec {
   return {
     title: `${ICON['Abstand 3D']} ${tt('Distance')}`,
     controls: `${chip(0, m.a)}${chip(1, m.b)}${seg}`,
-    stats: p ? `<span class="cp-kv"><small>${tt('Distance')} ${m.comp}</small><b>${MW.fmt(MW.distValue(p.fit, m.comp), 3)} mm</b></span><span class="cp-hint">${tt('Drag the number to move the dimension, including past the witness lines. Witness lines follow the line and are not separate handles. The value is the selected axis in the active coordinate system.')}</span>`
+    stats: p ? `<span class="cp-kv"><small>${tt('Distance')} ${m.comp}</small><b>${MW.fmt(MW.distValue(p.fit, m.comp), 3)} mm</b></span><span class="cp-hint">${tt('Click to create · drag to move label/anchor · Enter')}</span>`
       : `<span class="cp-hint">${m.a == null ? tt('Pick the first feature') : tt('Pick the second feature')}</span>`,
     bind: (el) => {
       el.querySelectorAll<HTMLButtonElement>('[data-comp]').forEach((b) => (b.onclick = () => MW.setDistComp(b.dataset.comp as DimComp)));

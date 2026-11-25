@@ -139,7 +139,7 @@ import { MW } from './mw';
 MW.projectJSON = function projectJSON() {
   const feats = MW.state.features.map((f) => nodeToJSON(f)); // node + ist (runtime point sets go to the index blob)
   return {
-    savedAt: new Date().toISOString(), app: 'MessWerk 3D', featureModel: FEATURE_MODEL,
+    savedAt: new Date().toISOString(), app: 'Eye of Torus', featureModel: FEATURE_MODEL,
     mesh: { name: MW.state.data!.name, vertexCount: MW.state.data!.vertexCount, triCount: MW.state.data!.triCount },
     state: {
       features: feats, controls: MW.state.controls, typeCount: MW.state.typeCount, nextId: MW.state.nextId, nextCtrl: MW.state.nextCtrl, nextReport: MW.state.nextReport,
@@ -170,11 +170,11 @@ MW.saveProject = async function saveProject() {
   const file = new File([bin as BlobPart], name, { type: 'application/octet-stream' });
   const nav = navigator as any;
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) && nav.canShare?.({ files: [file] })) {
-    try { await nav.share({ files: [file], title: name }); MW.markClean(); MW.toast(`✔ ${name} geteilt/gesichert`); return; } catch (e: any) { if (e?.name === 'AbortError') return; }
+    try { await nav.share({ files: [file], title: name }); MW.markClean(); MW.toast(`✔ ${name} shared`); return; } catch (e: any) { if (e?.name === 'AbortError') return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  MW.markClean(); MW.toast(`✔ Projekt gespeichert: ${name} (${(bin.length / 1048576).toFixed(1)} MB)`);
+  MW.markClean(); MW.toast(`✔ Project saved: ${name} (${(bin.length / 1048576).toFixed(1)} MB)`);
 }
 
 /** Existing projects may have several distance or angle controls ticked. Keep the first and show it. */
@@ -188,8 +188,8 @@ MW.migrateDistanceControls = function migrateDistanceControls() {
       const comp = migrated.byFeature.get(f.id);
       if (comp && (f.dim?.comp ?? '3D') !== comp) MW.showDistanceComp(f, comp);
     } else if (f.type === 'Winkel') {
-      const variant = angles.byFeature.get(f.id);
-      if (variant && angleVariantOf(f.ang) !== variant) MW.showAngleVariant(f, variant);
+      const spec = angles.byFeature.get(f.id);
+      if (spec && (angleVariantOf(f.ang) !== spec.variant || !!f.ang?.flip !== spec.flip)) MW.showAngleVariant(f, spec.variant, spec.flip);
     }
   }
 };
@@ -206,13 +206,26 @@ MW.applyProject = async function applyProject(json: any, mesh: { positions: Floa
     MW.state.features = migrateFeatures(st.features, json.featureModel).map((f: any) => { if (f.reex) f.reex = normReex(f.reex);
       f.name = safeName(f.name, 'Feature');
       if (f.datum) f.datum = safeName(f.datum).slice(0, 8);
+      if (f.cons) {
+        if (f.cons.error != null) f.cons.error = safeName(String(f.cons.error));
+        if (typeof f.cons.key === 'string') f.cons.key = safeName(f.cons.key);
+      }
+      if (f.derived) {
+        if (f.derived.error != null) f.derived.error = safeName(String(f.derived.error));
+        if (typeof f.derived.key === 'string') f.derived.key = safeName(f.derived.key);
+      }
+      if (f.aux?.source != null) f.aux.source = safeName(String(f.aux.source));
       f.indices = unpackIndex(idx, 'f' + f.id) ?? new Uint32Array(0); f.auxIndices = unpackIndex(idx, 'a' + f.id); f.src = unpackIndex(idx, 's' + f.id); f.frozenIdx = unpackIndex(idx, 'z' + f.id);
       f.dev = ((d) => (d ? new Float32Array(d.slice().buffer) : undefined))(unpackIndex(idx, 'd' + f.id)); return f; });
     MW.state.controls = st.controls; MW.migrateDistanceControls(); MW.state.typeCount = st.typeCount; MW.state.nextId = st.nextId; MW.state.nextCtrl = st.nextCtrl; MW.state.nextReport = st.nextReport;
-    MW.state.reports = (st.reports ?? []).map((rep: any) => ({ ...rep, name: safeName(rep.name, 'Report') })); MW.state.hidden = new Set(st.hidden ?? []); MW.state.modelVisible = st.modelVisible ?? true;
+    MW.state.reports = (st.reports ?? []).map((rep: any) => ({ ...rep, name: safeName(rep.name, 'Report'), created: safeName(rep.created ?? ''), source: safeName(rep.source ?? '') })); MW.state.hidden = new Set(st.hidden ?? []); MW.state.modelVisible = st.modelVisible ?? true;
     MW.state.labelOffsets = new Map(st.labelOffsets ?? []); MW.state.showLabels = st.showLabels ?? true; MW.state.showPrims = st.showPrims ?? true; MW.state.colorPts = st.colorPts ?? true;
     if (st.opts) { Object.assign(MW.state.opts, st.opts); MW.state.opts.ex.outlierOn = false; MW.state.opts.fill.on = true; MW.state.opts.radius = 0; } (MW.state.opts.ex as any).raw30 = 1; MW.syncGenTolUI(); // ≤ 0.29 projects: outlier filter on by default → off (raw fit at creation)
-    MW.state.csys = (st.csys ?? []).map((c: any) => ({ ...c, name: safeName(c.name, 'CS') })); MW.state.activeCs = st.activeCs ?? null; MW.state.nextCs = st.nextCs ?? MW.state.csys.length + 1; MW.state.showCs = st.showCs ?? true; MW.state.csSel = null; MW.state.csEdit = null;
+    MW.state.csys = (st.csys ?? []).map((c: any) => {
+      const origin = c.origin && typeof c.origin === 'object' ? { ...c.origin } : c.origin;
+      if (origin) for (const a of ['X', 'Y', 'Z']) if (origin[a]?.auto != null) origin[a] = { ...origin[a], auto: safeName(String(origin[a].auto)) };
+      return { ...c, name: safeName(c.name, 'CS'), origin };
+    }); MW.state.activeCs = st.activeCs ?? null; MW.state.nextCs = st.nextCs ?? MW.state.csys.length + 1; MW.state.showCs = st.showCs ?? true; MW.state.csSel = null; MW.state.csEdit = null;
     MW.curvesReset(); MW.state.curves = (st.curves ?? []).map((c: any) => ({ ...c, name: safeName(c.name, 'Curve') })); MW.state.nextCurve = st.nextCurve ?? MW.state.curves.length + 1; MW.state.showLayout = !!st.showLayout;
     MW.state.dimViews = (st.dimViews ?? []).map((v: any) => ({ ...v, name: safeName(v.name, 'View') })); MW.state.nextDimView = st.nextDimView ?? MW.state.dimViews.reduce((m: number, v: { id: number }) => Math.max(m, v.id + 1), 1);
     if (MW.state.curves.length) MW.updateLayout();
@@ -222,6 +235,7 @@ MW.applyProject = async function applyProject(json: any, mesh: { positions: Floa
     MW.renderAll();
     if (st.camera) MW.viewer.setCamera(st.camera);
   } finally { MW.restoring = false; }
+  MW.historyClear();
   MW.markClean(); MW.scheduleAutosave();
 }
 
@@ -246,7 +260,7 @@ MW.scheduleAutosave = function scheduleAutosave() {
     try {
       const b = MW.featureIndexBlob();
       await idbSet('project', { meshKey: MW.meshKey, savedAt: new Date().toISOString(), json: MW.projectJSON(), idxOffsets: b.offsets, idxData: b.data, features: MW.state.features.length });
-      MW.$('#autosave').textContent = 'Autosave ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      MW.$('#autosave').textContent = 'Autosave ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     } catch (e) { console.warn('Autosave failed', e); }
   }, 1500);
 }
@@ -256,5 +270,5 @@ MW.restoreLast = async function restoreLast() {
   if (!p || !m || p.meshKey !== m.key) { MW.toast('No saved project found.'); return; }
   await MW.applyProject(p.json, { positions: m.positions, indices: m.indices }, { offsets: p.idxOffsets, data: p.idxData });
   MW.$('#restore-bar').classList.add('hidden');
-  MW.toast(`✔ Letztes Projekt wiederhergestellt (${p.features} Merkmale)`);
+  MW.toast(`✔ Last project restored (${p.features} features)`);
 }

@@ -1,4 +1,4 @@
-MessWerk 3D 2026.0.60 — local test
+Eye of Torus 2026.0.60 — local test
 Commit: 92b8b888f9a4bf7e2dfc40738afbf440dfd2685f
 Branch: cursor/dim-placement-060-6fc2 (PR #17)
 

@@ -34,10 +34,10 @@ export function writeProject(json: any, mesh: ProjectBinary, idx: IndexBlob): Ui
 
 export function readProject(data: Uint8Array): { json: any; mesh: ProjectBinary; idx: IndexBlob } {
   const z = safeUnzip(data, 'Project');
-  if (!z['project.json']) throw new Error('Not a MessWerk 3D project file (project.json missing)');
+  if (!z['project.json']) throw new Error('Not an Eye of Torus project file (project.json missing)');
   const json = JSON.parse(strFromU8(z['project.json']));
-  if (json.format !== FORMAT) throw new Error('Unbekanntes Dateiformat');
-  if (json.version > VERSION) throw new Error(`Projektversion ${json.version} ist neuer als diese App`);
+  if (json.format !== FORMAT) throw new Error('Unknown project format');
+  if (json.version > VERSION) throw new Error(`Project version ${json.version} is newer than this app`);
   return {
     json,
     mesh: { positions: new Float32Array(aligned(z['mesh/positions.f32'])), indices: new Uint32Array(aligned(z['mesh/indices.u32'])) },

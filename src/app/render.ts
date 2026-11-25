@@ -118,7 +118,7 @@ import { Tour, TourStep } from '../training';
 import { type Vec3, sub, scale, dot, norm, add, basis, cross, unit } from '../core/linalg';
 
 import type { LabelSpec } from '../overlay';
-import { angleOfVariant, angleVariantLabel, angleVariantOf, angleVariantOfControl } from '../core/anglevar';
+import { angleOfVariant, angleVariantLabel, angleVariantOf, angleVariantOfControl, displayedAngle } from '../core/anglevar';
 import { esc, safeName } from '../core/html';
 import { annotationPointCount } from '../core/labelpts';
 import { applyAngleFrame, placementAfterPlaneChange, planeNormal, proposePrincipalPlane, type PlaneId } from '../core/dimplane';
@@ -143,7 +143,7 @@ import { MW } from './mw';
 MW.refreshProps = function refreshProps() { const el = document.getElementById('props-dlg'), b = el?.querySelector('#props-body'); if (!el || !b) return;
   const f = MW.state.features.find((x) => x.id === +el.dataset.fid!); if (!f?.measured && !f?.soll?.fit) { el.remove(); return; } const h = MW.propertiesHTML(f); if (b.innerHTML !== h) b.innerHTML = h; }
 
-MW.renderAll = function renderAll() { MW.refreshProps(); (document.getElementById('btn-props') as HTMLButtonElement | null)?.toggleAttribute('disabled', !MW.csSelected() && (MW.state.sel.length !== 1 || !MW.state.features.some((x) => x.id === MW.state.sel[0]))); (document.getElementById('btn-delete-feat') as HTMLButtonElement | null)?.toggleAttribute('disabled', !MW.csSelected() && !MW.state.sel.length && MW.state.selControl == null); if (document.getElementById('cs-ind')) MW.renderCsIndicator(); MW.renderModeBar(); MW.renderRibbon(); MW.renderTree(); MW.renderDialog(); MW.renderTable(); MW.renderScene(); MW.renderHint(); MW.renderReport(); MW.scheduleAutosave(); }
+MW.renderAll = function renderAll() { MW.showRecognised(); MW.refreshProps(); (document.getElementById('btn-props') as HTMLButtonElement | null)?.toggleAttribute('disabled', !MW.csSelected() && (MW.state.sel.length !== 1 || !MW.state.features.some((x) => x.id === MW.state.sel[0]))); (document.getElementById('btn-delete-feat') as HTMLButtonElement | null)?.toggleAttribute('disabled', !MW.csSelected() && !MW.state.sel.length && MW.state.selControl == null); if (document.getElementById('cs-ind')) MW.renderCsIndicator(); MW.renderModeBar(); MW.renderRibbon(); MW.renderTree(); MW.renderDialog(); MW.renderTable(); MW.renderScene(); MW.renderHint(); MW.renderReport(); MW.scheduleAutosave(); }
 
 
 MW.renderRibbon = function renderRibbon() {
@@ -218,7 +218,7 @@ MW.renderTree = function renderTree() {
   // 0.33: groups Data + Reference (future home of the CAD model); a pinned group stays visible at the top of the tree
   const pinBtn = (d: HTMLElement, k: 'data' | 'ref', extra = '') => { const b = document.createElement('span'); b.className = 'pin-btn' + (MW.treePins.has(k) ? ' on' : ''); b.textContent = '📌';
     b.title = MW.treePins.has(k) ? tt('Unpin – back to its place in the tree') : tt('Pin: keep this group visible at the top of the tree (display only)'); b.dataset.pin = k;
-    b.onclick = (e) => { e.stopPropagation(); if (MW.treePins.has(k)) MW.treePins.delete(k); else MW.treePins.add(k); try { localStorage.setItem('mw3d-tree-pins', JSON.stringify([...MW.treePins])); } catch { /* */ } MW.renderTree(); };
+    b.onclick = (e) => { e.stopPropagation(); MW.checkpoint(MW.treePins.has(k) ? tt('Unpin group') : tt('Pin group')); if (MW.treePins.has(k)) MW.treePins.delete(k); else MW.treePins.add(k); try { localStorage.setItem('mw3d-tree-pins', JSON.stringify([...MW.treePins])); } catch { /* */ } MW.renderTree(); };
     d.appendChild(b); if (extra) d.classList.add(extra); if (MW.treePins.has(k)) d.classList.add('pin'); return d; };
   const dataGroup = () => {
     const pin = MW.treePins.has('data'), c = pin ? ' pin' : '';
@@ -256,7 +256,8 @@ MW.renderTree = function renderTree() {
     const ico = f.type === 'Abstand' ? ICON['Abstand 3D'] : ICON[f.type];
     const tag = distSlots.includes(f.id) ? ` <span class="sub">[${distSlots.indexOf(f.id) === 0 ? 'A' : 'B'}]</span>` : '';
     const sel = MW.state.sel.includes(f.id), vis = !MW.state.hidden.has(f.id), lab = !MW.state.hiddenLabels.has(f.id);
-    const fnode = node(`<span class="tw">▾</span><span style="color:${MW.hex(f.color)}">${ico}</span>${esc(f.name)}${f.datum ? `<span class="dflag sm" title="${esc(tt('Datum {0}', f.datum))}">${esc(f.datum)}</span>` : ''}${f.refs?.length ? ` <span class="chain" title="${esc(`${tt('Constructed from')}: ${f.refs.map(MW.nameOf).join(', ')}`)}">🔗</span>` : ''}${f.cons?.error || f.derived?.error ? ` <span class="sub" title="${esc(f.cons?.error ?? f.derived?.error)}">⚠</span>` : ''}${tag}`,
+    const errText = f.cons?.error ?? f.derived?.error;
+    const fnode = node(`<span class="tw">▾</span><span style="color:${MW.hex(f.color)}">${ico}</span>${esc(f.name)}${f.datum ? `<span class="dflag sm" title="${esc(tt('Datum {0}', f.datum))}">${esc(f.datum)}</span>` : ''}${f.refs?.length ? ` <span class="chain" title="${esc(`${tt('Constructed from')}: ${f.refs.map(MW.nameOf).join(', ')}`)}">🔗</span>` : ''}${errText ? ` <span class="sub" title="${esc(errText)}">⚠</span>` : ''}${tag}`,
       'indent2' + (vis ? '' : ' hidden-feat'), (e) => MW.selectFeature(f.id, e.ctrlKey || e.metaKey || e.shiftKey), sel, f.id,
       MW.eyeBtn(vis, () => { vis ? MW.state.hidden.add(f.id) : MW.state.hidden.delete(f.id); MW.renderTree(); MW.renderScene(); }));
     fnode.appendChild(MW.eyeBtn(lab, () => { lab ? MW.state.hiddenLabels.add(f.id) : MW.state.hiddenLabels.delete(f.id); MW.renderTree(); MW.renderScene(); }, true));
@@ -293,7 +294,7 @@ MW.renderTree = function renderTree() {
   if (MW.state.reports.length) {
     node(`<span class="tw">▾</span>${ICON.folder}${tt('Reports')} (${MW.state.reports.length})`, 'indent1');
     for (const r of MW.state.reports) {
-      const rn = node(`<span class="tw"></span>${ICON.report}${esc(r.name)} <span class="sub">${r.created}</span>`, 'indent2 report-node',
+      const rn = node(`<span class="tw"></span>${ICON.report}${esc(r.name)} <span class="sub">${esc(r.created)}</span>`, 'indent2 report-node',
         () => { MW.state.openReport = r.id; MW.renderReport(); MW.renderTree(); if (MW.isPhone()) MW.togglePanel('tree', false); }, MW.state.openReport === r.id);
       rn.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openTreeMenu(e.clientX, e.clientY, 'report', r.id); };
     }
@@ -318,6 +319,7 @@ MW.nominalEditor = function nominalEditor(c: Control, f?: FeatureView): HTMLElem
   wrap.className = 'nom-ed' + (nominalIsModified(c) ? ' mod' : '');
   wrap.title = nominalIsModified(c) ? tt('Nominal changed by hand. ↺ restores the value from the Soll geometry.') : tt('Nominal');
   wrap.appendChild(MW.numInput(c.nominal, (x) => {
+    MW.checkpoint(tt('Edit check feature'));
     if (c.nominalFrom == null && f?.soll?.fit) { const v = nominalOfFit(c.kind, f.soll.fit); if (v != null) c.nominalFrom = v; }
     editNominal(c, x); MW.applyTol(c);
   }, 'signed'));
@@ -417,7 +419,8 @@ MW.renderDistDialog = function renderDistDialog(d: HTMLElement) {
     <div class="row"><label>${tt('Dimension plane')}</label>${MW.dimPlaneSelect(m.planeId)}</div>
     <div class="row"><label>${tt('Distance')}</label>${MW.dimCompButtons(m.comp, m.plane, m.planeId)}</div>
     ${p ? `<h4>${tt('Result (actual)')}</h4>${MW.kv([[tt('Distance') + ' ' + m.comp, MW.fmt(MW.distValue(p.fit, m.comp), 3) + ' mm'], ...(p.fit.rule ? [[tt('Rule'), p.fit.rule] as [string, string]] : [])])}` : `<p class="note">${m.a == null ? tt('Pick the first feature') : tt('Pick the second feature')}</p>`}
-    <p class="note">${tt('The dimension plane is XY, XZ or YZ of the active coordinate system: the one you are looking at. It changes only when another plane faces you more, and you can pick it here. After ✓ it stays with the feature. Drag the number off the dimension line, including past the witness lines; the line and the witnesses follow. The witness lines themselves are not separate handles. They start at the reference point and are dashed only on the drop into the plane. The box can be placed freely and does not change the value.')}</p>
+    <p class="note">${tt('Click to create · drag to move label/anchor · Enter')}</p>
+    <p class="note">${tt('The dimension plane is XY, XZ or YZ of the active coordinate system: the one you are looking at. It changes only when another plane faces you more, and you can pick it here. After ✓ it stays with the feature. Drag the number along the line; it does not move the anchor. Drag the anchor point on its own. A short span flips the arrows to the outside. The witness lines follow the line and are not separate handles.')}</p>
     <div class="row"><button type="button" class="btn" id="d-dist-undo" ${m.a == null && m.b == null ? 'disabled' : ''}>↶</button><button type="button" class="btn" id="d-dist-cancel">✕</button><button type="button" class="btn primary" id="d-dist-ok" ${p ? '' : 'disabled'}>✓</button></div>`;
   MW.bindMethodSeg(d, 'Abstand');
   const pick = (slot: 0 | 1, value: string) => {
@@ -952,7 +955,7 @@ MW.placeFloaters = function placeFloaters() {
 
 MW.paintExAt = async function paintExAt(h: Hit) {
   const r = await MW.engine.call<any>({ op: 'brush', center: h.point, radius: MW.state.opts.brush, facing: h.normal ?? [0, 0, 1] });
-  const ix = r.indices as ArrayLike<number>; for (let i = 0; i < ix.length; i++) MW.exclStroke.add(ix[i]);
+  const ix = MW.viewer.visibleOf(r.indices as Uint32Array); for (let i = 0; i < ix.length; i++) MW.exclStroke.add(ix[i]);
 }
 
 MW.commitPaintEx = async function commitPaintEx() {
@@ -1045,12 +1048,14 @@ MW.emptyProject = function emptyProject() {
   MW.state.mode = null; MW.state.preview = null; MW.state.csys = []; MW.state.activeCs = null; MW.state.csSel = null; MW.state.csEdit = null;
   MW.state.nextId = 1; MW.state.nextCtrl = 1; MW.state.nextReport = 1; MW.state.nextCs = 1; MW.state.typeCount = {}; MW.state.openReport = null; MW.state.addFeat = null;
   MW.state.hidden.clear(); MW.state.hiddenLabels.clear(); MW.state.labelOffsets.clear(); MW.state.usedPts.clear(); MW.state.usedAux.clear(); MW.ptsCache.clear();
+  MW.historyClear();
   MW.trimCache.clear(); MW.curveCache.clear(); MW.shellCache.clear(); MW.conePrev = null; MW.pvLoops = null;
   MW.viewer.labels.set([]); MW.viewer.clearPrims(); MW.viewer.clearPointMarks();
   document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove();
   MW.$('#projname').textContent = tt('New project'); MW.$('#stats').textContent = '';
   MW.meshKey = ''; MW.markClean(); void idbDel('project'); void idbDel('mesh');
   MW.renderAll();
+  MW.maybeQuickstart();
 }
 
 MW.newProject = async function newProject() { if (!(await MW.confirmDiscard())) return; MW.emptyProject(); }
@@ -1066,7 +1071,8 @@ MW.pointMarks = function pointMarks(): PointMark[] {
   }
   if (!peOn) for (const f of MW.state.features) {
     if (f.type === 'Abstand' || !vis(f) || !(MW.state.colorPts || MW.state.usedPts.has(f.id)) || !f.indices.length) continue;
-    const c = MW.rgb(f.color), s = MW.state.sel.includes(f.id);
+    const modePick = MW.state.mode?.kind === 'dist' ? [MW.state.mode.a, MW.state.mode.b] : MW.state.mode?.kind === 'con' ? MW.state.mode.refs : null;
+    const c = MW.rgb(f.color), s = modePick ? modePick.includes(f.id) : MW.state.sel.includes(f.id);
     const dev = s && f.dev && MW.state.devMap && f.dev.length === f.indices.length ? f.dev : undefined;
     out.push({ idx: f.indices, rgb: s ? c : c.map((v) => 0.55 * v + 0.45 * 0.68), label: tt('Used points'), dev, devR: dev ? MW.devRange(dev) : undefined });
   }
@@ -1138,7 +1144,7 @@ MW.renderScene = function renderScene() {
   }
   if (!MW.state.data) { MW.viewer.clearPointMarks(); document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove(); }
   MW.ovm().sync();
-  { const fr = MW.dimFrame(); MW.viewer.csAxes = [fr.X, fr.Y, fr.Z]; }
+  { const fr = MW.dimFrame(); MW.viewer.csAxes = [fr.X, fr.Y, fr.Z]; MW.viewer.cube.setAxes(MW.viewer.csAxes); }
   const vis = (f: FeatureView) => !MW.state.hidden.has(f.id);
   const present = new Set(MW.state.features.map((g) => g.id));
   const shown = (f: FeatureView) => dimensionVisible(MW.state.hidden, f, present);
@@ -1165,13 +1171,15 @@ MW.renderScene = function renderScene() {
   const angleAt = new Map<number, { anchor: V3; value: V3 }>();
   if (MW.state.showPrims) for (const f of MW.state.features) {
     if (!shown(f)) continue;
-    const sel = MW.state.sel.includes(f.id);
+    const mode = MW.state.mode;
+    const picked = mode?.kind === 'dist' ? [mode.a, mode.b] : mode?.kind === 'con' ? mode.refs : null;
+    const sel = picked ? picked.includes(f.id) : MW.state.sel.includes(f.id);
     const mShown = MW.shownFit(f); if (!mShown) continue;
     if (f.type === 'Winkel') {
       const parents = MW.dimParents(f.refs);
       const shownFit = parents ? applyAngleFrame(mShown, parents[0], parents[1]) : mShown;
       const ang = { ...(f.ang ?? {}), plane: shownFit.normal, pickId: f.id };
-      angleAt.set(f.id, MW.viewer.addAngle(shownFit, f.color, sel, ang)); continue;
+      angleAt.set(f.id, MW.viewer.addAngle(shownFit, f.color, sel, { ...ang, featA: parents?.[0]?.center as V3 | undefined, featB: parents?.[1]?.center as V3 | undefined })); continue;
     }
     if (f.type === 'Abstand' && (mShown.p1 || mShown.center)) {
       const place = f.dim ?? { comp: '3D' as DimComp };
@@ -1183,7 +1191,7 @@ MW.renderScene = function renderScene() {
       }
       const parents = MW.dimParents(f.refs);
       const g = MW.dimGeometry(mShown, place.comp, place, parents);
-      MW.viewer.addDistance(mShown.p1 ?? mShown.center, mShown.p2 ?? mShown.center, f.color, sel, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: f.id, along: place.along ?? 0.5 });
+      MW.viewer.addDistance(mShown.p1 ?? mShown.center, mShown.p2 ?? mShown.center, f.color, sel, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: f.id, along: place.labelAlong ?? place.along ?? 0.5 });
       continue;
     }
     if (!f.measured || !MW.viewer.model) {
@@ -1216,12 +1224,12 @@ MW.renderScene = function renderScene() {
       const cm = MW.state.mode?.kind === 'con' ? MW.state.mode : null;
       const parents = MW.dimParents(p.refs);
       const shownFit = parents ? applyAngleFrame(p.fit, parents[0], parents[1]) : p.fit;
-      angleAt.set(-2, MW.viewer.addAngle(shownFit, MW.PREVIEW_COLOR, true, cm ? { supplement: cm.supplement, variant: cm.variant, flip: cm.flip, along: cm.along, radius: cm.radius, plane: shownFit.normal, leg: cm.leg, sector: cm.sector, pickId: -2 } : { plane: shownFit.normal, pickId: -2 }));
+      angleAt.set(-2, MW.viewer.addAngle(shownFit, MW.PREVIEW_COLOR, true, cm ? { supplement: cm.supplement, variant: cm.variant, flip: cm.flip, along: cm.along, labelAlong: cm.labelAlong, radius: cm.radius, plane: shownFit.normal, leg: cm.leg, sector: cm.sector, pickId: -2, featA: parents?.[0]?.center as V3 | undefined, featB: parents?.[1]?.center as V3 | undefined } : { plane: shownFit.normal, pickId: -2, featA: parents?.[0]?.center as V3 | undefined, featB: parents?.[1]?.center as V3 | undefined }));
     } else if (p.fit.type === 'Abstand' && MW.state.mode?.kind === 'dist') {
       const dm = MW.state.mode as DistMode;
       if (!dm.plane) MW.proposeDimPlane(false);
       const g = MW.dimGeometry(p.fit, dm.comp, dm, MW.dimParents(p.refs));
-      MW.viewer.addDistance(p.fit.p1 ?? p.fit.center, p.fit.p2 ?? p.fit.center, MW.PREVIEW_COLOR, true, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: -1, along: dm.along ?? 0.5 });
+      MW.viewer.addDistance(p.fit.p1 ?? p.fit.center, p.fit.p2 ?? p.fit.center, MW.PREVIEW_COLOR, true, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: -1, along: dm.labelAlong ?? dm.along ?? 0.5 });
     }
     else if (p.fit.nurbs) MW.viewer.addFreeform(p.fit.nurbs, MW.PREVIEW_COLOR, true, MW.state.ctrlNet);
     else if (p.role === 'soll' || p.cadFace != null) MW.drawNominalGeom(p.fit, p.loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity);
@@ -1270,7 +1278,7 @@ MW.renderScene = function renderScene() {
       const valueAt = at?.value ?? anchor;
       const variant = angleVariantOf(f.ang);
       if (!boxHidden) out.push({ id: f.id, anchor, html: MW.labelHTML(f, fm), color: MW.hex(f.color), offset: MW.state.labelOffsets.get(f.id) ?? null, selected: MW.state.sel.includes(f.id), sceneAnchor: true });
-      out.push({ id: MW.dimValueId(f.id), anchor: valueAt, html: bare(`${MW.fmt(angleOfVariant(m.angle ?? 0, variant), 3)}°`), color: MW.hex(f.color), offset: null, fixed: true, bare: true, selected: false });
+      out.push({ id: MW.dimValueId(f.id), anchor: valueAt, html: bare(`${MW.fmt(displayedAngle(m.angle ?? 0, variant, !!f.ang?.flip), 3)}°`), color: MW.hex(f.color), offset: null, fixed: true, bare: true, selected: false });
       return out;
     }
     if (boxHidden) return [];
@@ -1283,7 +1291,7 @@ MW.renderScene = function renderScene() {
     specs.push({ id: -1, anchor: g.valueAt, color: MW.hex(MW.PREVIEW_COLOR), offset: null, fixed: true, bare: true, selected: true, html: bare(MW.fmt(MW.distValue(m, dm.comp), 3)) });
   }
   if (p && p.fit.type === 'Winkel' && MW.state.mode?.kind === 'con') {
-    const cm = MW.state.mode, variant = angleVariantOf(cm), shown = angleOfVariant(p.fit.angle ?? 0, variant);
+    const cm = MW.state.mode, variant = angleVariantOf(cm), shown = displayedAngle(p.fit.angle ?? 0, variant, !!cm.flip);
     const at = angleAt.get(-2);
     const anchor = at?.anchor ?? (p.fit.center as V3);
     const valueAt = at?.value ?? anchor;

@@ -22,7 +22,7 @@ const KIND: Record<string, string> = {
   Durchmesser: 'Diameter', Radius: 'Radius', X: 'Position X', Y: 'Position Y', Z: 'Position Z', Länge: 'Length', Breite: 'Width', Kegelwinkel: 'Cone angle',
   Form: 'Form', 'Winkel X': 'Angle to X axis', 'Winkel Y': 'Angle to Y axis', 'Winkel Z': 'Angle to Z axis', 'Std.-Abw.': 'Standard deviation',
   Rohrdurchmesser: 'Tube Ø (2r)', Rohrradius: 'Tube radius r', 'Abstand 3D': 'Distance 3D', 'Abstand X': 'Distance X', 'Abstand Y': 'Distance Y', 'Abstand Z': 'Distance Z',
-  'Winkel 180': '180−x', 'Winkel 360': '360−x',
+  'Winkel 180': '180−x', 'Winkel 360': '360−x', 'Winkel 360s': '360−(180−x)',
   Parallelität: 'Parallelism', Rechtwinkligkeit: 'Perpendicularity', Neigung: 'Angularity', Position: 'Position', Koaxialität: 'Coaxiality', Konzentrizität: 'Concentricity',
   Symmetrie: 'Symmetry', Rundlauf: 'Circular run-out', Gesamtrundlauf: 'Total run-out', 'Profil (Bezug)': 'Surface profile with datum', Geradheit: 'Straightness', 'Geradheit Achse': 'Straightness of axis', Winkelwert: 'Acute', Teilung: 'Pitch deviation',
 };

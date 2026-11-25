@@ -50,7 +50,8 @@ function rawInterpolations(src: string): string[] {
         for (const expr of spans) {
           if (expr.includes('esc(')) continue;
           const norm = expr.replace(/!\./g, '.');
-          if (RAW.test(norm) || /^MW\.nameOf\(/.test(expr)) hits.push(expr.slice(0, 160));
+          // `a ?? b` and `list.map(MW.nameOf)` are still an interpolation of project text.
+          if (RAW.test(norm) || /(?:cons|derived)\??\.error/.test(expr) || /nameOf\(/.test(expr)) hits.push(expr.slice(0, 160));
         }
       }
       i = j + 1;
@@ -65,9 +66,23 @@ describe('2026.0.65 HTML escaping', () => {
   it('escapes markup and strips it from stored names', () => {
     expect(esc('<img src=x onerror=alert(1)>')).toBe('&lt;img src=x onerror=alert(1)&gt;');
     expect(esc('"quoted" & co')).toBe('&quot;quoted&quot; &amp; co');
+    expect(esc(`'quoted'`)).toBe('&#39;quoted&#39;');
     expect(safeName('Plane <b>1</b>', 'Feature')).toBe('Plane b1/b');
     expect(safeName('Plane "A" & \'B\'', 'Feature')).toBe('Plane A B');
     expect(safeName('   ', 'mesh')).toBe('mesh');
+  });
+
+  it('a project error cannot break out of the feature-tree title', () => {
+    const quote = '" onmouseover="alert(1)';
+    const apos = "' onfocus='alert(1)";
+    const storedQuote = safeName(quote);
+    const storedApos = safeName(apos);
+    const html = `<span class="sub" title="${esc(storedQuote)}">⚠</span><span class="sub" title="${esc(storedApos)}">⚠</span>`;
+    expect(html).toBe('<span class="sub" title="&quot; onmouseover=&quot;alert(1)">⚠</span><span class="sub" title="&#39; onfocus=&#39;alert(1)">⚠</span>');
+    expect(html.match(/title="([^"]*)"/g)).toEqual([
+      'title="&quot; onmouseover=&quot;alert(1)"',
+      'title="&#39; onfocus=&#39;alert(1)"',
+    ]);
   });
 
   it('rejects an unescaped name, label or MW.nameOf inside an HTML template', () => {
