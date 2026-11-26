@@ -227,5 +227,6 @@ MW.loadBuffer = async function loadBuffer(name: string, buf: ArrayBuffer, askUni
     MW.status(tt('{0} loaded in {1} s.', name, ((performance.now() - t0) / 1000).toFixed(1)));
     MW.$('#stats').textContent = `${r.vertexCount.toLocaleString('en-US')} points · ${r.triCount.toLocaleString('en-US')} triangles`; MW.showBBoxInfo(r.bounds);
     MW.touchProject(); MW.renderAll();
+    MW.historyClear();
   } catch (e: any) { MW.status('Import error: ' + e.message); }
 }

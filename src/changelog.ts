@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.77.2', date: '2026-11-26', items: [
+    'Undo and Redo each take one step. Restoring a step keeps the measured geometry of the steps before it. Loading a sample is not an undo step.',
+  ] },
   { version: '2026.0.77.1', date: '2026-11-26', items: [
     'Load sample keeps only the Form deviation demo. The large test meshes are not stored in git; a check that needs one skips when the file is absent. Help › Test checklist stays.',
   ] },

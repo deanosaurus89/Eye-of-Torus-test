@@ -196,7 +196,7 @@ document.addEventListener('click', (e) => { const b = (e.target as HTMLElement)?
 
 installNumFields();
 
-assignMwApp({ state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a) });
+assignMwApp({ state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a), applyEditedMesh: (...a: any[]) => (MW.applyEditedMesh as any)(...a) });
 
 MW.PE_NAME = { curveopts: 'Curve network options', curve: 'Draw curve', reduce: 'Triangle reduction', subdiv: 'Triangle subdivision', smooth: 'Smoothing', erase: 'Magic eraser' };
 

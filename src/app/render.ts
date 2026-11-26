@@ -540,7 +540,11 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
   d.querySelector('#d-props')?.addEventListener('click', () => MW.showProperties(f));
   d.querySelector('#d-an')?.addEventListener('click', () => { if (!f.measured) { MW.toast(tt('Extract an actual from the nominal first.')); return; } MW.state.sel = [f.id]; MW.analyze('form'); });
   d.querySelector('#d-from-soll')?.addEventListener('click', () => { void MW.extractActualFromNominal(f); });
-  (MW.$('#d-name') as HTMLInputElement).onchange = (e) => { f.name = safeName((e.target as HTMLInputElement).value, f.name); (e.target as HTMLInputElement).value = f.name; MW.renderAll(); };
+  (MW.$('#d-name') as HTMLInputElement).onchange = (e) => {
+    const next = safeName((e.target as HTMLInputElement).value, f.name);
+    if (next !== f.name) MW.checkpoint(tt('Rename {0}', f.name));
+    f.name = next; (e.target as HTMLInputElement).value = f.name; MW.renderAll();
+  };
   if (f.type === 'Abstand') {
     d.querySelector<HTMLSelectElement>('#d-dim-plane')!.onchange = (e) => {
       const id = (e.target as HTMLSelectElement).value as PlaneId;

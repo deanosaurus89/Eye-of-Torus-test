@@ -1,5 +1,6 @@
 // Global undo / redo. A step stores the project as it was before the action.
 // The mesh arrays are copied only when the action changes the mesh.
+import { asNode } from '../core/featuremodel';
 import { createHistory, historyClear, historyRecord, historyRedo, historyUndo, redoLabel, trimMeshCopies, undoLabel, type History } from '../core/history';
 import { t as tt } from '../i18n';
 import { MW } from './mw';
@@ -116,7 +117,10 @@ async function applySnap(snap: Snap) {
       MW.viewer.setModel(r.positions, r.indices, r.normals, true);
     }
     const d = snap.doc;
-    MW.state.features = d.features;
+    // A snapshot is a structured clone. Feature accessors (measured, indices, …) are
+    // non-enumerable, so the clone keeps the data in `ist` but drops the getters.
+    // Reattach them or one undo shows every earlier feature as empty.
+    MW.state.features = d.features.map((f) => asNode(f));
     MW.state.controls = d.controls;
     MW.state.csys = d.csys;
     MW.state.activeCs = d.activeCs;
