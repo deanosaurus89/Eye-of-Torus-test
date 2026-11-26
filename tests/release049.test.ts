@@ -102,7 +102,7 @@ describe('create menus and the finger edge window', () => {
   });
 });
 
-describe('IGES sample edges are nominal curves', () => {
+describe.skipIf(!fs.existsSync('public/samples/cad-sample.igs.gz'))('IGES sample edges are nominal curves', () => {
   let geoms: CadAnalytic[] = [];
   let nativeCurves = 0;
   beforeAll(async () => {

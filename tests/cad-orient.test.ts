@@ -9,7 +9,7 @@ const FX = 'tests/fixtures/cad/';
 // public CAD sample (always available) + private fixtures
 const SAMPLE = 'public/samples/cad-sample.igs.gz';
 const files = (fs.existsSync(FX) ? fs.readdirSync(FX).filter((f) => /\.(stp|step|igs|iges)$/i.test(f)) : []).filter((f) => !process.env.CADF || f.includes(process.env.CADF)).map((f) => FX + f);
-if (!process.env.CADF || SAMPLE.includes(process.env.CADF)) files.unshift(SAMPLE);
+if (fs.existsSync(SAMPLE) && (!process.env.CADF || SAMPLE.includes(process.env.CADF))) files.unshift(SAMPLE);
 let oc: any;
 beforeAll(async () => { oc = await (await import('opencascade.js/dist/node.js' as any)).default(); }, 120000);
 

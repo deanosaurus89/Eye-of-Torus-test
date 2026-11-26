@@ -101,7 +101,7 @@ describe('Feature Builder compact policy and the flat tree', () => {
   });
 });
 
-describe('IGES sample faces create plane, cylinder and sphere', () => {
+describe.skipIf(!fs.existsSync('public/samples/cad-sample.igs.gz'))('IGES sample faces create plane, cylinder and sphere', () => {
   let faces: TessFace[] = [];
   beforeAll(async () => {
     const oc = await (await import('opencascade.js/dist/node.js' as any)).default();

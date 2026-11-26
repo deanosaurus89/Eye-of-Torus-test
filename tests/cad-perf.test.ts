@@ -5,7 +5,7 @@ import { gunzipSync } from 'fflate';
 import * as C from '../src/cad/occcore';
 
 const on = process.env.CAD_PERF === '1';
-describe.skipIf(!on)('CAD import timing', () => {
+describe.skipIf(!on || !fs.existsSync('public/samples/cad-sample.igs.gz'))('CAD import timing', () => {
   it('compares the old per-face fine mesh + exact area with the display load', async () => {
     const oc = await (await import('opencascade.js/dist/node.js' as any)).default();
     const raw = gunzipSync(new Uint8Array(fs.readFileSync('public/samples/cad-sample.igs.gz')));

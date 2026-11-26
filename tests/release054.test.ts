@@ -161,7 +161,7 @@ describe('2026.0.54 plane wires and half shells', () => {
   });
 });
 
-describe('2026.0.54 plane trim on the CAD sample', () => {
+describe.skipIf(!fs.existsSync('public/samples/cad-sample.igs.gz'))('2026.0.54 plane trim on the CAD sample', () => {
   let loaded: C.LoadedFace[] = [];
   beforeAll(async () => {
     const oc = await (await import('opencascade.js/dist/node.js' as any)).default();
@@ -277,16 +277,10 @@ describe('2026.0.54 plane trim on the CAD sample', () => {
     expect(closed).toBeLessThanOrEqual(pairs);
   }, 180000);
 
-  it('offers the form demo, the multi-feature plate and the CAD model', () => {
-    const idx = JSON.parse(fs.readFileSync('public/samples/index.json', 'utf8')) as { key: string; file: string; cad?: boolean; default?: boolean }[];
-    expect(idx.map((s) => s.key)).toEqual(['formdemo', 'multifeature', 'cadsample']);
-    expect(idx.find((s) => s.key === 'formdemo')!.default).toBe(true);
-    expect(idx.filter((s) => s.default).map((s) => s.key)).toEqual(['formdemo']);
-    expect(idx.find((s) => s.key === 'formdemo')!.file).toBe('formdemo.stl.gz');
-    expect(idx.find((s) => s.key === 'multifeature')!.file).toBe('multifeature.stl.gz');
-    const cad = idx.find((s) => s.key === 'cadsample')!;
-    expect(cad.cad).toBe(true);
-    expect(cad.file).toContain('cad-sample');
-    for (const gone of ['beispielteil', 'flansch', 'inseldemo']) expect(idx.some((s) => s.key === gone)).toBe(false);
+  it('offers only the form deviation demo', () => {
+    const idx = JSON.parse(fs.readFileSync('public/samples/index.json', 'utf8')) as { key: string; file: string; default?: boolean }[];
+    expect(idx.map((s) => s.key)).toEqual(['formdemo']);
+    expect(idx[0].default).toBe(true);
+    expect(idx[0].file).toBe('formdemo.stl.gz');
   });
 });

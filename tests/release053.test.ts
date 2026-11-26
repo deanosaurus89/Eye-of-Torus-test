@@ -137,7 +137,7 @@ describe('2026.0.53 controls, aux plane, type lock, opacity, construct', () => {
   });
 });
 
-describe('2026.0.53 plane trim on the CAD sample', () => {
+describe.skipIf(!fs.existsSync('public/samples/cad-sample.igs.gz'))('2026.0.53 plane trim on the CAD sample', () => {
   let loaded: C.LoadedFace[] = [];
   beforeAll(async () => {
     const oc = await (await import('opencascade.js/dist/node.js' as any)).default();

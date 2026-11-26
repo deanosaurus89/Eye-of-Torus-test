@@ -1,6 +1,6 @@
-// Demo parts the app loads live in public/samples. Test meshes live in
-// tests/fixtures/samples (pruefplatte, freiform, beispielteil, flansch, inseldemo).
-// A test looks in both places.
+// The app loads formdemo from public/samples. Test meshes live in
+// tests/fixtures/samples (pruefplatte, freiform, beispielteil, flansch, inseldemo)
+// and are gitignored. A test looks in both places and skips when a mesh is absent.
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';

@@ -1,13 +1,13 @@
 // 0.38.1 BLOCKER: Klick & Wachsen „Ebene" auf dem Multi-Feature-Scan lief über Verrundungen/Radien.
 // Jede echte Planfläche muss in ihrer Fläche bleiben: < 3 % der Fläche mit Normale > 8° zur Flächennormale,
 // und trotzdem die Fläche weitgehend erfassen (Mindestfläche).
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { parseSTL } from '../src/core/io';
 import { MeshTopology, setNormalMode } from '../src/core/region';
 import type { Vec3 } from '../src/core/linalg';
-it('multifeature: plane click & grow stays within its face', () => {
+it.skipIf(!existsSync('public/samples/multifeature.stl.gz'))('multifeature: plane click & grow stays within its face', () => {
   const b = gunzipSync(readFileSync('public/samples/multifeature.stl.gz'));
   const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, 'mf');
   const P = mesh.positions, F = mesh.indices, fn = mesh.faceNormals!, nt = F.length / 3, fa = mesh.faceAreas!;
@@ -26,7 +26,7 @@ it('multifeature: plane click & grow stays within its face', () => {
 
 // 0.39: Zylinder (Bolzen hinten rechts, Ø ≈ 20.4, Achse Z) – typisiertes Klick & Wachsen bleibt auf dem Mantel
 import { fitType, modelNormal } from '../src/core/fit';
-it('multifeature: cylinder (pin) click & grow stays on the mantle', () => {
+it.skipIf(!existsSync('public/samples/multifeature.stl.gz'))('multifeature: cylinder (pin) click & grow stays on the mantle', () => {
   const b = gunzipSync(readFileSync('public/samples/multifeature.stl.gz'));
   const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, 'mf');
   const P = mesh.positions, F = mesh.indices, fn = mesh.faceNormals!, nt = F.length / 3, fa = mesh.faceAreas!;

@@ -9,6 +9,7 @@ __pycache__/
 test-results/
 playwright-report/
 tests/fixtures/cad/
+tests/fixtures/samples/*.stl.gz
 docs/cad-*
 docs/*.png
 docs/*.jpg

@@ -45,7 +45,7 @@ export function quickstartHtml(first: boolean): string {
   ${fig('qs-import.webp', 'Load a sample part or import your own STL file')}
   <ol>
     <li><b>Home › Import</b> opens an STL, PLY, or OBJ file (gzip is fine). The unit (mm, cm, m, inch) is suggested from the size.</li>
-    <li><b>Home › Load sample</b> loads an example: Form deviation demo (the one that opens first) or the Multi-Feature plate. The regular web version also has a CAD surface model. The offline test file does not include that CAD sample, because CAD import is temporarily unavailable there.</li>
+    <li><b>Home › Load sample</b> loads the Form deviation demo. It is also the part that opens on a new visit. The offline test file does not include CAD import.</li>
     <li>The mesh appears as the data object in the tree. <b>Home › Save project</b> writes .mw3d (the mesh, features, and controls). Autosave keeps the last project in this browser.</li>
   </ol>
   <h3 id="qs-3">3. Create features</h3>

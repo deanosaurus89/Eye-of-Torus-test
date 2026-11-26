@@ -1,5 +1,5 @@
 // 2026.0.73: a click confirms a distance or an angle; a datum says which degrees of freedom it locks.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { parseSTL } from '../src/core/io';
@@ -122,7 +122,8 @@ describe('datum degrees of freedom', () => {
   });
 });
 
-describe('circle on the demo part', () => {
+describe.skipIf(!existsSync('public/samples/multifeature.stl.gz'))('circle on the demo part', () => {
+  if (!existsSync('public/samples/multifeature.stl.gz')) return;
   const raw = gunzipSync(readFileSync('public/samples/multifeature.stl.gz'));
   const mesh = parseSTL(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer, 'mf');
   const topo = new MeshTopology(mesh);

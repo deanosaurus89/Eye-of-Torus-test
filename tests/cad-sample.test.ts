@@ -11,6 +11,7 @@ const sub = (a: number[], b: number[]) => a.map((x, i) => x - b[i]), cr = (a: nu
 const nz = (a: number[]) => { const l = Math.hypot(...a) || 1; return a.map((x) => x / l); };
 const at = (u: number, v: number, U: number[], V: number[]) => q.map((x, i) => x + u * U[i] + v * V[i]) as [number, number, number];
 beforeAll(async () => {
+  if (!fs.existsSync('public/samples/cad-sample.igs.gz')) return;
   oc = await (await import('opencascade.js/dist/node.js' as any)).default();
   const sh = C.readCAD(oc, gunzipSync(new Uint8Array(fs.readFileSync('public/samples/cad-sample.igs.gz'))), 'cad-sample.igs'); orig = C.faces(oc, sh);
   // largest face; probe point = centre of its largest triangle, normal of that triangle
@@ -20,7 +21,7 @@ beforeAll(async () => {
     if (a > ba) { ba = a; n = nz(c); q = [0, 1, 2].map((j) => (p[0][j] + p[1][j] + p[2][j]) / 3); } }
   s = Math.sqrt(A0) * 0.08; log(`sample: ${orig.length} faces, largest #${best} area ${A0.toFixed(1)} mm², probe ${q.map((x) => x.toFixed(2))}`);
 }, 300000);
-describe('CAD sample trimming', () => {
+describe.skipIf(!fs.existsSync('public/samples/cad-sample.igs.gz'))('CAD sample trimming', () => {
   const basis = () => { const U = nz(cr(n, Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])); return { U, V: cr(n, U), D: n.map((x) => -x) as [number, number, number] }; };
   it('loads as a valid surface model', () => { expect(orig.length).toBeGreaterThan(100); expect(C.isValid(oc, F)).toBe(true); });
   it('closed polygon (first point repeated) removes the inside ≈ s²', () => {
