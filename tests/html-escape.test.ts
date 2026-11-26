@@ -68,6 +68,7 @@ describe('2026.0.65 HTML escaping', () => {
     expect(esc('"quoted" & co')).toBe('&quot;quoted&quot; &amp; co');
     expect(esc(`'quoted'`)).toBe('&#39;quoted&#39;');
     expect(safeName('Plane <b>1</b>', 'Feature')).toBe('Plane b1/b');
+    expect(safeName('Plane "A" & \'B\'', 'Feature')).toBe('Plane A B');
     expect(safeName('   ', 'mesh')).toBe('mesh');
   });
 
@@ -90,6 +91,12 @@ describe('2026.0.65 HTML escaping', () => {
       for (const expr of rawInterpolations(readFileSync(file, 'utf8'))) hits.push(`${file}: ${expr}`);
     }
     expect(hits).toEqual([]);
+  });
+
+  it('does not put worker error text into innerHTML in re-extraction UI', () => {
+    const src = readFileSync('src/ui/reexui.ts', 'utf8');
+    expect(src).not.toMatch(/innerHTML\s*=\s*`[^`]*\$\{[^}]*e\.message/);
+    expect(src).toMatch(/textContent\s*=\s*`⚠ \$\{tt\(e\.message\)\}`/);
   });
 });
 

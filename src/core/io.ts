@@ -88,6 +88,30 @@ const PLY_T: Record<string, [string, number]> = {
   float: ['Float32', 4], float32: ['Float32', 4], double: ['Float64', 8], float64: ['Float64', 8],
 };
 
+/** Hard ceiling so a forged element count cannot allocate/loop past what the mesh size cap allows. */
+const MAX_PLY_ELEMENTS = Math.floor(MAX_UNCOMPRESSED_BYTES / 12);
+
+type PlyEl = { name: string; count: number; props: string[][] };
+
+/** Minimum bytes (binary) or tokens (ascii) for one element record, ignoring list payloads. */
+function plyRecordMin(props: string[][], mode: 'binary' | 'ascii'): number {
+  let n = 0;
+  for (const pr of props) {
+    if (pr[0] === 'list') n += mode === 'binary' ? (PLY_T[pr[1]]?.[1] ?? 1) : 1;
+    else n += mode === 'binary' ? (PLY_T[pr[0]]?.[1] ?? 1) : 1;
+  }
+  return Math.max(1, n);
+}
+
+function assertPlyCount(e: PlyEl, remain: number, mode: 'binary' | 'ascii'): void {
+  if (!Number.isFinite(e.count) || e.count < 0 || e.count !== Math.floor(e.count)) {
+    throw new Error('Invalid PLY element count');
+  }
+  if (e.count > MAX_PLY_ELEMENTS) throw new Error('PLY element count exceeds the size limit');
+  const min = plyRecordMin(e.props, mode);
+  if (e.count * min > remain) throw new Error('PLY element count does not match the file size');
+}
+
 export function parsePLY(buf: ArrayBuffer, name = 'PLY'): MeshData {
   const bytes = new Uint8Array(buf);
   const head = dec.decode(bytes.subarray(0, Math.min(bytes.length, 65536)));
@@ -96,40 +120,60 @@ export function parsePLY(buf: ArrayBuffer, name = 'PLY'): MeshData {
   let off = he + 'end_header'.length;
   while (bytes[off] === 13 || bytes[off] === 10) off++;
   let format = 'ascii';
-  const els: { name: string; count: number; props: string[][] }[] = [];
+  const els: PlyEl[] = [];
   for (const l of head.slice(0, he).split(/\r?\n/)) {
     const p = l.trim().split(/\s+/);
     if (p[0] === 'format') format = p[1];
     else if (p[0] === 'element') els.push({ name: p[1], count: +p[2], props: [] });
-    else if (p[0] === 'property') els[els.length - 1].props.push(p.slice(1));
+    else if (p[0] === 'property' && els.length) els[els.length - 1].props.push(p.slice(1));
   }
   const pos: number[] = [], idx: number[] = [];
   const pushFace = (f: number[]) => { for (let i = 1; i < f.length - 1; i++) idx.push(f[0], f[i], f[i + 1]); };
   if (format === 'ascii') {
-    const tok = dec.decode(bytes.subarray(off)).trim().split(/\s+/);
+    const tok = dec.decode(bytes.subarray(off)).trim().split(/\s+/).filter(Boolean);
     let t = 0;
-    for (const e of els) for (let r = 0; r < e.count; r++) {
-      const row: Record<string, number> = {}; let list: number[] = [];
-      for (const pr of e.props) {
-        if (pr[0] === 'list') { const k = +tok[t++]; list = tok.slice(t, t + k).map(Number); t += k; }
-        else row[pr[1]] = +tok[t++];
+    for (const e of els) {
+      assertPlyCount(e, tok.length - t, 'ascii');
+      for (let r = 0; r < e.count; r++) {
+        const row: Record<string, number> = {}; let list: number[] = [];
+        for (const pr of e.props) {
+          if (pr[0] === 'list') {
+            if (t >= tok.length) throw new Error('PLY file ended early');
+            const k = +tok[t++];
+            if (!Number.isFinite(k) || k < 0 || k > 64 || t + k > tok.length) throw new Error('Invalid PLY face list');
+            list = tok.slice(t, t + k).map(Number); t += k;
+          } else {
+            if (t >= tok.length) throw new Error('PLY file ended early');
+            row[pr[1]] = +tok[t++];
+          }
+        }
+        if (e.name === 'vertex') pos.push(row.x, row.y, row.z);
+        else if (e.name === 'face') pushFace(list);
       }
-      if (e.name === 'vertex') pos.push(row.x, row.y, row.z);
-      else if (e.name === 'face') pushFace(list);
     }
   } else if (format === 'binary_little_endian') {
     const dv = new DataView(buf);
-    const rd = (t: string, o: number) => (dv as any)['get' + PLY_T[t][0]](o, true) as number;
-    for (const e of els) for (let r = 0; r < e.count; r++) {
-      const row: Record<string, number> = {}; let list: number[] = [];
-      for (const pr of e.props) {
-        if (pr[0] === 'list') {
-          const k = rd(pr[1], off); off += PLY_T[pr[1]][1];
-          list = []; for (let i = 0; i < k; i++) { list.push(rd(pr[2], off)); off += PLY_T[pr[2]][1]; }
-        } else { row[pr[1]] = rd(pr[0], off); off += PLY_T[pr[0]][1]; }
+    const rd = (t: string, o: number) => {
+      const sz = PLY_T[t]?.[1];
+      if (sz == null || o + sz > buf.byteLength) throw new Error('PLY file ended early');
+      return (dv as any)['get' + PLY_T[t][0]](o, true) as number;
+    };
+    for (const e of els) {
+      assertPlyCount(e, buf.byteLength - off, 'binary');
+      for (let r = 0; r < e.count; r++) {
+        const row: Record<string, number> = {}; let list: number[] = [];
+        for (const pr of e.props) {
+          if (pr[0] === 'list') {
+            const k = rd(pr[1], off); off += PLY_T[pr[1]][1];
+            if (!Number.isFinite(k) || k < 0 || k > 64) throw new Error('Invalid PLY face list');
+            const item = PLY_T[pr[2]]?.[1];
+            if (item == null || off + k * item > buf.byteLength) throw new Error('PLY file ended early');
+            list = []; for (let i = 0; i < k; i++) { list.push(rd(pr[2], off)); off += item; }
+          } else { row[pr[1]] = rd(pr[0], off); off += PLY_T[pr[0]][1]; }
+        }
+        if (e.name === 'vertex') pos.push(row.x, row.y, row.z);
+        else if (e.name === 'face') pushFace(list);
       }
-      if (e.name === 'vertex') pos.push(row.x, row.y, row.z);
-      else if (e.name === 'face') pushFace(list);
     }
   } else throw new Error('PLY format not supported: ' + format);
   const mesh: MeshData = { name, positions: new Float32Array(pos), indices: new Uint32Array(idx) };
