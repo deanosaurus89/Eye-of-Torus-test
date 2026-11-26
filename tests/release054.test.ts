@@ -276,11 +276,11 @@ describe.skipIf(!fs.existsSync('public/samples/cad-sample.igs.gz'))('2026.0.54 p
     expect(open).toBeGreaterThan(0);
     expect(closed).toBeLessThanOrEqual(pairs);
   }, 180000);
+});
 
-  it('offers only the form deviation demo', () => {
-    const idx = JSON.parse(fs.readFileSync('public/samples/index.json', 'utf8')) as { key: string; file: string; default?: boolean }[];
-    expect(idx.map((s) => s.key)).toEqual(['formdemo']);
-    expect(idx[0].default).toBe(true);
-    expect(idx[0].file).toBe('formdemo.stl.gz');
-  });
+it('offers only the form deviation demo', () => {
+  const idx = JSON.parse(fs.readFileSync('public/samples/index.json', 'utf8')) as { key: string; file: string; default?: boolean }[];
+  expect(idx.map((s) => s.key)).toEqual(['formdemo']);
+  expect(idx[0].default).toBe(true);
+  expect(idx[0].file).toBe('formdemo.stl.gz');
 });

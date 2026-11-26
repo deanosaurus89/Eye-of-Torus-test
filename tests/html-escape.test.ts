@@ -77,11 +77,13 @@ describe('2026.0.65 HTML escaping', () => {
     const apos = "' onfocus='alert(1)";
     const storedQuote = safeName(quote);
     const storedApos = safeName(apos);
+    expect(storedQuote).toBe('onmouseover=alert(1)');
+    expect(storedApos).toBe('onfocus=alert(1)');
     const html = `<span class="sub" title="${esc(storedQuote)}">⚠</span><span class="sub" title="${esc(storedApos)}">⚠</span>`;
-    expect(html).toBe('<span class="sub" title="&quot; onmouseover=&quot;alert(1)">⚠</span><span class="sub" title="&#39; onfocus=&#39;alert(1)">⚠</span>');
+    expect(html).toBe('<span class="sub" title="onmouseover=alert(1)">⚠</span><span class="sub" title="onfocus=alert(1)">⚠</span>');
     expect(html.match(/title="([^"]*)"/g)).toEqual([
-      'title="&quot; onmouseover=&quot;alert(1)"',
-      'title="&#39; onfocus=&#39;alert(1)"',
+      'title="onmouseover=alert(1)"',
+      'title="onfocus=alert(1)"',
     ]);
   });
 
