@@ -181,9 +181,8 @@ export function meshAreaCenter(t: Tess): { area: number; center: V3 } {
  * (0.24 mm on a 360 mm part) and 0.35 rad, then exact surface properties on every face.
  * Chordal error stays ≤ 0.75 mm so a ray hit remains inside the nominal edge window (≥ 2 mm).
  */
-export function displayDeflection(diag: number): { linear: number; angular: number } {
-  // Coarse display mesh (2026.0.51). Analytic create does not read these triangles.
-  return defaultDisplayDeflection(diag);
+export function displayDeflection(diag: number, faceCount = 1): { linear: number; angular: number } {
+  return defaultDisplayDeflection(diag, faceCount);
 }
 export function bboxDiag(oc: OC, sh: any): number {
   const b = new oc.Bnd_Box_1(); oc.BRepBndLib.Add(sh, b, true); const p = b.CornerMin(), q = b.CornerMax(); const d = p.Distance(q); b.delete(); return d;
@@ -194,27 +193,50 @@ export function tessellate(oc: OC, sh: any, defl: number, natural = false, angul
   try { return readTess(oc, sh, natural); }
   finally { mesher.delete?.(); }
 }
+function surfaceNormals(oc: OC, face: any, T: any, rev: boolean): V3[] | null {
+  if (!T.HasUVNodes?.()) return null;
+  const surf = new oc.BRepAdaptor_Surface_2(face, true);
+  const out: V3[] = [];
+  try {
+    for (let i = 1; i <= T.NbNodes(); i++) {
+      const uv = T.UVNode(i);
+      const p = new oc.gp_Pnt_1(), du = new oc.gp_Vec_1(), dv = new oc.gp_Vec_1();
+      surf.D1(uv.X(), uv.Y(), p, du, dv);
+      let n = norm(cross([du.X(), du.Y(), du.Z()], [dv.X(), dv.Y(), dv.Z()]));
+      if (Math.hypot(n[0], n[1], n[2]) < 1e-8) return null;
+      if (rev) n = [-n[0], -n[1], -n[2]];
+      out.push(n);
+    }
+    return out;
+  } catch { return null; }
+  finally { surf.delete?.(); }
+}
 function readTess(oc: OC, sh: any, natural: boolean): Tess {
   const pos: number[] = [], idx: number[] = [], nor: number[] = [];
+  const smooth: boolean[] = [];
   for (const f of faces(oc, sh)) {
     const loc = new oc.TopLoc_Location_1(); const h = oc.BRep_Tool.Triangulation(f, loc, 0); if (h.IsNull()) { loc.delete?.(); continue; }
     const T = h.get(); const tr = loc.Transformation(); const base = pos.length / 3; const n = T.NbNodes();
-    const rev = !natural && f.Orientation_1() === oc.TopAbs_Orientation.TopAbs_REVERSED; // natural: Normale der Fläche ohne Orientierungs-Flag
-    for (let i = 1; i <= n; i++) { const p = T.Node(i).Transformed(tr); pos.push(p.X(), p.Y(), p.Z()); nor.push(0, 0, 0); }
+    const rev = !natural && f.Orientation_1() === oc.TopAbs_Orientation.TopAbs_REVERSED;
+    const sn = surfaceNormals(oc, f, T, rev);
+    for (let i = 1; i <= n; i++) {
+      const p = T.Node(i).Transformed(tr); pos.push(p.X(), p.Y(), p.Z());
+      if (sn) { const q = sn[i - 1]; nor.push(q[0], q[1], q[2]); smooth.push(true); }
+      else { nor.push(0, 0, 0); smooth.push(false); }
+    }
     for (let i = 1; i <= T.NbTriangles(); i++) { const t = T.Triangle(i); let a = t.Value(1), b = t.Value(2); const c = t.Value(3); if (rev) [a, b] = [b, a]; idx.push(base + a - 1, base + b - 1, base + c - 1); }
     loc.delete();
   }
   for (let t = 0; t < idx.length; t += 3) {
     const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    if (smooth[a] && smooth[b] && smooth[c]) continue;
     const ax = pos[3 * a], ay = pos[3 * a + 1], az = pos[3 * a + 2];
     const ux = pos[3 * b] - ax, uy = pos[3 * b + 1] - ay, uz = pos[3 * b + 2] - az;
     const vx = pos[3 * c] - ax, vy = pos[3 * c + 1] - ay, vz = pos[3 * c + 2] - az;
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    nor[3 * a] += nx; nor[3 * a + 1] += ny; nor[3 * a + 2] += nz;
-    nor[3 * b] += nx; nor[3 * b + 1] += ny; nor[3 * b + 2] += nz;
-    nor[3 * c] += nx; nor[3 * c + 1] += ny; nor[3 * c + 2] += nz;
+    for (const v of [a, b, c]) if (!smooth[v]) { nor[3 * v] += nx; nor[3 * v + 1] += ny; nor[3 * v + 2] += nz; }
   }
-  for (let v = 0; v < nor.length; v += 3) { const x = nor[v], y = nor[v + 1], z = nor[v + 2]; const l = Math.hypot(x, y, z) || 1; nor[v] = x / l; nor[v + 1] = y / l; nor[v + 2] = z / l; }
+  for (let v = 0; v < nor.length; v += 3) { if (smooth[v / 3]) continue; const x = nor[v], y = nor[v + 1], z = nor[v + 2]; const l = Math.hypot(x, y, z) || 1; nor[v] = x / l; nor[v + 1] = y / l; nor[v + 2] = z / l; }
   return { positions: new Float32Array(pos), indices: new Uint32Array(idx), normals: new Float32Array(nor) };
 }
 export interface LoadedFace { id: number; type: FaceType; detail: string; area: number; center: V3; geom: CadAnalytic | null; tess: Tess; /** NURBS recognition cloud; absent for analytic faces */ fitCloud?: { positions: Float32Array; normals: Float32Array } | null; }
@@ -222,7 +244,8 @@ export interface LoadedFace { id: number; type: FaceType; detail: string; area: 
 function meshShape(oc: OC, shape: any, linear: number, angular: number, relative = false) {
   const p = new oc.IMeshTools_Parameters();
   p.Deflection = linear; p.Angle = angular; p.ControlSurfaceDeflection = !relative; p.InParallel = false;
-  p.Relative = relative; p.CleanModel = true; p.AllowQualityDecrease = true;
+  p.Relative = relative; p.CleanModel = true; p.AllowQualityDecrease = false;
+  if (typeof p.MinSize === 'number' || p.MinSize != null) p.MinSize = Math.max(1e-4, linear * 0.2);
   const mesher = new oc.BRepMesh_IncrementalMesh_3(shape, p, new oc.Message_ProgressRange_1());
   mesher.delete?.(); p.delete?.();
 }
@@ -258,12 +281,17 @@ export function sampleByChord(at: (u: number) => V3, u0: number, u1: number, tol
   const a = at(u0), b = at(u1);
   const dist = (p: V3, q: V3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
   if (!(Number.isFinite(a[0]) && Number.isFinite(b[0]))) return [];
-  if (depth > 12 || dist(a, b) <= tol) return [a, b];
+  if (depth > 14) return [a, b];
   const um = (u0 + u1) * 0.5;
   let m: V3;
   try { m = at(um); } catch { return [a, b]; }
   const mid: V3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-  if (dist(m, mid) <= tol) return [a, b];
+  const sag = dist(m, mid);
+  const closed = dist(a, b) <= tol && Math.abs(u1 - u0) > 0.2;
+  // A full circle starts and ends at the same point, so the chord length is zero
+  // even though the curve is not a short segment.
+  if (sag <= tol && !closed) return [a, b];
+  if (sag <= tol && Math.abs(u1 - u0) < 0.25) return [a, b];
   const L = sampleByChord(at, u0, um, tol, depth + 1);
   const R = sampleByChord(at, um, u1, tol, depth + 1);
   return L.length ? [...L.slice(0, -1), ...R] : R;
@@ -329,7 +357,7 @@ export function faceLoops(oc: OC, face: any): V3[][] {
   } catch { return []; }
 }
 export function loadDisplayFaces(oc: OC, shape: any, onProgress?: (i: number, n: number) => void, tol?: Partial<TessTol>): { faces: LoadedFace[]; diag: number; defl: TessTol } {
-  const orig = faces(oc, shape); const diag = bboxDiag(oc, shape); const base = displayDeflection(diag);
+  const orig = faces(oc, shape); const diag = bboxDiag(oc, shape); const base = displayDeflection(diag, orig.length);
   const defl: TessTol = { linear: tol?.linear ?? base.linear, angular: tol?.angular ?? base.angular, relative: !!tol?.relative };
   onProgress?.(0, orig.length);
   // One mesher for the whole model. Per-face IncrementalMesh repeated the edge setup on every face.

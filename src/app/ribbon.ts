@@ -288,5 +288,5 @@ MW.startDistanceMode = function startDistanceMode() {
 
 MW.stopMode = function stopMode() {
   MW.state.mode = null; MW.state.preview = null; MW.clearBrush(); MW.clearAuxHover();
-  MW.viewer.controls.enabled = true; MW.viewer.showCursor(null, 1); MW.renderAll();
+  MW.viewer.controls.enabled = true; MW.viewer.showCursor(null, 1); MW.viewer.showSnap(null); MW.renderAll();
 }

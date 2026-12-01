@@ -7,6 +7,10 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.78.1', date: '2026-12-01', items: [
+    'Create shows Pick on model next to Smart Detect, for Nominal (CAD edges, curves and vertices) and for Measured (mesh vertices), with a hover snap and a live count. Cylinder and cone are 3 points on the circle plus one point for the length.',
+    'CAD display meshes use a tight chord and about 8° angular deflection, with surface normals and smooth edge curves, so fillets and bores are no longer jagged.',
+  ] },
   { version: '2026.0.78', date: '2026-12-01', items: [
     'STEP and IGES import stays in the web version. A nominal from a clicked CAD face uses the analytic B-Rep (plane, cylinder, cone, sphere, torus, circle) and is trimmed to the face boundary. Creating it is one undo step. New project clears the CAD model.',
     'From points: pick a feature type and click the mesh. Each click snaps to the nearest vertex. Plane 3, circle 3, sphere 4, cylinder 5, cone 6. Extra clicks refine the fit. Creating the feature is one undo step.',

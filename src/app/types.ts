@@ -142,7 +142,7 @@ export type DistMode = { kind: 'dist'; a: number | null; b: number | null; slot:
 
 export type ConMode = { kind: 'con'; out: GeomType; key: string; refs: (number | null)[]; slot: number; params: Record<string, number>; supplement?: boolean; variant?: AngleVariant; flip?: boolean; along?: number; labelAlong?: number; /** phone double-tap keeps 360−x until the next double-tap or an explicit variant button */ expLock?: boolean; /** arc radius in the dimension plane, mm. No upper bound. */ radius?: number; plane?: V3; planeId?: PlaneId; /** leg length from the vertex, both ways, mm */ leg?: number; /** 0..3 wedge under the pointer. Absent: taken from variant and flip. */ sector?: 0 | 1 | 2 | 3 };
 
-export type AnchorMode = { kind: 'anchor'; out: GeomType | 'Abstand'; pts: Vec3[]; nrm: Vec3[]; /** mesh vertex index of each pick; absent when the hit had no triangle */ vi?: number[] };
+export type AnchorMode = { kind: 'anchor'; out: GeomType | 'Abstand'; /** mesh vertices, or CAD edges and vertices */ src: 'mesh' | 'cad'; pts: Vec3[]; nrm: Vec3[]; /** mesh vertex index of each pick; -1 on a CAD pick */ vi?: number[] };
 
 export type Mode = FitMode | DistMode | ConMode | AnchorMode | null;
 

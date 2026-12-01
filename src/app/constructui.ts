@@ -65,6 +65,8 @@ import { Viewer, Hit } from '../viewer';
 
 import { FitResult, GeomType, anchorFit, signedDistance } from '../core/fit';
 import { nearestTriangleVertex } from '../core/vertsnap';
+import { coneFromPicks, cylinderFromPicks, pickGuide } from '../core/pickfit';
+import { snapToCadEdges } from '../core/cadsnap';
 
 import { boundaryKind, coneDisplayShell, cylinderDisplayShell, drawsPointHighlight, zoneSrcFor } from '../core/geombound';
 
@@ -298,12 +300,22 @@ MW.bindMethodSeg = function bindMethodSeg(d: HTMLElement, out: GeomType | 'auto'
   }));
 }
 
-MW.startAnchor = function startAnchor(out: GeomType | 'Abstand') {
-  if (!MW.state.data) { MW.status('Please load a polygon model first.'); return; }
-  MW.pe.tool = null; MW.state.mode = { kind: 'anchor', out, pts: [], nrm: [], vi: [] }; MW.state.preview = null; MW.clearBrush(); MW.renderAll();
-  const n = MW.ANCHOR_N[out];
-  MW.status(n ? tt('From points: click mesh vertices. {0} needs {1}. Further clicks refine the fit.', typeName(out === 'Abstand' ? 'Abstand' : out), n) : tt('From points is not available for this type.'));
+MW.startAnchor = function startAnchor(out: GeomType | 'Abstand', src: 'mesh' | 'cad' = 'mesh') {
+  if (src === 'cad' && !cad.faces.length) { MW.status(tt('Open a STEP or IGES model first.')); return; }
+  if (src === 'mesh' && !MW.state.data) { MW.status('Please load a polygon model first.'); return; }
+  if (!MW.ANCHOR_N[out]) { MW.status(tt('Pick on model needs a point, line, plane, circle, sphere, cylinder or cone.')); return; }
+  MW.pe.tool = null; MW.state.mode = { kind: 'anchor', out, src, pts: [], nrm: [], vi: [] }; MW.state.preview = null; MW.clearBrush(); MW.viewer.showSnap(null); MW.renderAll();
+  MW.status(pickGuide(out, 0));
   if (MW.isPhone()) MW.togglePanel('dialog', true);
+}
+
+function pushPick(point: Vec3, normal: Vec3, vi = -1) {
+  const m = MW.state.mode as AnchorMode;
+  if (vi >= 0 && m.vi?.includes(vi)) return;
+  if (m.pts.some((q) => Math.hypot(q[0] - point[0], q[1] - point[1], q[2] - point[2]) < 1e-6)) return;
+  m.pts.push(point); m.nrm.push(normal); (m.vi ??= []).push(vi);
+  MW.updateAnchorPreview(); MW.renderAll();
+  MW.status(pickGuide(m.out, m.pts.length));
 }
 
 MW.anchorPick = function anchorPick(h: Hit) {
@@ -328,35 +340,64 @@ MW.anchorPick = function anchorPick(h: Hit) {
       }
     }
   }
-  if (vi != null && m.vi?.includes(vi)) return;
-  if (m.pts.some((q) => Math.hypot(q[0] - point[0], q[1] - point[1], q[2] - point[2]) < 1e-7)) return;
-  m.pts.push(point); m.nrm.push(normal); (m.vi ??= []).push(vi ?? -1);
-  MW.updateAnchorPreview(); MW.renderAll();
+  pushPick(point, normal, vi ?? -1);
+}
+
+MW.anchorPickCad = function anchorPickCad(h: { id: number; p: V3; normal: V3 }) {
+  const face = cad.faces[h.id];
+  const tol = Math.max(1.2, MW.edgeTol(false) * 0.5);
+  const snap = snapToCadEdges(h.p, face?.geom?.edges ?? [], tol);
+  const point = (snap?.point ?? h.p) as Vec3;
+  const normal = (snap?.normal ?? face?.geom?.normal ?? h.normal) as Vec3;
+  pushPick(point, normal, -1);
+}
+
+MW.anchorHover = function anchorHover(x: number, y: number) {
+  const m = MW.state.mode as AnchorMode | null;
+  if (!m || m.kind !== 'anchor') { MW.viewer.showSnap(null); return; }
+  if (m.src === 'cad') {
+    const h = cadPickHit(x, y, false);
+    if (!h) { MW.viewer.showSnap(null); return; }
+    const face = cad.faces[h.id];
+    const tol = Math.max(1.2, MW.edgeTol(false) * 0.5);
+    const snap = snapToCadEdges(h.p, face?.geom?.edges ?? [], tol);
+    MW.viewer.showSnap((snap?.point ?? h.p) as [number, number, number]);
+    return;
+  }
+  const hit = MW.viewer.pick(x, y);
+  if (!hit || hit.tri < 0 || !MW.viewer.model) { MW.viewer.showSnap(null); return; }
+  const g = MW.viewer.model.geometry;
+  const pos = g.getAttribute('position')?.array as ArrayLike<number> | undefined;
+  const idx = g.index?.array as ArrayLike<number> | undefined;
+  const snap = pos && idx ? nearestTriangleVertex(pos, idx, hit.tri, hit.point) : null;
+  MW.viewer.showSnap(snap ? snap.point : hit.point);
 }
 
 MW.updateAnchorPreview = function updateAnchorPreview() {
   const m = MW.state.mode as AnchorMode, N = MW.ANCHOR_N[m.out]!; MW.anchorError = ''; MW.state.preview = null;
   if (m.pts.length < N || m.out === 'Abstand') return;
-  try { const fit = anchorFit(m.out, m.pts, m.nrm); if (!fit || !fit.center.every(isFinite)) throw new Error('Points do not define the element – pick other points.');
-    MW.state.preview = { fit, indices: new Uint32Array(0), candidates: [], method: 'Anker' as any }; }
-  catch (e: any) { MW.anchorError = tt(e.message); }
+  try {
+    const fit = m.out === 'Zylinder' ? cylinderFromPicks(m.pts) : m.out === 'Kegel' ? coneFromPicks(m.pts) : anchorFit(m.out, m.pts, m.nrm);
+    if (!fit || !fit.center.every(isFinite)) throw new Error('Points do not define the element – pick other points.');
+    MW.state.preview = { fit, indices: new Uint32Array(0), candidates: [], method: 'Anker' as any, role: m.src === 'cad' ? 'soll' : 'ist' };
+  } catch (e: any) { MW.anchorError = tt(e.message); }
 }
 
 MW.anchorCommit = function anchorCommit() {
   const m = MW.state.mode as AnchorMode;
   if (m.out === 'Abstand') {
     if (m.pts.length < 2) return;
-    const ids = m.pts.map((p, i) => { MW.state.mode = { kind: 'anchor', out: 'Punkt', pts: [p], nrm: [m.nrm[i]] }; MW.updateAnchorPreview(); MW.commitPreview(); const nf = MW.state.features[MW.state.features.length - 1]; nf.anchor = { pts: [p], nrm: [m.nrm[i]] }; return nf.id; });
+    const ids = m.pts.map((p, i) => { MW.state.mode = { kind: 'anchor', out: 'Punkt', src: m.src, pts: [p], nrm: [m.nrm[i]] }; MW.updateAnchorPreview(); MW.commitPreview(); const nf = MW.state.features[MW.state.features.length - 1]; nf.anchor = { pts: [p], nrm: [m.nrm[i]] }; return nf.id; });
     MW.state.mode = { kind: 'dist', a: ids[0], b: ids[1], slot: 1, comp: '3D' }; MW.updateDistancePreview(); MW.commitPreview();
-    MW.state.mode = { kind: 'anchor', out: 'Abstand', pts: [], nrm: [] }; MW.renderAll(); return;
+    MW.state.mode = { kind: 'anchor', out: 'Abstand', src: m.src, pts: [], nrm: [] }; MW.renderAll(); return;
   }
-  MW.commitPreview(); const nf = MW.state.features[MW.state.features.length - 1]; if (nf?.method === 'Anker') nf.anchor = { pts: m.pts.map((q) => [...q] as Vec3), nrm: m.nrm.map((q) => [...q] as Vec3) };
+  MW.commitPreview(); const nf = MW.state.features[MW.state.features.length - 1]; if (nf) nf.anchor = { pts: m.pts.map((q) => [...q] as Vec3), nrm: m.nrm.map((q) => [...q] as Vec3) };
   MW.state.mode = { ...m, pts: [], nrm: [] }; MW.renderAll();
 }
 
 MW.anchorSpec = function anchorSpec(): CtxSpec {
-  const m = MW.state.mode as AnchorMode, N = MW.ANCHOR_N[m.out]!;
-  return { title: `📍 ${tt('From points')}: ${m.out === 'Abstand' ? tt('Distance') : typeName(m.out)} · <b>${m.pts.length} / ${N}</b> ${tt('points')}`,
+  const m = MW.state.mode as AnchorMode;
+  return { title: `⌖ ${tt('Pick on model')}: ${pickGuide(m.out, m.pts.length)}`,
     stats: MW.state.preview ? MW.conStats(MW.state.preview.fit) : MW.anchorError ? `<span class="err">⚠ ${MW.anchorError}</span>` : '',
     ok: { run: MW.anchorCommit, disabled: m.out === 'Abstand' ? m.pts.length < 2 : !MW.state.preview, title: tt('Create feature (Enter)') },
     undo: { run: () => { m.pts.pop(); m.nrm.pop(); m.vi?.pop(); MW.updateAnchorPreview(); MW.renderAll(); }, disabled: !m.pts.length, title: tt('Remove last point') },
@@ -364,9 +405,11 @@ MW.anchorSpec = function anchorSpec(): CtxSpec {
 }
 
 MW.renderAnchorDialog = function renderAnchorDialog(d: HTMLElement) {
-  const m = MW.state.mode as AnchorMode, N = MW.ANCHOR_N[m.out]!, p = MW.state.preview;
-  d.innerHTML = `<h3>${ICON[m.out === 'Abstand' ? 'Abstand 3D' : m.out] ?? ''} ${tt('Create feature')}: ${m.out === 'Abstand' ? tt('Distance') : typeName(m.out)}</h3>${MW.methodSeg(m.out, 'anchor')}
-    <p class="note">${m.out === 'Abstand' ? tt('Click two mesh vertices. Each click snaps to the nearest vertex. Two points and their distance are created.') : tt('From points: each click snaps to the nearest mesh vertex ({0} / {1}). At the minimum the feature is computed from those vertices only. Further clicks refine the fit. No region growing.', m.pts.length, N)}</p>
+  const m = MW.state.mode as AnchorMode, p = MW.state.preview;
+  const where = m.src === 'cad' ? tt('Nominal: each click snaps to a CAD edge, curve or vertex. The surface is used only when the pointer is not near an edge.') : tt('Measured: each click snaps to the nearest mesh vertex.');
+  d.innerHTML = `<h3>${ICON[m.out === 'Abstand' ? 'Abstand 3D' : m.out] ?? ''} ${tt('Pick on model')}: ${m.out === 'Abstand' ? tt('Distance') : typeName(m.out)}</h3>${MW.methodSeg(m.out, 'anchor')}
+    <p class="note"><b>${pickGuide(m.out, m.pts.length)}</b></p>
+    <p class="note">${where} ${tt('The green dot is the snap before you click. ↶ removes the last point. Create is one undo step.')}</p>
     ${m.pts.map((q, i) => `<div class="cs-row"><label>${i + 1}</label><span style="flex:1">${q.map((v) => MW.fmt(v, 3)).join(' ')}</span></div>`).join('')}
     ${MW.anchorError ? `<div class="cs-dof err">⚠ ${MW.anchorError}</div>` : ''}
     ${p ? `<h4>${tt('Preview')}</h4>${MW.kv(MW.conRows(p.fit))}` : ''}`;

@@ -238,8 +238,10 @@ export interface MwFns {
   conSpec(m: ConMode): CtxSpec;
   methodSeg(out: GeomType | 'auto' | 'Abstand', cur: 'mesh' | 'con' | 'anchor'): any;
   bindMethodSeg(d: HTMLElement, out: GeomType | 'auto' | 'Abstand'): any;
-  startAnchor(out: GeomType | 'Abstand'): any;
+  startAnchor(out: GeomType | 'Abstand', src?: 'mesh' | 'cad'): any;
   anchorPick(h: Hit): any;
+  anchorPickCad(h: { id: number; p: V3; normal: V3 }): any;
+  anchorHover(x: number, y: number): any;
   updateAnchorPreview(): any;
   anchorCommit(): any;
   anchorSpec(): CtxSpec;

@@ -80,7 +80,16 @@ function buildFace(f: CadFace) {
   const old = meshes[f.id]; if (old) { group.remove(old); old.geometry.dispose(); } const og = ghosts[f.id]; if (og) { group.remove(og); og.geometry.dispose(); ghosts[f.id] = null; }
   const m = new THREE.Mesh(geo(f.res ? f.res.tess : f.tess), backTint(new THREE.MeshStandardMaterial({ color: TYPE_COLOR[f.type], roughness: 0.5, metalness: 0.08, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, clippingPlanes: activeClip })));
   m.userData.face = f.id; meshes[f.id] = m; group.add(m);
-  { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 25), new THREE.LineBasicMaterial({ color: 0x23303d, clippingPlanes: activeClip })); e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn; m.add(e); }
+  const wires = f.geom?.loops?.filter((L) => L.length >= 2) ?? [];
+  if (wires.length) {
+    for (const loop of wires) {
+      const pts = loop.map((q) => new THREE.Vector3(q[0], q[1], q[2]));
+      if (pts.length > 2) pts.push(pts[0].clone());
+      const e = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x1a2330, clippingPlanes: activeClip }));
+      e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn; m.add(e);
+    }
+  }
+  { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 50), new THREE.LineBasicMaterial({ color: 0x23303d, clippingPlanes: activeClip })); e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn && !wires.length; m.add(e); }
   if (f.res) { const g = new THREE.Mesh(geo(f.tess), new THREE.MeshBasicMaterial({ color: 0xe53935, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3, clippingPlanes: activeClip })); g.raycast = () => {}; g.renderOrder = 1; ghosts[f.id] = g; group.add(g); }
 }
 let cadOpacity = 1;
@@ -344,8 +353,8 @@ export function cadDialog(d: HTMLElement): boolean {
   const op = X.cadOpacity?.() ?? { on: false, amt: 60 };
   const tolNow = resolveTess(Math.max(1, ...cad.faces.map((f) => Math.sqrt(Math.max(f.area, 1)))), savedTess());
   let h = `<h3>📐 ${esc(cad.name)}</h3><p class="note">Front side (face normal) in type color, <b style="color:#9e5c14">back side ochre</b>. The display mesh is for the view and for picking. Nominal create uses the analytic face.</p>
-    <h4>Display mesh</h4><div class="row" title="Chordal tolerance of the display mesh. Changing it remeshes the model already in memory — the IGES/STEP file is not read again."><label>Linear</label><input id="cad-defl" type="number" min="0.15" max="2.5" step="0.05" value="${tolNow.linear.toFixed(2)}" style="width:5em"> mm
-      <label>Angle °</label><input id="cad-ang" type="number" min="20" max="70" step="1" value="${(tolNow.angular * 180 / Math.PI).toFixed(0)}" style="width:4em">
+    <h4>Display mesh</h4><div class="row" title="Chordal tolerance of the display mesh. Changing it remeshes the model already in memory — the IGES/STEP file is not read again."><label>Linear</label><input id="cad-defl" type="number" min="0.01" max="0.5" step="0.01" value="${tolNow.linear.toFixed(3)}" style="width:5em"> mm
+      <label>Angle °</label><input id="cad-ang" type="number" min="7" max="20" step="0.5" value="${(tolNow.angular * 180 / Math.PI).toFixed(1)}" style="width:4em">
       <label title="Deflection relative to the part size"><input id="cad-rel" type="checkbox" ${tolNow.relative ? 'checked' : ''}> relative</label>
       <button class="btn" id="cad-retess" ${b}>Apply</button></div>
     <div class="row" title="CAD model opacity. Independent of the data object. Default is opaque."><label><input type="checkbox" id="cad-op-on" ${op.on ? 'checked' : ''}> CAD transparent</label> <input type="range" id="cad-op" min="5" max="95" step="5" value="${op.amt}" style="flex:1"> <span>${op.amt}%</span></div>`;

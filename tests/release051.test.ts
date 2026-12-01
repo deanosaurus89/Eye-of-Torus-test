@@ -88,8 +88,10 @@ describe('2026.0.51 orbit, builder, import, nominals, trim', () => {
     expect(createFromAnalytic('Zylinder')).toBe(true);
     expect(createFromAnalytic('NURBS')).toBe(false);
     const d = defaultDisplayDeflection(360);
-    expect(d.linear).toBeGreaterThan(0.75);
-    expect(d.linear).toBeLessThanOrEqual(1.25);
+    expect(d.linear).toBeCloseTo(0.15, 6);
+    expect(d.linear).toBeLessThanOrEqual(0.15);
+    expect(d.angular).toBeGreaterThanOrEqual(0.12);
+    expect(d.angular).toBeLessThanOrEqual(0.18);
     const custom = resolveTess(360, { linear: 0.4, angular: 0.5, relative: false });
     expect(custom.linear).toBeCloseTo(0.4);
     expect(custom.angular).toBeCloseTo(0.5);

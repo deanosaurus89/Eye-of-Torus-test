@@ -25,6 +25,12 @@ try {
   await page.setInputFiles('#cad-file', STEP);
   await page.waitForFunction(() => (window.__app.cad?.faces?.length ?? 0) >= 6, null, { timeout: 180000 });
   await page.waitForFunction(() => document.querySelectorAll('.cad-face').length >= 6, null, { timeout: 20000 });
+  await page.evaluate(() => window.__app.startFitMode('Ebene', 'soll'));
+  const nominalBtn = await page.evaluate(() => {
+    const b = document.querySelector('[data-a="pickmodel"]');
+    return { text: (b?.textContent || '').trim(), beside: !!b?.parentElement?.querySelector('[data-a="click"]') };
+  });
+  if (nominalBtn.text !== 'Pick on model' || !nominalBtn.beside) fail('Pick on model is not next to Smart Detect in Nominal Create ' + JSON.stringify(nominalBtn));
   const folder = await page.locator('.cad-folder').innerText();
   if (!/CAD:/.test(folder)) fail('CAD model is not under Reference: ' + folder);
 
@@ -83,6 +89,48 @@ try {
   await page.waitForFunction(() => window.__app.state.features.length === 0);
   await page.setViewportSize({ width: 1400, height: 900 });
 
+  const ROUND = fileURLToPath(new URL('../tests/fixtures/step/mini-round.stp', import.meta.url));
+  await page.setInputFiles('#cad-file', ROUND);
+  await page.waitForFunction(() => (window.__app.cad?.name || '').includes('mini-round'), null, { timeout: 180000 });
+  const cadPick = await page.evaluate(() => {
+    const A = window.__app;
+    const withR = (r, zTest) => A.cad.faces.find((f) => zTest(f.center[2]) && f.geom?.edges?.some((e) => e.kind === 'circle' && Math.abs((e.radius ?? 0) - r) < 0.4));
+    const cap = withR(8, (z) => z > 15);
+    if (!cap) return { missing: A.cad.faces.map((f) => ({ t: f.type, c: f.center, edges: (f.geom?.edges ?? []).map((e) => e.kind + ':' + (e.radius ?? '')) })) };
+    A.startAnchor('Kreis', 'cad');
+    for (const p of [[8.4, 0.15, 20.15], [0.2, 8.5, 19.85], [-8.3, -0.2, 20.1]]) A.anchorPickCad({ id: cap.id, p, normal: [0, 0, 1] });
+    const circle = A.state.preview?.fit;
+    A.anchorCommit();
+    const bot = withR(8, (z) => z < 2);
+    A.startAnchor('Zylinder', 'cad');
+    for (const p of [[8.4, 0.2, 0.4], [0.3, 8.5, -0.2], [-7.6, 1, 0.3]]) A.anchorPickCad({ id: bot.id, p, normal: [0, 0, 1] });
+    A.anchorPickCad({ id: cap.id, p: [0.4, 0.2, 20.2], normal: [0, 0, 1] });
+    const cyl = A.state.preview?.fit;
+    A.anchorCommit();
+    const coneBase = withR(10, (z) => z < 2);
+    A.startAnchor('Kegel', 'cad');
+    for (const p of [[10.6, 0.3, 0.3], [0.4, 10.8, -0.2], [-10.2, 0.6, 0.2]]) A.anchorPickCad({ id: coneBase.id, p, normal: [0, 0, 1] });
+    A.anchorPickCad({ id: coneBase.id, p: [4, 0, 16], normal: [0, 0, 1] });
+    const cone = A.state.preview?.fit;
+    A.anchorCommit();
+    return {
+      r: circle?.radius ?? 0,
+      cylR: cyl?.radius ?? 0,
+      cylL: cyl?.length ?? 0,
+      coneA: cone?.halfAngle ?? 0,
+      n: A.state.features.length,
+      faces: A.cad.faces.map((f) => f.type + '@' + f.center.map((v) => v.toFixed(1)).join(',')).join(' | '),
+    };
+  });
+  if (cadPick.missing) fail('cylinder edge was not found ' + JSON.stringify(cadPick.missing));
+  if (Math.abs(cadPick.r - 8) > 0.15) fail('CAD circle did not snap to the edge ' + JSON.stringify(cadPick));
+  if (Math.abs(cadPick.cylR - 8) > 0.15 || Math.abs(cadPick.cylL - 20) > 0.5) fail('CAD cylinder 3+1 failed ' + JSON.stringify(cadPick));
+  if (!(cadPick.coneA > 0.2)) fail('CAD cone 3+1 failed ' + JSON.stringify(cadPick));
+  await page.evaluate(() => document.querySelector('#q-undo').click());
+  await page.evaluate(() => document.querySelector('#q-undo').click());
+  await page.evaluate(() => document.querySelector('#q-undo').click());
+  await page.waitForFunction(() => window.__app.state.features.length === 0);
+
   await page.click('#btn-new');
   const discard = page.locator('#confirm-dlg [data-c="discard"]');
   if (await discard.count()) await discard.click();
@@ -93,12 +141,19 @@ try {
   await page.click('#unit-dlg [data-ok]');
   await page.waitForFunction(() => (window.__app.state.data?.triCount ?? 0) > 1000, null, { timeout: 180000 });
   await page.evaluate(() => document.querySelector('#whatsnew')?.remove());
+  await page.evaluate(() => window.__app.startFitMode('Ebene', 'ist'));
+  const measuredBtn = await page.evaluate(() => {
+    const b = document.querySelector('[data-a="pickmodel"]');
+    return { text: (b?.textContent || '').trim(), beside: !!b?.parentElement?.querySelector('[data-a="click"]') };
+  });
+  if (measuredBtn.text !== 'Pick on model' || !measuredBtn.beside) fail('Pick on model is not next to Smart Detect in Measured Create ' + JSON.stringify(measuredBtn));
 
   const types = [
     ['Ebene', 3],
     ['Kreis', 3],
     ['Kugel', 4],
-    ['Zylinder', 5],
+    ['Zylinder', 4],
+    ['Kegel', 4],
   ];
   for (const [type, count] of types) {
     const got = await page.evaluate(({ type, count }) => {
@@ -138,12 +193,15 @@ try {
         if (gap > 1e-4) continue;
         const fit = A.state.preview?.fit;
         const radiusOk = fit?.radius == null || (fit.radius > 1e-4 && fit.radius < diag * 8);
-        if (fit?.type === type && radiusOk) found = { n: A.state.mode.pts.length, gap, radius: fit.radius ?? null };
+        const shapeOk = type !== 'Kegel' || (fit?.halfAngle ?? 0) > 0.05;
+        const lengthOk = type !== 'Zylinder' || (fit?.length ?? 0) > 0.2;
+        if (fit?.type === type && radiusOk && shapeOk && lengthOk) found = { n: A.state.mode.pts.length, gap, radius: fit.radius ?? null };
       }
       return { found, err: A.anchorError || '', title: document.querySelector('#ctx-panel .cp-t')?.textContent || '' };
     }, { type, count });
     if (!got.found) fail(type + ' did not snap and fit: ' + JSON.stringify(got));
-    if (!got.title.includes(count + ' / ' + count)) fail(type + ' count is not shown: ' + got.title);
+    const phrase = { Ebene: '3/3', Kreis: '3/3', Kugel: '4/4', Zylinder: '1 point for the length', Kegel: 'second radius' }[type];
+    if (!got.title.includes(phrase)) fail(type + ' guidance is not shown: ' + got.title);
     if (type === 'Ebene') {
       const extra = await page.evaluate(() => {
         const A = window.__app;
@@ -182,7 +240,7 @@ try {
     await page.waitForFunction((n) => window.__app.state.features.length === n, i);
   }
   const restored = await page.evaluate(() => window.__app.state.features.map((f) => f.type + ':' + f.method).join(','));
-  if (restored !== 'Ebene:Anker,Kreis:Anker,Kugel:Anker,Zylinder:Anker') fail('redo did not restore the four features ' + restored);
+  if (restored !== 'Ebene:Anker,Kreis:Anker,Kugel:Anker,Zylinder:Anker,Kegel:Anker') fail('redo did not restore the picked features ' + restored);
 
   if (errors.length) fail(errors.join(' | '));
   else if (!process.exitCode) console.log('release078: OK');

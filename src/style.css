@@ -753,6 +753,7 @@ body.ctx-on #view-gear { z-index:40; }
 #dialog.dlg-modern .fb-slim .cp-s { font-variant-numeric:tabular-nums; }
 #dialog.dlg-modern .fb-slim .fb-actions { display:flex; justify-content:flex-end; gap:8px; position:sticky; bottom:0; }
 #dialog.dlg-modern .cp-ok { border-radius:12px; min-height:40px; min-width:52px; }
+.cp-pickmodel { font-weight:650; background:#e5f6ec; border:1px solid #1f7a4d; color:#145c32; }
 #dialog.dlg-modern .fb-slim .cp-layout { border-radius:10px; }
 @media (max-width:700px) {
   /* Feature Builder stays a full-height side sheet so Islands and Place stay on screen. */

@@ -161,7 +161,7 @@ MW.pvLoops = null;
 MW.islSel = -1;
 
 /** Anchor: mathematical minimum of picked points per feature type. */
-MW.ANCHOR_N = { Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 5, Kegel: 6, Abstand: 2 };
+MW.ANCHOR_N = { Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 4, Kegel: 4, Abstand: 2 };
 
 
 MW.$ = (<T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T);
@@ -196,7 +196,7 @@ document.addEventListener('click', (e) => { const b = (e.target as HTMLElement)?
 
 installNumFields();
 
-assignMwApp({ state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a), applyEditedMesh: (...a: any[]) => (MW.applyEditedMesh as any)(...a), startFitMode: (t: any, side?: any) => MW.startFitMode(t, side), previewFromCad: (c: any, touch?: any) => MW.previewFromCad(c, touch), confirmNominal: () => MW.confirmNominal(), startAnchor: (t: any) => MW.startAnchor(t), anchorPick: (h: any) => MW.anchorPick(h), anchorCommit: () => MW.anchorCommit(), togglePanel: (p: any, on?: any) => MW.togglePanel(p, on) });
+assignMwApp({ state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a), applyEditedMesh: (...a: any[]) => (MW.applyEditedMesh as any)(...a), startFitMode: (t: any, side?: any) => MW.startFitMode(t, side), previewFromCad: (c: any, touch?: any) => MW.previewFromCad(c, touch), confirmNominal: () => MW.confirmNominal(), startAnchor: (t: any, src?: any) => MW.startAnchor(t, src), anchorPick: (h: any) => MW.anchorPick(h), anchorPickCad: (h: any) => MW.anchorPickCad(h), anchorCommit: () => MW.anchorCommit(), togglePanel: (p: any, on?: any) => MW.togglePanel(p, on) });
 
 MW.PE_NAME = { curveopts: 'Curve network options', curve: 'Draw curve', reduce: 'Triangle reduction', subdiv: 'Triangle subdivision', smooth: 'Smoothing', erase: 'Magic eraser' };
 
@@ -529,6 +529,7 @@ MW.angleDoubleTap = function angleDoubleTap(x: number, y: number): boolean {
 
 MW.canvas.addEventListener('pointermove', (e) => {
   if (MW.navPaused) return;
+  if (MW.state.mode?.kind === 'anchor' && !e.buttons) { MW.anchorHover(e.clientX, e.clientY); return; }
   MW.angleHover(e.clientX, e.clientY, e.altKey);
   if (MW.painting && MW.paintEx) { const h = MW.viewer.pick(e.clientX, e.clientY); MW.lastHit = h; MW.viewer.showCursor(h, MW.state.opts.brush, e.pointerType === 'mouse'); if (h) void MW.paintExAt(h); return; }
   if (MW.cv.drag) { MW.curveDragMove(e.clientX, e.clientY); return; }
@@ -638,6 +639,12 @@ window.addEventListener('pointerup', async (e) => {
     MW.viewer.camera.updateMatrixWorld();
   }
   const x = touch ? ox : e.clientX, y = touch ? oy : e.clientY;
+  if (MW.state.mode?.kind === 'anchor' && MW.state.mode.src === 'cad') {
+    const c = cadPickHit(x, y, touch);
+    if (!c) { MW.status(tt('No CAD model under the pointer.')); return; }
+    MW.anchorPickCad(c);
+    return;
+  }
   if (touch && MW.angleDoubleTap(x, y)) return;
   if (!MW.state.mode && await MW.curveClick(x, y)) return;
   const aim = MW.state.mode?.kind === 'fit' && MW.state.mode.method === 'Klick' ? MW.creationAim(x, y, touch) : null;
@@ -1380,7 +1387,7 @@ MW.$('#btn-curve-layout').onclick = async () => { if (!MW.state.curves.length) {
 assignMwApp({ roundtrip: async () => { const bin = writeProject(MW.projectJSON(), MW.meshArrays(), MW.featureIndexBlob()); const p = readProject(bin); await MW.applyProject(p.json, p.mesh, p.idx); return bin.length; } });
 
 
-initCad({ viewer: MW.viewer, toast: MW.toast, status: MW.status, renderTree: MW.renderTree, renderDialog: MW.renderDialog, isPhone: MW.isPhone, togglePanel: (p, on) => MW.togglePanel(p, on), eyeBtn: MW.eyeBtn, hasMesh: () => !!MW.state.data, featureTool: () => MW.state.mode?.kind === 'fit', cadOpacity: () => ({ on: MW.cadTrans.on, amt: MW.cadTrans.amt }), setCadOpacityUi: (on, amt) => MW.setCadTrans(on, amt) });
+initCad({ viewer: MW.viewer, toast: MW.toast, status: MW.status, renderTree: MW.renderTree, renderDialog: MW.renderDialog, isPhone: MW.isPhone, togglePanel: (p, on) => MW.togglePanel(p, on), eyeBtn: MW.eyeBtn, hasMesh: () => !!MW.state.data, featureTool: () => MW.state.mode?.kind === 'fit' || MW.state.mode?.kind === 'anchor', cadOpacity: () => ({ on: MW.cadTrans.on, amt: MW.cadTrans.amt }), setCadOpacityUi: (on, amt) => MW.setCadTrans(on, amt) });
 
 window.addEventListener('mw-cad-menu', (ev) => {
   const e = ev as CustomEvent<{ x: number; y: number; id: number | null }>;

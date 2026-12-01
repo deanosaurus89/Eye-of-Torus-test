@@ -37,6 +37,7 @@ export class Viewer {
   /** Mesh vertices drawn as points (used / preview / brush). Not triangle colours. */
   private marks: THREE.Points | null = null;
   cursor: THREE.Mesh;
+  snapDot: THREE.Mesh;
   private ray = new THREE.Raycaster();
   /** Dimension handles rebuilt with the primitives. */
   dimHits: DimHit[] = [];
@@ -77,6 +78,8 @@ export class Viewer {
     this.cursor = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48),
       new THREE.MeshBasicMaterial({ color: 0xffd400, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.9 }));
     this.cursor.visible = false; this.cursor.renderOrder = 10; this.scene.add(this.cursor);
+    this.snapDot = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0x00c853, depthTest: false }));
+    this.snapDot.visible = false; this.snapDot.renderOrder = 22; this.scene.add(this.snapDot);
     new ResizeObserver(() => this.resize()).observe(el);
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 300));
@@ -600,7 +603,13 @@ export class Viewer {
 
   private brushHi: THREE.Mesh | null = null;
   private hoverPts: THREE.Points[] = [];
-  /** Pinsel-Cursor: Kreis auf der Fläche, optional die Dreiecke markieren, die ein Strich erfassen würde (Kugel um den Treffer, zugewandt). */
+  /** Hover marker for Pick on model, before the click is placed. */
+  showSnap(point: [number, number, number] | null) {
+    if (!point) { this.snapDot.visible = false; return; }
+    this.snapDot.visible = true;
+    this.snapDot.position.set(point[0], point[1], point[2]);
+    this.snapDot.scale.setScalar(Math.max(this.radius * 0.012, 0.35));
+  }
   showCursor(hit: Hit | null, radius: number, highlight = false) {
     if (this.brushHi) { this.scene.remove(this.brushHi); this.brushHi.geometry.dispose(); this.brushHi = null; }
     // radius <= 0: nominal pick — no ring and no brush disc. Hover highlight is the face colour.

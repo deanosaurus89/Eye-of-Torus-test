@@ -8,19 +8,28 @@
 
 export interface TessTol { linear: number; angular: number; relative: boolean }
 
-/** Coarser than the 0.47 cap (0.75 mm) so import spends less time in the mesher.
- *  Chordal error stays bounded; recognition of analytic faces does not use this mesh. */
-export function defaultDisplayDeflection(diag: number): { linear: number; angular: number } {
+/** Chord ~0.0005 × the bounding-box diagonal, clamped to 0.01…0.15 mm.
+ *  Angular deflection stays near 0.15 rad (~8.6°) so fillets and bores stay round.
+ *  A huge assembly relaxes the chord, never past 0.15 mm. */
+export function defaultDisplayDeflection(diag: number, faces = 1): { linear: number; angular: number } {
   const d = Number.isFinite(diag) && diag > 0 ? diag : 1;
-  const linear = Math.min(1.25, Math.max(0.35, d / 160));
-  return { linear, angular: 0.9 };
+  let linear = Math.min(0.15, Math.max(0.01, d * 0.0005));
+  const angular = 0.15;
+  const around = Math.ceil((2 * Math.PI) / angular);
+  const rows = Math.max(1, d / linear);
+  const est = Math.max(1, faces) * around * rows * 0.25;
+  if (est > 1_500_000) linear = Math.min(0.15, linear * est / 1_500_000);
+  return { linear, angular };
 }
 
 export function resolveTess(diag: number, stored: Partial<TessTol> | null | undefined): TessTol {
   const d = defaultDisplayDeflection(diag);
-  const linear = Math.min(2.5, Math.max(0.15, stored?.linear ?? d.linear));
-  const angular = Math.min(1.2, Math.max(0.4, stored?.angular ?? d.angular));
-  return { linear, angular, relative: !!stored?.relative };
+  // Tolerances saved before 2026.0.78.1 were the coarse display mesh. Do not keep them.
+  const legacy = !!stored && ((stored.linear ?? 0) > 0.5 || (stored.angular ?? 0) > 0.5);
+  const use = legacy ? null : stored;
+  const linear = Math.min(0.5, Math.max(0.01, use?.linear ?? d.linear));
+  const angular = Math.min(0.5, Math.max(0.12, use?.angular ?? d.angular));
+  return { linear, angular, relative: !!use?.relative };
 }
 
 /** True when create can ignore the display mesh and use the stored analytic face. */

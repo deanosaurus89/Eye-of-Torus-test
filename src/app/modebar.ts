@@ -196,7 +196,12 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
   const smart = m.type === 'Punkt'
     ? placeBtn(m.method === 'Klick' && !MW.state.opts.multi && !MW.paintEx)
     : `<button data-a="click" class="cp-smart ${m.method === 'Klick' && !MW.state.opts.multi && !MW.paintEx ? 'on' : ''}" title="${tt('Smart Detect: tap/click a face – the region grows from the seed area (pick circle) and the feature is detected (Auto) or fitted as the chosen type')}">✨ ${tt('Smart Detect')}</button>`;
-  const seg = !p ? `<span class="cp-seg cp-selm">${smart}</span>`
+  const pickTypeEarly = (p ? p.fit.type : m.type) as GeomType;
+  const pickSrcOk = MW.state.opts.side === 'soll' ? cad.faces.some((f) => !f.dropped) : !!MW.state.data;
+  const pickBtn = MW.ANCHOR_N[pickTypeEarly] != null && pickSrcOk
+    ? `<button type="button" data-a="pickmodel" class="cp-pickmodel" title="${tt('Pick on model. Measured snaps every click to a mesh vertex. Nominal snaps to CAD edges, curves and vertices, and to the surface only when the pointer is not near an edge.')}">${tt('Pick on model')}</button>`
+    : '';
+  const seg = !p ? `<span class="cp-seg cp-selm">${smart}${pickBtn}</span>`
     : `<span class="cp-seg cp-selm">${smart}<button data-a="addreg" class="${m.method === 'Klick' && MW.state.opts.multi ? 'on' : ''}" title="${tt('Add region: the next click grows a further region and adds it – the original region stays; the union is fitted again. The selection only grows. A region is more of this face, not an island.')}">＋ ${tt('Add region')}</button><button data-a="brushadd" title="${tt('Brush add: paint further points onto the SAME feature (no region growing) – the current selection stays, ✓ creates the feature from both.')}">🖌＋ ${tt('Brush add')}</button>${p.regions || MW.regionOps.length ? `<button data-a="unregion" title="${tt('Undo the last added or excluded region')}">↶ ${tt('Region')}</button>` : ''}</span>`;
   const type = `<select id="cp-type" title="${tt('Feature type')}">${MW.typeOptions(p ? p.fit.type : m.type)}</select>`;
   const AUXT = ['Kreis', 'Langloch', 'Linie'], auxable = m.method === 'Klick' && !!p && AUXT.includes(p.fit.type);
@@ -257,7 +262,7 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
   const islDrawer = !sollUi && p && !p.aux && (p.fit.type === 'Ebene' || MW.GEOM_ZONE.includes(p.fit.type))
     ? `<details class="cp-isl-drawer" ${MW.islOpen ? 'open' : ''}><summary>${tt('Islands')} ${islN}</summary><div class="cp-isl-b">${MW.islandChips(p.islands ?? [])}<button type="button" data-a="brushadd" title="${tt('Brush add: paint further points onto the SAME feature (no region growing) – the current selection stays, ✓ creates the feature from both.')}">${tt('Brush add')}</button></div></details>` : '';
   const compactCtl = `${MW.sidePathHtml('create')}<div class="cp-top">${datumAlways}</div>`
-    + `<div class="cp-acts">${type}<span class="cp-seg cp-selm">${smartSlim}<button data-a="addreg" class="${hi.add ? 'on' : ''}" ${p && m.method === 'Klick' ? '' : 'disabled'} title="${tt('Add region: the next click grows a further region and adds it – the original region stays; the union is fitted again. The selection only grows. A region is more of this face, not an island.')}">＋ ${tt('Add region')}</button>${sollUi ? '' : `<button data-a="brush" class="${m.method === 'Pinsel' ? 'on' : ''}" title="${tt('Brush: paint exactly the points to use – no region growing (alternative creation path)')}">🖌 ${tt('Brush')}</button>`}<button data-a="unregion" ${canUndo ? '' : 'disabled'} title="${tt('Undo the last added or excluded region')}">↶ ${tt('Region')}</button></span>${brushTools}${detectBadge(detected)}</div>`
+    + `<div class="cp-acts">${type}<span class="cp-seg cp-selm">${smartSlim}${pickBtn}<button data-a="addreg" class="${hi.add ? 'on' : ''}" ${p && m.method === 'Klick' ? '' : 'disabled'} title="${tt('Add region: the next click grows a further region and adds it – the original region stays; the union is fitted again. The selection only grows. A region is more of this face, not an island.')}">＋ ${tt('Add region')}</button>${sollUi ? '' : `<button data-a="brush" class="${m.method === 'Pinsel' ? 'on' : ''}" title="${tt('Brush: paint exactly the points to use – no region growing (alternative creation path)')}">🖌 ${tt('Brush')}</button>`}<button data-a="unregion" ${canUndo ? '' : 'disabled'} title="${tt('Undo the last added or excluded region')}">↶ ${tt('Region')}</button></span>${brushTools}${detectBadge(detected)}</div>`
     + (sollUi ? '' : `${auxCtl}${bfrom}`)
     + islDrawer
     + `<details class="cp-adv cp-params" ${MW.cpParamsOpen ? 'open' : ''}><summary>${tt('Advanced')}</summary><div class="cp-pg">${advBody}</div></details>`;
@@ -279,6 +284,11 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
         if (a === 'makenom') { void MW.confirmNominal(); return; }
         if (a === 'pex') { MW.paintEx = !MW.paintEx; MW.state.opts.multi = false; MW.state.opts.addIsl = false; MW.renderModeBar(); MW.status(MW.paintEx ? tt('Paint exclusion: paint the points to remove. They leave the selection exactly.') : ''); return; }
         if (a === 'lasso') { void MW.lassoExclude(); return; }
+        if (a === 'pickmodel') {
+          const ty = ((MW.state.preview?.fit.type ?? (MW.state.mode as FitMode).type) || 'Ebene') as GeomType;
+          MW.startAnchor(ty, MW.state.opts.side === 'soll' ? 'cad' : 'mesh');
+          return;
+        }
         if (a === 'click' || a === 'addreg') { MW.paintEx = false; const was = MW.state.opts.multi; MW.state.opts.multi = a === 'addreg'; if (m.method !== 'Klick') MW.setMethod('Klick'); else if (was !== MW.state.opts.multi) { MW.renderModeBar(); MW.renderHint(); } } else if (a === 'brush') MW.setMethod('Pinsel'); else if (a === 'brushadd') MW.brushAddToPreview(); else if (a === 'paint' || a === 'erase') { MW.brushErase = a === 'erase'; MW.renderModeBar(); MW.renderDialog(); } else if (a === 'clear') MW.clearSelectionAll(); else if (a === 'fillraised') { MW.state.opts.fill.exRaised = !MW.state.opts.fill.exRaised; MW.applyExtract().then(() => MW.renderAll()); } else if (a === 'unregion') { const snap = MW.regionSnaps.pop(); if (snap) { if (MW.regionOps.pop() === 'sub') MW.removedSets.pop(); MW.state.preview = snap; MW.renderAll(); return; } const pv = MW.state.preview!; const op = MW.regionOps.pop() ?? 'add'; let rg = MW.baseRegions(pv); if (op === 'sub') MW.removedSets.pop(); else rg = rg.slice(0, -1); MW.refitRegions(rg.length ? rg : MW.baseRegions(pv), pv.hit).then(() => (MW.extractActive() ? MW.applyExtract() : undefined)).then(() => MW.renderAll()); } }));
       el.querySelectorAll<HTMLButtonElement>('[data-zsrc]').forEach((b) => (b.onclick = () => { MW.state.opts.ex.zoneSrc = b.dataset.zsrc === 'geom' ? 'geom' : 'points'; MW.extractLive(); }));
       el.querySelectorAll<HTMLButtonElement>('[data-pk]').forEach((b) => (b.onclick = () => MW.setPickR(MW.pickR() * (b.dataset.pk === '+' ? 1.25 : 0.8))));

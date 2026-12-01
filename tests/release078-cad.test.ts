@@ -47,6 +47,32 @@ describe('mini STEP nominal', () => {
     expect(outside).toBe(0);
   });
 
+  it('meshes a cylinder with a fine chord and smooth radial normals', () => {
+    const cyl = new oc.BRepPrimAPI_MakeCylinder_1(8, 30).Shape();
+    const loaded = C.loadDisplayFaces(oc, cyl);
+    const wall = loaded.faces.find((f) => f.type === 'Zylinder')!;
+    expect(loaded.defl.linear).toBeLessThanOrEqual(0.15);
+    expect(loaded.defl.angular).toBeLessThanOrEqual(0.18);
+    expect(loaded.defl.angular).toBeGreaterThanOrEqual(0.12);
+    let worst = 0;
+    const angs = new Set<number>();
+    for (let i = 0; i < wall.tess.positions.length; i += 3) {
+      const x = wall.tess.positions[i], y = wall.tess.positions[i + 1];
+      const r = Math.hypot(x, y);
+      if (Math.abs(r - 8) > 0.25) continue;
+      worst = Math.max(worst, Math.abs(r - 8));
+      angs.add(Math.round(Math.atan2(y, x) / 0.2));
+      const nx = wall.tess.normals[i], ny = wall.tess.normals[i + 1];
+      const radial = Math.hypot(nx, ny) || 1;
+      expect(Math.abs((x * nx + y * ny) / (r * radial))).toBeGreaterThan(0.98);
+    }
+    expect(worst).toBeLessThanOrEqual(loaded.defl.linear + 0.02);
+    expect(angs.size).toBeGreaterThan(24);
+    const lengths = (wall.geom?.loops ?? []).map((L) => L.length);
+    const longest = lengths.reduce((m, n) => Math.max(m, n), 0);
+    expect(longest, 'loop lengths ' + lengths.join(',')).toBeGreaterThan(24);
+  });
+
   it('reads analytic cylinder, cone, sphere and torus from B-Rep', () => {
     const cyl = new oc.BRepPrimAPI_MakeCylinder_1(8, 30).Shape();
     const wall = C.loadDisplayFaces(oc, cyl).faces.find((f) => f.type === 'Zylinder')!;
