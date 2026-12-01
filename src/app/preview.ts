@@ -505,7 +505,9 @@ MW.confirmNominal = async function confirmNominal() {
 
 MW.commitNominal = function commitNominal(p: Preview) {
   const t = p.fit.type;
-  const n = (MW.state.typeCount[t] = (MW.state.typeCount[t] ?? 0) + 1);
+  const n = (MW.state.typeCount[t] ?? 0) + 1;
+  MW.checkpoint(tt('Create {0}', `${typeName(t)} ${n}`));
+  MW.state.typeCount[t] = n;
   const f: FeatureView = {
     id: MW.state.nextId++, name: `${typeName(t)} ${n}`, type: t, pointCount: 0, method: '' as FeatureView['method'],
     color: MW.state.colorMode === 'uniform' ? MW.state.uniformColor : MW.PALETTE[MW.state.features.length % MW.PALETTE.length], indices: new Uint32Array(0),
@@ -550,7 +552,9 @@ MW.commitConstruction = function commitConstruction(p: Preview) {
   const parents = m.refs.filter((id) => id != null).map((id) => MW.state.features.find((f) => f.id === id)).filter((f): f is FeatureView => !!f);
   const nominal = p.role === 'soll' || (p.role == null && constructionIsNominal(parents));
   const t = p.fit.type;
-  const n = (MW.state.typeCount[t] = (MW.state.typeCount[t] ?? 0) + 1);
+  const n = (MW.state.typeCount[t] ?? 0) + 1;
+  MW.checkpoint(tt('Create {0}', `${typeName(t)} ${n}`));
+  MW.state.typeCount[t] = n;
   const refs = m.refs.filter((x) => x != null) as number[];
   const f: FeatureView = {
     id: MW.state.nextId++, name: `${typeName(t)} ${n}`, type: t, pointCount: nominal ? 0 : 0, method: 'Konstruiert',

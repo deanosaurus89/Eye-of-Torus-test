@@ -169,7 +169,7 @@ MW.renderHint = function renderHint() {
   const m = MW.state.mode;
   if (!m) return MW.hint('');
   if (m.kind === 'con') { const c = conByKey(m.key)!, s = slotFor(c, m.slot); return MW.hint(s ? tt('Construction: pick “{0}” in the 3D view or the tree.', tt(s.label)) : tt('Construction: check the preview, then ✓ create.')); }
-  if (m.kind === 'anchor') return MW.hint(tt('Anchor: click point {0} of {1} on the mesh.', Math.min(m.pts.length + 1, MW.ANCHOR_N[m.out]!), MW.ANCHOR_N[m.out]!));
+  if (m.kind === 'anchor') return MW.hint(tt('From points: {0} / {1} points. Each click snaps to a mesh vertex.', m.pts.length, MW.ANCHOR_N[m.out]!));
   if (m.kind === 'dist') return MW.hint(m.slot === 0 ? tt('Distance: pick the first feature in the 3D view or the tree.') : tt('Distance: pick the second feature in the 3D view or the tree.'));
   if (MW.state.preview && MW.state.opts.multi && MW.MULTI_TYPES.includes(MW.state.preview.fit.type)) return MW.hint(tt('Add region: click further faces of the {0} (Shift+click also works), then ✓ create.', typeName(MW.state.preview.fit.type)));
   if (MW.state.preview) return MW.hint(tt('Preview – check the values, then ✓ create or ✕ discard.'));

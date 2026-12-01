@@ -64,6 +64,7 @@ import { Engine, PolyEngine } from '../engine';
 import { Viewer, Hit } from '../viewer';
 
 import { FitResult, GeomType, anchorFit, signedDistance } from '../core/fit';
+import { nearestTriangleVertex } from '../core/vertsnap';
 
 import { boundaryKind, coneDisplayShell, cylinderDisplayShell, drawsPointHighlight, zoneSrcFor } from '../core/geombound';
 
@@ -268,14 +269,14 @@ MW.methodSeg = function methodSeg(out: GeomType | 'auto' | 'Abstand', cur: 'mesh
   const title: Record<string, string> = {
     mesh: out === 'Abstand' ? tt('Distance between two existing features') : out === 'Linienzug' ? tt('A polyline has no nominal on the polygon model. Use From CAD, or derive it in Analyze.') : tt('Fit the feature to mesh points (click & grow or brush)'),
     con: tt('Construct from other features (intersection, axis, mid plane …)'),
-    anchor: MW.ANCHOR_N[out as GeomType] ? tt('Pick the minimum number of points on the mesh: {0}', MW.ANCHOR_N[out as GeomType]!) : tt('Not available for this type'),
+    anchor: MW.ANCHOR_N[out as GeomType] ? tt('From points: each click snaps to a mesh vertex. Minimum {0}.', MW.ANCHOR_N[out as GeomType]!) : tt('Not available for this type'),
     cad: tt('Nominal from the CAD model (analytic face or edge). The scan is not used until you extract the actual.'),
     derive: tt('Analyze a cylinder/cone (axis view), then 🔗 Derive › Derived median line (Polyline).'),
   };
   const text: Record<string, string> = {
     mesh: out === 'Abstand' ? tt('Between features') : tt('From polygon model'),
     con: `🔗 ${tt('Construction')}`,
-    anchor: `📍 ${tt('Anchor')}`,
+    anchor: `📍 ${tt('From points')}`,
     cad: out === 'Abstand' ? tt('From CAD reference (later)') : tt('From CAD'),
     derive: `🔗 ${tt('Derived from Analyze')}`,
   };
@@ -299,14 +300,38 @@ MW.bindMethodSeg = function bindMethodSeg(d: HTMLElement, out: GeomType | 'auto'
 
 MW.startAnchor = function startAnchor(out: GeomType | 'Abstand') {
   if (!MW.state.data) { MW.status('Please load a polygon model first.'); return; }
-  MW.pe.tool = null; MW.state.mode = { kind: 'anchor', out, pts: [], nrm: [] }; MW.state.preview = null; MW.clearBrush(); MW.renderAll();
-  if (MW.isPhone()) MW.togglePanel('dialog', false);
+  MW.pe.tool = null; MW.state.mode = { kind: 'anchor', out, pts: [], nrm: [], vi: [] }; MW.state.preview = null; MW.clearBrush(); MW.renderAll();
+  const n = MW.ANCHOR_N[out];
+  MW.status(n ? tt('From points: click mesh vertices. {0} needs {1}. Further clicks refine the fit.', typeName(out === 'Abstand' ? 'Abstand' : out), n) : tt('From points is not available for this type.'));
+  if (MW.isPhone()) MW.togglePanel('dialog', true);
 }
 
 MW.anchorPick = function anchorPick(h: Hit) {
-  const m = MW.state.mode as AnchorMode, N = MW.ANCHOR_N[m.out]!;
-  if (m.pts.length >= N) { m.pts = []; m.nrm = []; }
-  m.pts.push([...h.point] as Vec3); m.nrm.push([...h.normal] as Vec3); MW.updateAnchorPreview(); MW.renderAll();
+  const m = MW.state.mode as AnchorMode;
+  let point = [...h.point] as Vec3;
+  let normal = [...h.normal] as Vec3;
+  let vi: number | undefined;
+  if (h.tri >= 0 && MW.viewer?.model) {
+    const g = MW.viewer.model.geometry;
+    const pos = g.getAttribute('position')?.array as ArrayLike<number> | undefined;
+    const idx = g.index?.array as ArrayLike<number> | undefined;
+    if (pos && idx) {
+      const snap = nearestTriangleVertex(pos, idx, h.tri, h.point);
+      if (snap) {
+        point = snap.point;
+        vi = snap.index;
+        const na = g.getAttribute('normal')?.array as ArrayLike<number> | undefined;
+        if (na && 3 * snap.index + 2 < na.length) {
+          const nn: Vec3 = [na[3 * snap.index], na[3 * snap.index + 1], na[3 * snap.index + 2]];
+          if (nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2] > 1e-8) normal = nn;
+        }
+      }
+    }
+  }
+  if (vi != null && m.vi?.includes(vi)) return;
+  if (m.pts.some((q) => Math.hypot(q[0] - point[0], q[1] - point[1], q[2] - point[2]) < 1e-7)) return;
+  m.pts.push(point); m.nrm.push(normal); (m.vi ??= []).push(vi ?? -1);
+  MW.updateAnchorPreview(); MW.renderAll();
 }
 
 MW.updateAnchorPreview = function updateAnchorPreview() {
@@ -331,17 +356,17 @@ MW.anchorCommit = function anchorCommit() {
 
 MW.anchorSpec = function anchorSpec(): CtxSpec {
   const m = MW.state.mode as AnchorMode, N = MW.ANCHOR_N[m.out]!;
-  return { title: `📍 ${tt('Anchor')}: ${m.out === 'Abstand' ? tt('Distance') : typeName(m.out)} · <b>${m.pts.length}/${N}</b> ${tt('pts')}`,
+  return { title: `📍 ${tt('From points')}: ${m.out === 'Abstand' ? tt('Distance') : typeName(m.out)} · <b>${m.pts.length} / ${N}</b> ${tt('points')}`,
     stats: MW.state.preview ? MW.conStats(MW.state.preview.fit) : MW.anchorError ? `<span class="err">⚠ ${MW.anchorError}</span>` : '',
     ok: { run: MW.anchorCommit, disabled: m.out === 'Abstand' ? m.pts.length < 2 : !MW.state.preview, title: tt('Create feature (Enter)') },
-    undo: { run: () => { m.pts.pop(); m.nrm.pop(); MW.updateAnchorPreview(); MW.renderAll(); }, disabled: !m.pts.length, title: tt('Remove last point') },
+    undo: { run: () => { m.pts.pop(); m.nrm.pop(); m.vi?.pop(); MW.updateAnchorPreview(); MW.renderAll(); }, disabled: !m.pts.length, title: tt('Remove last point') },
     cancel: { run: MW.stopMode, title: tt('Exit (Esc)') } };
 }
 
 MW.renderAnchorDialog = function renderAnchorDialog(d: HTMLElement) {
   const m = MW.state.mode as AnchorMode, N = MW.ANCHOR_N[m.out]!, p = MW.state.preview;
   d.innerHTML = `<h3>${ICON[m.out === 'Abstand' ? 'Abstand 3D' : m.out] ?? ''} ${tt('Create feature')}: ${m.out === 'Abstand' ? tt('Distance') : typeName(m.out)}</h3>${MW.methodSeg(m.out, 'anchor')}
-    <p class="note">${m.out === 'Abstand' ? tt('Click two points on the mesh; two anchor points and their distance are created.') : tt('Click {0} points on the mesh – the mathematical minimum for this element. The element passes exactly through them (no form deviation).', N)}</p>
+    <p class="note">${m.out === 'Abstand' ? tt('Click two mesh vertices. Each click snaps to the nearest vertex. Two points and their distance are created.') : tt('From points: each click snaps to the nearest mesh vertex ({0} / {1}). At the minimum the feature is computed from those vertices only. Further clicks refine the fit. No region growing.', m.pts.length, N)}</p>
     ${m.pts.map((q, i) => `<div class="cs-row"><label>${i + 1}</label><span style="flex:1">${q.map((v) => MW.fmt(v, 3)).join(' ')}</span></div>`).join('')}
     ${MW.anchorError ? `<div class="cs-dof err">⚠ ${MW.anchorError}</div>` : ''}
     ${p ? `<h4>${tt('Preview')}</h4>${MW.kv(MW.conRows(p.fit))}` : ''}`;
@@ -453,7 +478,7 @@ MW.provenanceHTML = function provenanceHTML(f: FeatureView): string {
     if (f.fp?.zoneSrc === 'geom') rows.push([tt('Boundary from'), `${tt('Fitted geometry')} (± ${MW.fmt(f.fp.zoneBand ?? 0, 3)} mm${f.fp.inset ? ` · ${tt('Boundary excl.')} ${MW.fmt(f.fp.inset, 2)} mm` : ''})`]); }
   else if (p.kind === 'derived') { const d = DERIVES.find((x) => x.key === p.key); rows.push([tt('Method'), `🔗 ${tt('Derived from Analyze')}`], [tt('Derivation'), d ? tt(d.label) : esc(p.key)], [tt('Parent'), esc(MW.nameOf(p.parents[0]))]);
     if (p.error) rows.push([tt('Error'), `⚠ ${esc(p.error)}`]); rows.push([tt('Update'), tt('recomputed automatically when the parent changes')]); }
-  else if (p.kind === 'anchor') { rows.push([tt('Method'), tt('Anchor')]); p.pts.forEach((q, i) => rows.push([`P${i + 1}`, q.map((v) => MW.fmt(v, 3)).join(' ')])); }
+  else if (p.kind === 'anchor') { rows.push([tt('Method'), tt('From points')]); p.pts.forEach((q, i) => rows.push([`P${i + 1}`, q.map((v) => MW.fmt(v, 3)).join(' ')])); }
   else if (p.kind === 'cad') { rows.push([tt('Method'), tt('From CAD')], [tt('Nominal'), tt('nominal')]); if (f.soll?.faceId != null) rows.push([tt('CAD face'), String(f.soll.faceId + 1)]); }
   else return '';
   if (f.reex) { const r = normReex(f.reex); rows.push([tt('Then: re-extraction'), tt('search distance ±{0} mm · lateral {1} mm · outliers > {2} × RMS · {3}°{4} → {5} pts ({6} before, {7} removed)', r.maxDist, MW.fmt(lateralOf(r), 2) + (r.margin == null ? ' (' + tt('auto') + ')' : ''), r.sigma > 0 ? r.sigma : tt('off'), r.maxAngleDeg, r.fill ? ' · ' + tt('all inside boundary') : '', f.reex.points, f.reex.before, f.reex.removed)]); }

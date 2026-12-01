@@ -156,7 +156,7 @@ MW.splitMenu = function splitMenu(anchorEl: HTMLElement, t: GeomType | 'Abstand'
   const label: Record<string, string> = {
     mesh: t === 'Abstand' ? tt('Between features') : tt('From polygon model'),
     con: `🔗 ${tt('Construction')}`,
-    anchor: `📍 ${tt('Anchor')}${MW.ANCHOR_N[t] ? ` (${MW.ANCHOR_N[t]} ${tt('pts')})` : ''}`,
+    anchor: `📍 ${tt('From points')}${MW.ANCHOR_N[t] ? ` (${MW.ANCHOR_N[t]})` : ''}`,
     cad: t === 'Abstand' ? tt('From CAD reference (later)') : tt('From CAD'),
     derive: `🔗 ${tt('Derived from Analyze')}`,
   };

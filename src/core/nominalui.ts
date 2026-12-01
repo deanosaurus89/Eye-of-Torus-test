@@ -236,7 +236,7 @@ export function creationLines(f: {
     let method = 'Click & grow';
     if (istIsConstruction || (f.method === 'Konstruiert' && !f.soll?.fit)) method = 'Construction';
     else if (f.method === 'Pinsel') method = 'Brush';
-    else if (f.method === 'Anker') method = 'Anchor';
+    else if (f.method === 'Anker') method = 'From points';
     else if (f.method === 'Abgeleitet') method = 'Derived from Analyze';
     else if (f.method === 'aus Soll') method = 'From nominal';
     out.push({ role: 'ist', method });
