@@ -9,7 +9,12 @@ const ZERO = { rms: 0, form: 0, maxPos: 0, maxNeg: 0 };
 
 /** How many picks Create needs. Cylinder and cone are 3 + 1, not a 5- or 6-point fit. */
 export const PICK_NEED: Partial<Record<GeomType | 'Abstand', number>> = {
-  Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 4, Kegel: 4, Abstand: 2,
+  Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 4, Kegel: 4,
+  /** 2 + 2 on the straight sides, then one point on each end arc */
+  Langloch: 6,
+  /** Vertices in order. Create finishes the chain. */
+  Linienzug: 2,
+  Abstand: 2,
 };
 
 /** Live sentence in the create dialog. X is how many picks are already placed. */
@@ -22,7 +27,39 @@ export function pickGuide(type: string, picked: number): string {
   if (type === 'Kugel') return `Pick 4 points on the sphere — ${Math.min(n, 4)}/4`;
   if (type === 'Zylinder') return `Pick 3 points for the circle (${Math.min(n, 3)}/3), then 1 point for the length`;
   if (type === 'Kegel') return `Pick 3 points for the base circle (${Math.min(n, 3)}/3), then 1 point for length & second radius`;
+  if (type === 'Langloch') {
+    if (n < 2) return `Pick 2 points on one straight side (${n}/2), then 2 on the opposite side, then 1 point on each end arc`;
+    if (n < 4) return `Pick 2 points on the opposite straight side (${n - 2}/2), then 1 point on each end arc`;
+    return `Pick 1 point on each end arc (${Math.min(n - 4, 2)}/2)`;
+  }
+  if (type === 'Linienzug') return `Pick points in order along the curve (${n}). Finish creates the polyline.`;
   return 'Pick points on the model';
+}
+
+/** Slot: points 1–2 one straight side, 3–4 the other, 5 and 6 the end tips. */
+export function slotFromPicks(pts: Vec3[]): FitResult {
+  if (pts.length < 6) throw new Error('Slot: 2 points on each straight side, then one point on each end');
+  const side = unit(sub(pts[1], pts[0]));
+  const midA = scale(add(pts[0], pts[1]), 0.5);
+  const midB = scale(add(pts[2], pts[3]), 0.5);
+  const across = sub(midB, midA);
+  const along = dot(across, side);
+  const perp = sub(across, scale(side, along));
+  const width = Math.max(norm(perp), 1e-4);
+  const nrm = unit(perp);
+  const origin = add(midA, scale(nrm, width / 2));
+  const tOf = (p: Vec3) => dot(sub(p, origin), side);
+  const t0 = Math.min(tOf(pts[4]), tOf(pts[5]));
+  const t1 = Math.max(tOf(pts[4]), tOf(pts[5]));
+  const length = Math.max(t1 - t0, width);
+  return {
+    type: 'Langloch', center: add(origin, scale(side, (t0 + t1) / 2)), normal: unit(cross(side, nrm)),
+    direction: side, length, width, radius: width / 2, n: pts.length, ...ZERO,
+  };
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 function tipOf(pts: Vec3[]): Vec3 {

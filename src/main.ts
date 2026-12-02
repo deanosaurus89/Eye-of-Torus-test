@@ -29,6 +29,7 @@ import './app/curvenet';
 import './app/csysui';
 import './app/constructui';
 import './app/histui';
+import './app/alignui';
 import './app/boot';
 
 export function registerDialog(p: DialogProvider, before = 'model') {

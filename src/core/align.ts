@@ -1,0 +1,300 @@
+// One rigid transform (column-major 4×4) from the measured mesh onto the CAD model.
+import { add, dot, norm, scale, sub, unit, type Vec3 } from './linalg';
+
+export type Mat4 = number[];
+
+export function eye(): Mat4 {
+  return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+}
+
+export function mul(a: Mat4, b: Mat4): Mat4 {
+  const o = new Array<number>(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0;
+    for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+    o[c * 4 + r] = s;
+  }
+  return o;
+}
+
+export function invertRigid(m: Mat4): Mat4 {
+  const r = [
+    m[0], m[4], m[8],
+    m[1], m[5], m[9],
+    m[2], m[6], m[10],
+  ];
+  const t: Vec3 = [m[12], m[13], m[14]];
+  const it: Vec3 = [
+    -(r[0] * t[0] + r[1] * t[1] + r[2] * t[2]),
+    -(r[3] * t[0] + r[4] * t[1] + r[5] * t[2]),
+    -(r[6] * t[0] + r[7] * t[1] + r[8] * t[2]),
+  ];
+  return [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, it[0], it[1], it[2], 1];
+}
+
+export function transformPoint(m: Mat4, p: Vec3): Vec3 {
+  return [
+    m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+    m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+    m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+  ];
+}
+
+export function transformDir(m: Mat4, d: Vec3): Vec3 {
+  const v: Vec3 = [
+    m[0] * d[0] + m[4] * d[1] + m[8] * d[2],
+    m[1] * d[0] + m[5] * d[1] + m[9] * d[2],
+    m[2] * d[0] + m[6] * d[1] + m[10] * d[2],
+  ];
+  return norm(v) > 1e-12 ? unit(v) : v;
+}
+
+function fromRT(R: number[][], t: Vec3): Mat4 {
+  return [
+    R[0][0], R[1][0], R[2][0], 0,
+    R[0][1], R[1][1], R[2][1], 0,
+    R[0][2], R[1][2], R[2][2], 0,
+    t[0], t[1], t[2], 1,
+  ];
+}
+
+function det3(A: number[][]): number {
+  return A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1])
+    - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0])
+    + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+}
+
+/** Eigenvectors of a symmetric 3×3, as columns of V. */
+function jacobi(S: number[][]): { values: number[]; V: number[][] } {
+  const A = S.map((r) => r.slice());
+  const V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let iter = 0; iter < 20; iter++) {
+    let p = 0, q = 1, max = Math.abs(A[0][1]);
+    if (Math.abs(A[0][2]) > max) { max = Math.abs(A[0][2]); p = 0; q = 2; }
+    if (Math.abs(A[1][2]) > max) { max = Math.abs(A[1][2]); p = 1; q = 2; }
+    if (max < 1e-15) break;
+    const app = A[p][p], aqq = A[q][q], apq = A[p][q];
+    const tau = (aqq - app) / (2 * apq || 1e-30);
+    const tt = Math.sign(tau || 1) / (Math.abs(tau) + Math.sqrt(1 + tau * tau));
+    const c = 1 / Math.sqrt(1 + tt * tt), s = tt * c;
+    A[p][p] = app - tt * apq; A[q][q] = aqq + tt * apq; A[p][q] = A[q][p] = 0;
+    for (let k = 0; k < 3; k++) if (k !== p && k !== q) {
+      const aik = A[k][p], akq = A[k][q];
+      A[k][p] = A[p][k] = c * aik - s * akq;
+      A[k][q] = A[q][k] = s * aik + c * akq;
+    }
+    for (let k = 0; k < 3; k++) {
+      const vip = V[k][p], viq = V[k][q];
+      V[k][p] = c * vip - s * viq;
+      V[k][q] = s * vip + c * viq;
+    }
+  }
+  return { values: [A[0][0], A[1][1], A[2][2]], V };
+}
+
+function svdR(H: number[][]): number[][] {
+  const HtH = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) HtH[i][j] += H[k][i] * H[k][j];
+  const { values, V } = jacobi(HtH);
+  const U = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let col = 0; col < 3; col++) {
+    const sig = Math.sqrt(Math.max(0, values[col]));
+    if (sig < 1e-12) { U[0][col] = col === 0 ? 1 : 0; U[1][col] = col === 1 ? 1 : 0; U[2][col] = col === 2 ? 1 : 0; continue; }
+    for (let r = 0; r < 3; r++) {
+      let s = 0;
+      for (let k = 0; k < 3; k++) s += H[r][k] * V[k][col];
+      U[r][col] = s / sig;
+    }
+  }
+  // R = V U^T
+  const R = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) R[r][c] += V[r][k] * U[c][k];
+  if (det3(R) < 0) {
+    for (let r = 0; r < 3; r++) V[r][2] *= -1;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { R[r][c] = 0; for (let k = 0; k < 3; k++) R[r][c] += V[r][k] * U[c][k]; }
+  }
+  return R;
+}
+
+function centroid(p: Vec3[]): Vec3 {
+  const c: Vec3 = [0, 0, 0];
+  for (const q of p) { c[0] += q[0]; c[1] += q[1]; c[2] += q[2]; }
+  return scale(c, 1 / Math.max(1, p.length));
+}
+
+/** Rigid map of `src` onto `dst` (same length, ≥ 3). Rotation and translation, no scale. */
+export function kabsch(src: Vec3[], dst: Vec3[]): Mat4 {
+  if (src.length < 3 || src.length !== dst.length) throw new Error('Kabsch needs at least 3 pairs');
+  const cs = centroid(src), cd = centroid(dst);
+  const H = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < src.length; i++) {
+    const p = sub(src[i], cs), q = sub(dst[i], cd);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) H[r][c] += p[r] * q[c];
+  }
+  const R = svdR(H);
+  const Rp = [
+    R[0][0] * cs[0] + R[0][1] * cs[1] + R[0][2] * cs[2],
+    R[1][0] * cs[0] + R[1][1] * cs[1] + R[1][2] * cs[2],
+    R[2][0] * cs[0] + R[2][1] * cs[1] + R[2][2] * cs[2],
+  ];
+  return fromRT(R, sub(cd, Rp as Vec3));
+}
+
+function solve6(A: number[][], b: number[]): number[] | null {
+  const n = 6;
+  const M = A.map((r, i) => [...r, b[i]]);
+  for (let col = 0; col < n; col++) {
+    let piv = col, best = Math.abs(M[col][col]);
+    for (let r = col + 1; r < n; r++) if (Math.abs(M[r][col]) > best) { best = Math.abs(M[r][col]); piv = r; }
+    if (best < 1e-14) return null;
+    if (piv !== col) { const tmp = M[col]; M[col] = M[piv]; M[piv] = tmp; }
+    const div = M[col][col];
+    for (let c = col; c <= n; c++) M[col][c] /= div;
+    for (let r = 0; r < n; r++) if (r !== col) {
+      const f = M[r][col];
+      for (let c = col; c <= n; c++) M[r][c] -= f * M[col][c];
+    }
+  }
+  return M.map((r) => r[n]);
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/** Rotation by the vector w (axis × angle, radians). */
+function rodrigues(w: Vec3): number[][] {
+  const th = Math.hypot(w[0], w[1], w[2]);
+  if (th < 1e-12) return [[1, -w[2], w[1]], [w[2], 1, -w[0]], [-w[1], w[0], 1]];
+  const k = [w[0] / th, w[1] / th, w[2] / th];
+  const c = Math.cos(th), s = Math.sin(th), C = 1 - c;
+  const K = [[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]];
+  const R = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let r = 0; r < 3; r++) for (let c0 = 0; c0 < 3; c0++) {
+    let k2 = 0;
+    for (let i = 0; i < 3; i++) k2 += K[r][i] * K[i][c0];
+    R[r][c0] = (r === c0 ? 1 : 0) + s * K[r][c0] + C * k2;
+  }
+  return R;
+}
+
+function orthonormal(m: Mat4): Mat4 {
+  let a: Vec3 = unit([m[0], m[1], m[2]]);
+  let b: Vec3 = sub([m[4], m[5], m[6]], scale(a, dot([m[4], m[5], m[6]], a)));
+  b = norm(b) < 1e-12 ? [0, 1, 0] : unit(b);
+  const c = cross(a, b);
+  return [a[0], a[1], a[2], 0, b[0], b[1], b[2], 0, c[0], c[1], c[2], 0, m[12], m[13], m[14], 1];
+}
+
+export interface IcpOpts {
+  maxDist: number;
+  iters?: number;
+  /** Skip a degree of freedom when true. */
+  lock?: Partial<Record<'tx' | 'ty' | 'tz' | 'rx' | 'ry' | 'rz', boolean>>;
+  /** Use every n-th source point. */
+  step?: number;
+}
+
+export interface IcpResult { matrix: Mat4; rms: number; max: number; n: number }
+
+/** One point-to-plane ICP. Source points move onto the target cloud. `start` continues a previous pose so the UI can yield between iterations. */
+export function icpPointToPlane(src: Vec3[], tgt: { p: Vec3; n: Vec3 }[], opt: IcpOpts, start?: Mat4): IcpResult {
+  const step = Math.max(1, opt.step ?? 1);
+  const moving = src.filter((_, i) => i % step === 0);
+  let pose = start ? start.slice() : eye();
+  let rms = 0, max = 0, used = 0;
+  const locks = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz'].map((k) => !!opt.lock?.[k as 'tx']);
+  for (let iter = 0; iter < (opt.iters ?? 15); iter++) {
+    const AtA = Array.from({ length: 6 }, () => new Array<number>(6).fill(0));
+    const Atb = new Array<number>(6).fill(0);
+    let sse = 0, n = 0, mx = 0;
+    for (const p0 of moving) {
+      const p = transformPoint(pose, p0);
+      let best = 1e18, q = tgt[0];
+      for (const t of tgt) {
+        const d = (p[0] - t.p[0]) ** 2 + (p[1] - t.p[1]) ** 2 + (p[2] - t.p[2]) ** 2;
+        if (d < best) { best = d; q = t; }
+      }
+      const dist = Math.sqrt(best);
+      if (dist > opt.maxDist) continue;
+      const nn = unit(q.n);
+      const pxn = cross(p, nn);
+      const row = [pxn[0], pxn[1], pxn[2], nn[0], nn[1], nn[2]];
+      const rhs = dot(nn, sub(q.p, p));
+      for (let i = 0; i < 6; i++) if (!locks[i]) {
+        Atb[i] += row[i] * rhs;
+        for (let j = 0; j < 6; j++) if (!locks[j]) AtA[i][j] += row[i] * row[j];
+      }
+      const e = Math.abs(dot(nn, sub(p, q.p)));
+      sse += e * e; mx = Math.max(mx, e); n++;
+    }
+    rms = n ? Math.sqrt(sse / n) : 0; max = mx; used = n;
+    if (n < 6) break;
+    for (let i = 0; i < 6; i++) if (locks[i]) AtA[i][i] = 1;
+    const x = solve6(AtA, Atb);
+    if (!x) break;
+    const inc = fromRT(rodrigues([x[0], x[1], x[2]]), [x[3], x[4], x[5]]);
+    pose = orthonormal(mul(inc, pose));
+    if (Math.hypot(x[0], x[1], x[2], x[3], x[4], x[5]) < 1e-7) break;
+  }
+  return { matrix: pose, rms, max, n: used };
+}
+
+export interface FrameEl { kind: 'plane' | 'axis' | 'point'; origin: Vec3; dir: Vec3 }
+
+function frameOf(pri: FrameEl, sec: FrameEl, ter: FrameEl): { o: Vec3; x: Vec3; y: Vec3; z: Vec3 } {
+  const z = unit(pri.dir);
+  let o: Vec3 = [...pri.origin];
+  let raw = sub(sec.dir, scale(z, dot(sec.dir, z)));
+  if (norm(raw) < 1e-8) raw = Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const x = unit(raw);
+  const y = unit(cross(z, x));
+  if (sec.kind === 'plane') {
+    const n = unit(sec.dir);
+    const dist = dot(sub(sec.origin, o), n);
+    const dx = dot(x, n);
+    if (Math.abs(dx) > 1e-8) o = add(o, scale(x, dist / dx));
+  } else if (sec.kind === 'axis') {
+    o = add(o, scale(x, dot(sub(sec.origin, o), x)));
+  }
+  const tn = ter.kind === 'point' ? y : unit(ter.dir);
+  const td = dot(sub(ter.origin, o), tn);
+  const dy = dot(y, tn) || 1;
+  o = add(o, scale(y, td / dy));
+  return { o, x, y, z };
+}
+
+/** Transform that carries the actual 3-2-1 frame onto the nominal frame. */
+export function frame321(actual: [FrameEl, FrameEl, FrameEl], nominal: [FrameEl, FrameEl, FrameEl]): Mat4 {
+  const a = frameOf(actual[0], actual[1], actual[2]);
+  const n = frameOf(nominal[0], nominal[1], nominal[2]);
+  const na = [n.x, n.y, n.z], aa = [a.x, a.y, a.z];
+  const R = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) R[r][c] += na[k][r] * aa[k][c];
+  const Ra: Vec3 = [
+    R[0][0] * a.o[0] + R[0][1] * a.o[1] + R[0][2] * a.o[2],
+    R[1][0] * a.o[0] + R[1][1] * a.o[1] + R[1][2] * a.o[2],
+    R[2][0] * a.o[0] + R[2][1] * a.o[1] + R[2][2] * a.o[2],
+  ];
+  return fromRT(R, sub(n.o, Ra));
+}
+
+export interface FeatSample { name: string; center: Vec3; dir?: Vec3 }
+
+/** Least squares of actual/nominal centers (and a second point along an axis or normal). */
+export function featureBestFit(actual: FeatSample[], nominal: FeatSample[]): { matrix: Mat4; residuals: { name: string; residual: number }[] } {
+  const src: Vec3[] = [], dst: Vec3[] = [];
+  for (let i = 0; i < actual.length; i++) {
+    src.push(actual[i].center); dst.push(nominal[i].center);
+    if (actual[i].dir && nominal[i].dir) {
+      src.push(add(actual[i].center, actual[i].dir!));
+      dst.push(add(nominal[i].center, nominal[i].dir!));
+    }
+  }
+  const matrix = kabsch(src, dst);
+  const residuals = actual.map((a, i) => ({
+    name: a.name,
+    residual: norm(sub(transformPoint(matrix, a.center), nominal[i].center)),
+  }));
+  return { matrix, residuals };
+}

@@ -148,6 +148,7 @@ MW.projectJSON = function projectJSON() {
       dimViews: MW.state.dimViews, nextDimView: MW.state.nextDimView,
       curves: MW.state.curves, nextCurve: MW.state.nextCurve, showLayout: MW.state.showLayout,
       csys: MW.state.csys, activeCs: MW.state.activeCs, nextCs: MW.state.nextCs, showCs: MW.state.showCs,
+      alignments: MW.alignments ?? [], activeAlign: MW.activeAlign ?? 0, alignPose: MW.alignPose, nextAlign: MW.nextAlign ?? 1,
     },
   };
 }
@@ -229,6 +230,11 @@ MW.applyProject = async function applyProject(json: any, mesh: { positions: Floa
     MW.curvesReset(); MW.state.curves = (st.curves ?? []).map((c: any) => ({ ...c, name: safeName(c.name, 'Curve') })); MW.state.nextCurve = st.nextCurve ?? MW.state.curves.length + 1; MW.state.showLayout = !!st.showLayout;
     MW.state.dimViews = (st.dimViews ?? []).map((v: any) => ({ ...v, name: safeName(v.name, 'View') })); MW.state.nextDimView = st.nextDimView ?? MW.state.dimViews.reduce((m: number, v: { id: number }) => Math.max(m, v.id + 1), 1);
     if (MW.state.curves.length) MW.updateLayout();
+    MW.alignments = Array.isArray(st.alignments) ? st.alignments : [];
+    MW.activeAlign = st.activeAlign ?? 0;
+    MW.alignPose = Array.isArray(st.alignPose) && st.alignPose.length === 16 ? st.alignPose : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    MW.nextAlign = st.nextAlign ?? MW.alignments.reduce((m: number, a: { id: number }) => Math.max(m, a.id), 0) + 1;
+    MW.alignMode = null;
     MW.state.sel = []; MW.state.mode = null; MW.state.preview = null; MW.state.openReport = null; MW.ptsCache.clear();
     MW.$('#projname').textContent = r.name; MW.$('#stats').textContent = `${r.vertexCount.toLocaleString('en-US')} points · ${r.triCount.toLocaleString('en-US')} triangles`;
     MW.loadCount++; await MW.storeMeshForAutosave(r.name); MW.$('#restore-bar').classList.add('hidden');

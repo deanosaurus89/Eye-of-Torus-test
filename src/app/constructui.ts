@@ -65,7 +65,7 @@ import { Viewer, Hit } from '../viewer';
 
 import { FitResult, GeomType, anchorFit, signedDistance } from '../core/fit';
 import { nearestTriangleVertex } from '../core/vertsnap';
-import { coneFromPicks, cylinderFromPicks, pickGuide } from '../core/pickfit';
+import { coneFromPicks, cylinderFromPicks, pickGuide, slotFromPicks } from '../core/pickfit';
 import { snapToCadEdges } from '../core/cadsnap';
 
 import { boundaryKind, coneDisplayShell, cylinderDisplayShell, drawsPointHighlight, zoneSrcFor } from '../core/geombound';
@@ -377,7 +377,11 @@ MW.updateAnchorPreview = function updateAnchorPreview() {
   const m = MW.state.mode as AnchorMode, N = MW.ANCHOR_N[m.out]!; MW.anchorError = ''; MW.state.preview = null;
   if (m.pts.length < N || m.out === 'Abstand') return;
   try {
-    const fit = m.out === 'Zylinder' ? cylinderFromPicks(m.pts) : m.out === 'Kegel' ? coneFromPicks(m.pts) : anchorFit(m.out, m.pts, m.nrm);
+    const fit = m.out === 'Zylinder' ? cylinderFromPicks(m.pts)
+      : m.out === 'Kegel' ? coneFromPicks(m.pts)
+      : m.out === 'Langloch' ? slotFromPicks(m.pts)
+      : m.out === 'Linienzug' ? { type: 'Linienzug' as const, center: m.pts[0], normal: [0, 0, 1] as Vec3, pts: m.pts.map((q) => [...q] as Vec3), n: m.pts.length, rms: 0, form: 0, maxPos: 0, maxNeg: 0 }
+      : anchorFit(m.out, m.pts, m.nrm);
     if (!fit || !fit.center.every(isFinite)) throw new Error('Points do not define the element – pick other points.');
     MW.state.preview = { fit, indices: new Uint32Array(0), candidates: [], method: 'Anker' as any, role: m.src === 'cad' ? 'soll' : 'ist' };
   } catch (e: any) { MW.anchorError = tt(e.message); }

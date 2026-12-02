@@ -71,6 +71,12 @@ function geo(t: Tess) { const g = new THREE.BufferGeometry(); g.setAttribute('po
 /** CAD-Kanten (Flächenränder/Knicke) ein/aus. */
 export let cadEdgesOn = true;
 export function setCadEdges(on: boolean) { cadEdgesOn = on; for (const m of meshes) if (m) for (const c of m.children) if (c.userData.cadEdge) c.visible = on; }
+/** Triangle wireframe of the CAD display mesh. Off until the view option is switched on. */
+export let cadMeshWireOn = false;
+export function setCadMeshWire(on: boolean) {
+  cadMeshWireOn = on;
+  for (const m of meshes) if (m) for (const c of m.children) if (c.userData.cadTri) c.visible = on && m.visible;
+}
 /** Rückseite (gegen die Flächennormale) deutlich andersfarbig (ocker) zeichnen – Orientierung sichtbar. */
 function backTint<M extends THREE.Material>(m: M): M {
   m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( gl_FrontFacing ? diffuse : diffuse * 0.3 + vec3( 0.62, 0.36, 0.08 ), opacity );'); };
@@ -90,6 +96,7 @@ function buildFace(f: CadFace) {
     }
   }
   { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 50), new THREE.LineBasicMaterial({ color: 0x23303d, clippingPlanes: activeClip })); e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn && !wires.length; m.add(e); }
+  { const w = new THREE.LineSegments(new THREE.WireframeGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x3d5166, transparent: true, opacity: 0.45, clippingPlanes: activeClip })); w.raycast = () => {}; w.userData.cadTri = true; w.visible = cadMeshWireOn; m.add(w); }
   if (f.res) { const g = new THREE.Mesh(geo(f.tess), new THREE.MeshBasicMaterial({ color: 0xe53935, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3, clippingPlanes: activeClip })); g.raycast = () => {}; g.renderOrder = 1; ghosts[f.id] = g; group.add(g); }
 }
 let cadOpacity = 1;

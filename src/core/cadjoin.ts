@@ -1,6 +1,7 @@
 // Join coplanar / coaxial CAD regions into one analytic feature (2026.0.54).
-// A half-shell cylinder, cone or sphere stays a half until Add region brings the
-// other half. Two coplanar faces, or one plane with several islands, stay one plane.
+// A click on a cylinder, cone, sphere or torus includes every adjacent face of the
+// same analytic surface (sameSurfaceIds). Add region still joins a face by hand.
+// Two coplanar faces, or one plane with several islands, stay one plane.
 import type { CadAnalytic } from '../cad/analytic';
 import type { FitResult } from './fit';
 import { facePatch, interiorIslands } from './facetrim';
@@ -22,6 +23,17 @@ export function fitAsAnalytic(fit: FitResult): CadAnalytic | null {
     return { type: 'Torus', origin: fit.center, normal: fit.normal, radius: fit.radius, minor: fit.minorRadius, edges: [] };
   }
   return null;
+}
+
+/** Faces of one cylinder, cone, sphere or torus. A click on one half includes the rest. */
+export function sameSurfaceIds(faces: { id: number; geom?: CadAnalytic | null }[], seed: number, fit: FitResult): number[] {
+  const ids = [seed];
+  if (fit.type !== 'Zylinder' && fit.type !== 'Kegel' && fit.type !== 'Kugel' && fit.type !== 'Torus') return ids;
+  for (const f of faces) {
+    if (f.id === seed || !f.geom) continue;
+    if (canJoin(fit, f.geom)) ids.push(f.id);
+  }
+  return ids;
 }
 
 export function canJoin(fit: FitResult, face: CadAnalytic, tol = 0.6): boolean {

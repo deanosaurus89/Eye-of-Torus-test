@@ -745,7 +745,12 @@ body.ctx-on #view-gear { z-index:40; }
   background:#fff; border:1px solid #d7e0ea; border-radius:16px; padding:8px 10px;
   box-shadow:0 1px 2px rgba(22, 40, 68, .05);
 }
-#dialog.dlg-modern .fb-slim .cp-seg { display:inline-flex; background:#eef3f8; border-radius:12px; padding:3px; gap:2px; }
+.beta { font-size:9px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; background:#f3e2b0; color:#6a4b00; border-radius:6px; padding:1px 4px; margin-left:4px; vertical-align:1px; }
+.panel[data-tab="align"] .btns { flex-wrap:wrap; }
+#dialog.dlg-modern .fb-slim .cp-seg { display:inline-flex; flex-wrap:wrap; max-width:100%; background:#eef3f8; border-radius:12px; padding:3px; gap:2px; }
+#dialog.dlg-modern .fb-slim .cp-seg.cp-selm { display:flex; min-width:0; }
+#dialog.dlg-modern .fb-slim .cp-seg.cp-selm button, #ctx-panel .cp-seg.cp-selm button { flex:0 0 auto; }
+#ctx-panel .cp-seg.cp-selm { display:flex; flex-wrap:wrap; max-width:100%; min-width:0; }
 #dialog.dlg-modern .fb-slim .cp-seg button {
   border:none; background:transparent; border-radius:10px; margin:0; padding:6px 10px; min-height:32px; color:#1e3a5c;
 }

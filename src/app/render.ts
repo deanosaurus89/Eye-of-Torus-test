@@ -232,6 +232,7 @@ MW.renderTree = function renderTree() {
         MW.eyeBtn(MW.state.modelVisible, () => { MW.state.modelVisible = !MW.state.modelVisible; MW.renderTree(); MW.renderScene(); }));
       mn.ondblclick = () => MW.centerOn(null); MW.attachContext(mn, null);
     }
+    MW.alignTree(node);
   };
   const refGroup = () => {
     const sub = cad.faces.length ? '' : ` <span class="sub">(${tt('empty')})</span>`;
@@ -1053,7 +1054,7 @@ MW.emptyProject = function emptyProject() {
   MW.state.mode = null; MW.state.preview = null; MW.state.csys = []; MW.state.activeCs = null; MW.state.csSel = null; MW.state.csEdit = null;
   MW.state.nextId = 1; MW.state.nextCtrl = 1; MW.state.nextReport = 1; MW.state.nextCs = 1; MW.state.typeCount = {}; MW.state.openReport = null; MW.state.addFeat = null;
   MW.state.hidden.clear(); MW.state.hiddenLabels.clear(); MW.state.labelOffsets.clear(); MW.state.usedPts.clear(); MW.state.usedAux.clear(); MW.ptsCache.clear();
-  MW.historyClear();
+  MW.historyClear(); MW.resetAlign?.();
   MW.trimCache.clear(); MW.curveCache.clear(); MW.shellCache.clear(); MW.conePrev = null; MW.pvLoops = null;
   MW.viewer.labels.set([]); MW.viewer.clearPrims(); MW.viewer.clearPointMarks();
   document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove();

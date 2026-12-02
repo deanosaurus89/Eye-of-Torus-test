@@ -419,9 +419,12 @@ export function faceSpan(positions?: ArrayLike<number>): number {
   return s[1] || 0;
 }
 /** Auto keeps an edge band, but not so wide that the middle of a small face becomes a curve. */
-export function cappedEdgeTol(edgeTol: number, span: number): number {
-  if (!(span > 1) || !(edgeTol > 0)) return edgeTol;
-  return Math.min(edgeTol, Math.max(0.6, span * 0.28));
+export function cappedEdgeTol(edgeTol: number, span: number, auto = false): number {
+  const tol = auto ? edgeTol * 1.4 : edgeTol;
+  if (!(span > 1) || !(tol > 0)) return tol;
+  const frac = auto ? 0.42 : 0.28;
+  const floor = auto ? 1.2 : 0.6;
+  return Math.min(tol, Math.max(floor, span * frac));
 }
 export function nominalOnCad(faces: TessFace[], hitId: number, point: Vec3, want: GeomType | 'auto', edgeTol: number, hitNormal?: Vec3): { id: number; pick: NominalPick } | null {
   // A point is the cursor. Curves and surfaces must not take this pick.
@@ -432,7 +435,7 @@ export function nominalOnCad(faces: TessFace[], hitId: number, point: Vec3, want
   }
   const face0 = faces.find((f) => f.id === hitId);
   if (explicitSurfaceRejected(want, face0?.geom?.type)) return null;
-  const tol = want === 'auto' ? cappedEdgeTol(edgeTol, faceSpan(face0?.positions)) : edgeTol;
+  const tol = want === 'auto' ? cappedEdgeTol(edgeTol, faceSpan(face0?.positions), true) : edgeTol;
   const found = nominalAtPointer(faces.map((f) => ({ id: f.id, geom: f.geom })), hitId, point, want, tol);
   if (found && !found.pick.freeform) return found;
   if (want === 'Freiformfläche') return found;

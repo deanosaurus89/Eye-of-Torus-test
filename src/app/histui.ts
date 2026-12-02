@@ -30,6 +30,10 @@ interface Doc {
   typeCount: Record<string, number>;
   treePins: string[];
   data: { name: string; vertexCount: number; triCount: number; diag: number } | null;
+  alignments: { id: number; name: string; matrix: number[]; kind: string; note: string }[];
+  activeAlign: number;
+  alignPose: number[];
+  nextAlign: number;
 }
 
 interface Snap { doc: Doc; positions: Float32Array; indices: Uint32Array }
@@ -63,6 +67,10 @@ function captureDoc(): Doc {
     typeCount: MW.state.typeCount,
     treePins: [...MW.treePins],
     data: MW.state.data ? { ...MW.state.data } : null,
+    alignments: MW.alignments ?? [],
+    activeAlign: MW.activeAlign ?? 0,
+    alignPose: MW.alignPose ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    nextAlign: MW.nextAlign ?? 1,
   });
 }
 
@@ -139,6 +147,10 @@ async function applySnap(snap: Snap) {
     MW.state.nextReport = d.nextReport;
     MW.state.typeCount = d.typeCount;
     MW.treePins = new Set(d.treePins);
+    MW.alignments = d.alignments ?? [];
+    MW.activeAlign = d.activeAlign ?? 0;
+    MW.alignPose = d.alignPose ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    MW.nextAlign = d.nextAlign ?? 1;
     MW.state.data = d.data ? { ...d.data } : null;
     if (MW.state.data && MW.viewer.model) {
       const m = MW.meshArrays();

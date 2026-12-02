@@ -98,7 +98,7 @@ import { Report, buildReport, reportCSV, reportHTML, reportTablesHTML } from '..
 
 import { evalBSpline } from '../core/curves';
 
-import { initCad, cad, cadOpen, cadPickHit, cadTree, cadDialog, cadActive, setCadEdges, cadEdgesOn, setCadOpacity, cadHighlight, cadPaint, cadClear, cadDropFace, cadCenter } from '../cadui';
+import { initCad, cad, cadOpen, cadPickHit, cadTree, cadDialog, cadActive, setCadEdges, cadEdgesOn, setCadOpacity, setCadMeshWire, cadMeshWireOn, cadHighlight, cadPaint, cadClear, cadDropFace, cadCenter } from '../cadui';
 
 import { referenceOpacity } from '../core/cadview';
 
@@ -161,7 +161,7 @@ MW.pvLoops = null;
 MW.islSel = -1;
 
 /** Anchor: mathematical minimum of picked points per feature type. */
-MW.ANCHOR_N = { Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 4, Kegel: 4, Abstand: 2 };
+MW.ANCHOR_N = { Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 4, Kegel: 4, Langloch: 6, Linienzug: 2, Abstand: 2 };
 
 
 MW.$ = (<T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T);
@@ -196,7 +196,7 @@ document.addEventListener('click', (e) => { const b = (e.target as HTMLElement)?
 
 installNumFields();
 
-assignMwApp({ state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a), applyEditedMesh: (...a: any[]) => (MW.applyEditedMesh as any)(...a), startFitMode: (t: any, side?: any) => MW.startFitMode(t, side), previewFromCad: (c: any, touch?: any) => MW.previewFromCad(c, touch), confirmNominal: () => MW.confirmNominal(), startAnchor: (t: any, src?: any) => MW.startAnchor(t, src), anchorPick: (h: any) => MW.anchorPick(h), anchorPickCad: (h: any) => MW.anchorPickCad(h), anchorCommit: () => MW.anchorCommit(), togglePanel: (p: any, on?: any) => MW.togglePanel(p, on) });
+assignMwApp({ state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a), applyEditedMesh: (...a: any[]) => (MW.applyEditedMesh as any)(...a), startFitMode: (t: any, side?: any) => MW.startFitMode(t, side), previewFromCad: (c: any, touch?: any) => MW.previewFromCad(c, touch), confirmNominal: () => MW.confirmNominal(), startAnchor: (t: any, src?: any) => MW.startAnchor(t, src), anchorPick: (h: any) => MW.anchorPick(h), anchorPickCad: (h: any) => MW.anchorPickCad(h), anchorCommit: () => MW.anchorCommit(), togglePanel: (p: any, on?: any) => MW.togglePanel(p, on), alignFromPairs: (pairs: any) => MW.alignFromPairs(pairs), activateAlign: (id: number) => MW.activateAlign(id), deleteAlign: (id: number) => MW.deleteAlign(id), beginAlign: (k: any) => MW.beginAlign(k) });
 
 MW.PE_NAME = { curveopts: 'Curve network options', curve: 'Draw curve', reduce: 'Triangle reduction', subdiv: 'Triangle subdivision', smooth: 'Smoothing', erase: 'Magic eraser' };
 
@@ -409,8 +409,15 @@ MW.csSelected = () => MW.state.csSel != null && MW.state.csSel !== 0 && MW.state
 MW.$('#btn-toggle-prims').onclick = () => { MW.state.showPrims = !MW.state.showPrims; MW.renderScene(); MW.renderRibbon(); MW.syncViewToggles(); };
 
 MW.$('#btn-toggle-wire').onclick = () => MW.toggleWire();
+MW.$('#btn-align-points').onclick = () => MW.beginAlign('points');
+MW.$('#btn-align-icp').onclick = () => MW.beginAlign('icp');
+MW.$('#btn-align-321').onclick = () => MW.beginAlign('frame');
+MW.$('#btn-align-feat').onclick = () => MW.beginAlign('features');
+MW.$('#btn-align-orig').onclick = () => { void MW.activateAlign(0); };
 
 MW.$('#btn-toggle-curves').onclick = () => MW.toggleCurves();
+MW.setCadMeshWire = function setCadMesh(on: boolean) { setCadMeshWire(on); document.querySelector('#view-gear [data-vg="cadmesh"]')?.classList.toggle('on', on); MW.$('#btn-cad-mesh')?.classList.toggle('on', on); };
+MW.$('#btn-cad-mesh').onclick = () => MW.setCadMeshWire(!cadMeshWireOn);
 
 MW.$('#btn-view-center').onclick = () => MW.centerOn();
 
@@ -529,6 +536,7 @@ MW.angleDoubleTap = function angleDoubleTap(x: number, y: number): boolean {
 
 MW.canvas.addEventListener('pointermove', (e) => {
   if (MW.navPaused) return;
+  if (MW.alignMode && !e.buttons) { MW.alignHover(e.clientX, e.clientY); return; }
   if (MW.state.mode?.kind === 'anchor' && !e.buttons) { MW.anchorHover(e.clientX, e.clientY); return; }
   MW.angleHover(e.clientX, e.clientY, e.altKey);
   if (MW.painting && MW.paintEx) { const h = MW.viewer.pick(e.clientX, e.clientY); MW.lastHit = h; MW.viewer.showCursor(h, MW.state.opts.brush, e.pointerType === 'mouse'); if (h) void MW.paintExAt(h); return; }
@@ -639,6 +647,7 @@ window.addEventListener('pointerup', async (e) => {
     MW.viewer.camera.updateMatrixWorld();
   }
   const x = touch ? ox : e.clientX, y = touch ? oy : e.clientY;
+  if (MW.alignMode?.kind === 'points') { MW.alignClick(x, y, touch); return; }
   if (MW.state.mode?.kind === 'anchor' && MW.state.mode.src === 'cad') {
     const c = cadPickHit(x, y, touch);
     if (!c) { MW.status(tt('No CAD model under the pointer.')); return; }
@@ -977,6 +986,7 @@ MW.DIALOGS = [
   { id: 'csys-edit', when: () => !!MW.state.csEdit, render: (d) => MW.renderCsEdit(d) },
   { id: 'construct-mode', when: () => MW.state.mode?.kind === 'con', render: (d) => MW.renderConDialog(d) },
   { id: 'anchor-mode', when: () => MW.state.mode?.kind === 'anchor', render: (d) => MW.renderAnchorDialog(d) },
+  { id: 'align-mode', when: () => !!MW.alignMode, render: (d) => MW.renderAlignDialog(d) },
   { id: 'distance-mode', when: () => MW.state.mode?.kind === 'dist', render: (d) => MW.renderDistDialog(d) },
   { id: 'fit-mode', when: () => MW.state.mode?.kind === 'fit', render: (d) => MW.renderFitDialog(d) },
   { id: 'curve', when: () => MW.curveById(MW.state.curveSel) != null, render: (d) => MW.renderCurveSel(d, MW.curveById(MW.state.curveSel)!) },
@@ -1116,7 +1126,7 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
     <button data-vg="grid" data-vt="agrid" title="${tt('Grid: snap annotations onto a screen raster. A label you have dragged stays fixed and is not moved onto the grid.')}">⊞ ${tt('Grid')}</button>
     </div>
     <div class="vg-sub">
-    <button data-vg="zone" title="${tt('Show the extraction zone of the feature whose dialog is open (global preference, remembered)')}">⬚ ${tt('Extraction zone')}</button><button data-vg="wire" data-vt="wire">▦ ${tt('Mesh edges')}</button><button data-vg="curves" data-vt="curves" class="on">〰 ${tt('Curves/CAD edges')}</button>
+    <button data-vg="zone" title="${tt('Show the extraction zone of the feature whose dialog is open (global preference, remembered)')}">⬚ ${tt('Extraction zone')}</button><button data-vg="wire" data-vt="wire">▦ ${tt('Mesh edges')}</button><button data-vg="curves" data-vt="curves" class="on">〰 ${tt('Curves/CAD edges')}</button><button data-vg="cadmesh" title="${tt('Triangle wireframe of the CAD display mesh. Off by default.')}">△ ${tt('CAD mesh')}</button>
     <button data-vg="opts">⚙ ${tt('Options …')}</button>
     </div></div>`;
   g.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -1126,7 +1136,7 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
   g.querySelector('[data-vg="cadtrans"]')!.classList.toggle('on', MW.cadTrans.on);
   g.querySelectorAll<HTMLButtonElement>('[data-vg]').forEach((b) => (b.onclick = () => { const a = b.dataset.vg;
     if (a === 'center') MW.centerOn(); else if (a === 'iso') MW.viewer.view('iso'); else if (a === 'fit') { MW.viewer.view('fit'); MW.status(tt('Fitted to view.')); }
-    else if (a === 'wire') MW.toggleWire(); else if (a === 'prims') MW.$('#btn-toggle-prims').click(); else if (a === 'labels') MW.$('#btn-toggle-labels').click(); else if (a === 'relabel') MW.resetLabelPositions(); else if (a === 'spread') MW.setAnnotLayout('spread'); else if (a === 'grid') MW.setAnnotLayout('grid'); else if (a === 'zone') MW.setShowZone(!MW.showZone); else if (a === 'trans') MW.setViewTrans(!MW.viewTrans.on); else if (a === 'cadtrans') MW.setCadTrans(!MW.cadTrans.on); else if (a === 'opts') MW.openOptions(); else MW.toggleCurves();
+    else if (a === 'wire') MW.toggleWire(); else if (a === 'prims') MW.$('#btn-toggle-prims').click(); else if (a === 'labels') MW.$('#btn-toggle-labels').click(); else if (a === 'relabel') MW.resetLabelPositions(); else if (a === 'spread') MW.setAnnotLayout('spread'); else if (a === 'grid') MW.setAnnotLayout('grid'); else if (a === 'zone') MW.setShowZone(!MW.showZone); else if (a === 'trans') MW.setViewTrans(!MW.viewTrans.on); else if (a === 'cadtrans') MW.setCadTrans(!MW.cadTrans.on); else if (a === 'cadmesh') MW.setCadMeshWire(!cadMeshWireOn); else if (a === 'opts') MW.openOptions(); else if (a === 'curves') MW.toggleCurves();
     if (a !== 'trans' && a !== 'cadtrans') g.classList.remove('open'); }));
   g.querySelector<HTMLInputElement>('#vg-trans')!.oninput = (e) => { e.stopPropagation(); MW.setViewTrans(MW.viewTrans.on, Number((e.target as HTMLInputElement).value)); };
   g.querySelector<HTMLInputElement>('#vg-cad-trans')!.oninput = (e) => { e.stopPropagation(); MW.setCadTrans(MW.cadTrans.on, Number((e.target as HTMLInputElement).value)); };
@@ -1387,7 +1397,7 @@ MW.$('#btn-curve-layout').onclick = async () => { if (!MW.state.curves.length) {
 assignMwApp({ roundtrip: async () => { const bin = writeProject(MW.projectJSON(), MW.meshArrays(), MW.featureIndexBlob()); const p = readProject(bin); await MW.applyProject(p.json, p.mesh, p.idx); return bin.length; } });
 
 
-initCad({ viewer: MW.viewer, toast: MW.toast, status: MW.status, renderTree: MW.renderTree, renderDialog: MW.renderDialog, isPhone: MW.isPhone, togglePanel: (p, on) => MW.togglePanel(p, on), eyeBtn: MW.eyeBtn, hasMesh: () => !!MW.state.data, featureTool: () => MW.state.mode?.kind === 'fit' || MW.state.mode?.kind === 'anchor', cadOpacity: () => ({ on: MW.cadTrans.on, amt: MW.cadTrans.amt }), setCadOpacityUi: (on, amt) => MW.setCadTrans(on, amt) });
+initCad({ viewer: MW.viewer, toast: MW.toast, status: MW.status, renderTree: MW.renderTree, renderDialog: MW.renderDialog, isPhone: MW.isPhone, togglePanel: (p, on) => MW.togglePanel(p, on), eyeBtn: MW.eyeBtn, hasMesh: () => !!MW.state.data, featureTool: () => MW.state.mode?.kind === 'fit' || MW.state.mode?.kind === 'anchor' || !!MW.alignMode, cadOpacity: () => ({ on: MW.cadTrans.on, amt: MW.cadTrans.amt }), setCadOpacityUi: (on, amt) => MW.setCadTrans(on, amt) });
 
 window.addEventListener('mw-cad-menu', (ev) => {
   const e = ev as CustomEvent<{ x: number; y: number; id: number | null }>;

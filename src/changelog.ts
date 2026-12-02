@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.79', date: '2026-12-02', items: [
+    'Pick on model is hidden in Auto and for Freeform. Slot and Polyline have it: a slot is two points on each straight side plus one point on each end, a polyline is vertices in order and Create finishes it. The Create row wraps so Region stays clickable.',
+    'Smart Detect on a cylinder, cone, sphere or torus includes every CAD face of the same surface. In Auto, a curve or edge near the pointer wins over the face. View can draw the CAD triangle mesh; it is off by default.',
+    'Alignment (Beta) stores a transform of the mesh. Measured features move with it. N-point, best-fit, 3-2-1 and feature fit. Original is always one click away, and activating or deleting is one undo step.',
+  ] },
   { version: '2026.0.78.1', date: '2026-12-01', items: [
     'Create shows Pick on model next to Smart Detect, for Nominal (CAD edges, curves and vertices) and for Measured (mesh vertices), with a hover snap and a live count. Cylinder and cone are 3 points on the circle plus one point for the length.',
     'CAD display meshes use a tight chord and about 8° angular deflection, with surface normals and smooth edge curves, so fillets and bores are no longer jagged.',

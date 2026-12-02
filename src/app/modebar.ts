@@ -196,9 +196,9 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
   const smart = m.type === 'Punkt'
     ? placeBtn(m.method === 'Klick' && !MW.state.opts.multi && !MW.paintEx)
     : `<button data-a="click" class="cp-smart ${m.method === 'Klick' && !MW.state.opts.multi && !MW.paintEx ? 'on' : ''}" title="${tt('Smart Detect: tap/click a face – the region grows from the seed area (pick circle) and the feature is detected (Auto) or fitted as the chosen type')}">✨ ${tt('Smart Detect')}</button>`;
-  const pickTypeEarly = (p ? p.fit.type : m.type) as GeomType;
+  const pickTypeEarly = String(p ? p.fit.type : m.type);
   const pickSrcOk = MW.state.opts.side === 'soll' ? cad.faces.some((f) => !f.dropped) : !!MW.state.data;
-  const pickBtn = MW.ANCHOR_N[pickTypeEarly] != null && pickSrcOk
+  const pickBtn = pickTypeEarly !== 'auto' && pickTypeEarly !== 'Freiformfläche' && MW.ANCHOR_N[pickTypeEarly] != null && pickSrcOk
     ? `<button type="button" data-a="pickmodel" class="cp-pickmodel" title="${tt('Pick on model. Measured snaps every click to a mesh vertex. Nominal snaps to CAD edges, curves and vertices, and to the surface only when the pointer is not near an edge.')}">${tt('Pick on model')}</button>`
     : '';
   const seg = !p ? `<span class="cp-seg cp-selm">${smart}${pickBtn}</span>`

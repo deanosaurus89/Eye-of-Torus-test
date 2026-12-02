@@ -73,7 +73,7 @@ import { SURFACE_HIGHLIGHT, TREE_GROUPS, attachCadAux, boundaryExclusionFor, com
 
 import { facePatch, trimLoops, wiresForFace } from '../core/facetrim';
 
-import { canJoin, fitAsAnalytic, joinedFit, joinLoops, nominalSurface } from '../core/cadjoin';
+import { canJoin, fitAsAnalytic, joinedFit, joinLoops, nominalSurface, sameSurfaceIds } from '../core/cadjoin';
 
 import { applyComputedNominal, controlsSeededOnCreate, editNominal, nominalIsModified, nominalOfFit, resetNominal } from '../core/nominalvalue';
 
@@ -145,7 +145,10 @@ MW.edgeTol = function edgeTol(touch = false): number {
   const h = Math.max(1, MW.viewer.renderer.domElement.clientHeight || 1);
   const dist = MW.viewer.camera.position.distanceTo(MW.viewer.controls.target);
   const fov = (MW.viewer.camera.fov * Math.PI) / 180;
-  return edgeWindowMm(base, (2 * dist * Math.tan(fov / 2)) / h, touch);
+  const mmPerPx = (2 * dist * Math.tan(fov / 2)) / h;
+  let mm = edgeWindowMm(base, mmPerPx, touch);
+  if (MW.state.mode?.kind === 'fit' && MW.state.mode.type === 'auto') mm += 14 * mmPerPx;
+  return mm;
 }
 
 MW.nominalPointerNote = function nominalPointerNote(): string {
@@ -257,21 +260,31 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
     MW.status(tt('Add region: that face is not the same {0}.', typeName(MW.state.preview.fit.type)));
     return;
   }
+  let ids = [face.id];
+  let loops = curveOrPoint ? undefined : MW.faceLoopsOf(face);
+  let fit = nom.fit;
+  if (!MW.state.opts.multi && !curveOrPoint) {
+    ids = sameSurfaceIds(cad.faces.map((f) => ({ id: f.id, geom: f.geom ?? null })), face.id, fit);
+    if (ids.length > 1) {
+      loops = [];
+      for (const id of ids) loops = joinLoops(loops, MW.faceLoopsOf(cad.faces[id]));
+      for (const id of ids) if (id !== face.id && cad.faces[id].geom) fit = joinedFit(fit, cad.faces[id].geom!, loops);
+    }
+  }
   cadHighlight(curveOrPoint ? -1 : face.id);
   const tess = face.res?.tess ?? face.tess;
   const seed = samplePositions(tess.positions, 240);
-  const loops = curveOrPoint ? undefined : MW.faceLoopsOf(face);
-  if (nom.fit.type === 'Ebene' && seed.length > 1) {
+  if (fit.type === 'Ebene' && seed.length > 1) {
     let e = 0; for (let i = 1; i < seed.length; i++) e = Math.max(e, Math.hypot(seed[i][0] - seed[0][0], seed[i][1] - seed[0][1], seed[i][2] - seed[0][2]));
-    (nom.fit as FitResult & { span?: number }).span = Math.max(e, 8);
+    (fit as FitResult & { span?: number }).span = Math.max(e, 8);
   }
-  const auxPlane = attachCadAux(role, nom.fit.type, nom.aux);
-  MW.state.preview = { fit: nom.fit, indices: new Uint32Array(0), candidates: [], method: 'Klick', role, cadFace: face.id, cadIds: [face.id], cadSeed: seed, cadPoint: c.p, loops,
+  const auxPlane = attachCadAux(role, fit.type, nom.aux);
+  MW.state.preview = { fit, indices: new Uint32Array(0), candidates: [], method: 'Klick', role, cadFace: ids[0], cadIds: ids, cadSeed: seed, cadPoint: c.p, loops,
     aux: auxPlane ? { plane: auxPlane, indices: new Uint32Array(0), source: tt('From CAD') } : undefined };
   MW.hoverNominal = null;
   MW.status(role === 'soll'
-    ? tt('Nominal preview: {0}. Create nominal adds it to the tree – the scan is not used yet.', typeName(nom.fit.type))
-    : tt('Measured preview: {0}. ✓ adds it to the tree.', typeName(nom.fit.type)));
+    ? tt(ids.length > 1 ? 'Nominal preview: {0} from {1} faces of the same surface.' : 'Nominal preview: {0}. Create nominal adds it to the tree – the scan is not used yet.', typeName(fit.type), ids.length)
+    : tt('Measured preview: {0}. ✓ adds it to the tree.', typeName(fit.type)));
   MW.renderAll();
 }
 
