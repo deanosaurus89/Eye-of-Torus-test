@@ -34,6 +34,8 @@ interface Doc {
   activeAlign: number;
   alignPose: number[];
   nextAlign: number;
+  colorMaps: { id: number; name: string; visible: boolean; maxDist: number; tol: number; vmin: number; vmax: number; dist?: string }[];
+  nextColorMap: number;
 }
 
 interface Snap { doc: Doc; positions: Float32Array; indices: Uint32Array }
@@ -71,6 +73,8 @@ function captureDoc(): Doc {
     activeAlign: MW.activeAlign ?? 0,
     alignPose: MW.alignPose ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     nextAlign: MW.nextAlign ?? 1,
+    colorMaps: MW.colorMapRecords?.(true) ?? [],
+    nextColorMap: MW.nextColorMap ?? 1,
   });
 }
 
@@ -151,6 +155,7 @@ async function applySnap(snap: Snap) {
     MW.activeAlign = d.activeAlign ?? 0;
     MW.alignPose = d.alignPose ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     MW.nextAlign = d.nextAlign ?? 1;
+    MW.restoreColorMaps?.(d.colorMaps, d.nextColorMap);
     MW.state.data = d.data ? { ...d.data } : null;
     if (MW.state.data && MW.viewer.model) {
       const m = MW.meshArrays();

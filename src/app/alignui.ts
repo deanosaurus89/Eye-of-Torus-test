@@ -23,6 +23,7 @@ interface Pair { mesh?: Vec3; cad?: Vec3; done?: boolean }
 
 interface AlignMode {
   kind: 'hub';
+  path: 'scan' | 'geom';
   pre: 'none' | 'points';
   geo: 'none' | 'frame' | 'features';
   pairs: Pair[];
@@ -54,6 +55,10 @@ MW.resetAlign = function resetAlign() {
   MW.alignPose = eye();
   MW.nextAlign = 1;
   MW.alignMode = null;
+  MW.colorMaps = [];
+  MW.colorDist = new Map();
+  MW.nextColorMap = 1;
+  document.getElementById('cad-colorbar')?.remove();
   MW.viewer?.showSnap?.(null);
 };
 
@@ -147,7 +152,7 @@ async function storeAlign(name: string, delta: Mat4, kind: AlignRec['kind'], not
 function blankMode(): AlignMode {
   const diag = MW.state.data?.diag ?? 100;
   return {
-    kind: 'hub', pre: 'none', geo: 'none', pairs: [], removed: [], wait: 'either',
+    kind: 'hub', path: 'scan', pre: 'none', geo: 'none', pairs: [], removed: [], wait: 'either',
     maxDist: Math.max(1, +(diag * 0.02).toFixed(2)), iters: 20,
     lock: { tx: false, ty: false, tz: false, rx: false, ry: false, rz: false },
     priA: 0, priN: 0, secA: 0, secN: 0, terA: 0, terN: 0, featIds: [], last: '',
@@ -321,6 +326,7 @@ MW.alignFromPairs = async function alignFromPairs(pairs: Pair[]) {
   const delta = mul(absolute, invertRigid(pose()));
   const err = src.map((p, i) => norm(sub(transformPoint(absolute, p), dst[i])));
   const rms = Math.sqrt(err.reduce((s, e) => s + e * e, 0) / err.length);
+  splitClose();
   await storeAlign(tt('N-point {0}', MW.nextAlign), delta, 'points', tt('N-point: {0} pairs, RMS {1} mm.', ready.length, rms.toFixed(3)));
 };
 
@@ -463,7 +469,7 @@ MW.renderAlignDialog = function renderAlignDialog(d: HTMLElement) {
   const m = MW.alignMode as AlignMode;
   const done = m.pairs.filter((p) => p.done).length;
     const pairRows = m.pairs.map((p, i) => `<div class="row"><span>${i + 1}</span><span>${p.done ? tt('scan + CAD') : p.mesh ? tt('waiting for CAD') : tt('waiting for Scan')}</span><button type="button" data-delp="${i}">${tt('Delete')}</button></div>`).join('');
-  const points = m.pre === 'points' ? `    <p>${tt('Split view: CAD on the left, the scan on the right. Orbit each one on its own. A pair can start on either side. At least 3.')}</p>
+  const points = m.pre === 'points' && splitOn() ? `    <p>${tt('Split view: CAD on the left, the scan on the right. Orbit each one on its own. A pair can start on either side. At least 3.')}</p>
     <p>${tt('Pairs')}: <b>${done}</b> · ${m.wait === 'cad' ? tt('next: CAD point') : m.wait === 'mesh' ? tt('next: scan vertex') : tt('next: CAD or Scan')}</p>
     ${pairRows}
     <div class="row"><button type="button" class="btn" data-undo ${m.pairs.length ? '' : 'disabled'}>${tt('Remove last')}</button>
@@ -479,26 +485,38 @@ MW.renderAlignDialog = function renderAlignDialog(d: HTMLElement) {
   const feat = m.geo === 'features' ? `<p>${tt('Tick at least 3 features that have both a measured and a nominal geometry.')}</p>
     ${both.map((f) => `<label><input type="checkbox" data-id="${f.id}" ${m.featIds.includes(f.id) ? 'checked' : ''}> ${MW.esc(f.name)}</label>`).join('<br>')}
     <div class="row"><button type="button" class="btn primary" data-feat ${both.length >= 3 ? '' : 'disabled'}>${tt('Feature best-fit')}</button></div>` : '';
+  const scanOpen = m.path !== 'geom';
+  const editPairs = m.pre === 'points' && !splitOn() ? `<div class="row"><button type="button" class="btn" data-edit>${tt('Edit pairs')}</button></div>` : '';
   d.innerHTML = `<h3>${tt('Alignment')} <span class="beta">Beta</span></h3>
-    <p class="note">${tt('Best fit moves the scan onto the CAD model. Measured features move with the scan. The CAD model stays.')}</p>
-    <h4>${tt('Step 1 — Pre-alignment')}</h4>
-    <div class="seg"><button type="button" data-pre="points" class="${m.pre === 'points' ? 'on' : ''}">${tt('N-Point')}</button><button type="button" data-pre="auto">${tt('Auto')}</button></div>
-    ${points}
-    <h4>${tt('Step 2 — Best fit')}</h4>
-    <p class="note">${tt('Point-to-plane from the current pose. Outliers past the max distance are ignored.')}</p>
-    <div class="row"><label>${tt('Max distance')}<input data-k="maxDist" value="${m.maxDist}"></label><label>${tt('Iterations')}<input data-k="iters" value="${m.iters}"></label></div>
-    <div class="seg">${(['tx', 'ty', 'tz', 'rx', 'ry', 'rz'] as const).map((k) => `<button type="button" data-lock="${k}" class="${m.lock[k] ? 'on' : ''}">${k}</button>`).join('')}</div>
-    <div class="row"><button type="button" class="btn primary" data-icp>${tt('Run best fit')}</button></div>
-    <h4>${tt('Geometry to geometry')}</h4>
-    <div class="seg"><button type="button" data-geo="frame" class="${m.geo === 'frame' ? 'on' : ''}">${tt('3-2-1')}</button><button type="button" data-geo="features" class="${m.geo === 'features' ? 'on' : ''}">${tt('Feature fit')}</button></div>
-    ${frame}${feat}
+    <p class="note">${tt('The CAD model stays. The scan and every measured feature move together.')}</p>
+    <div class="seg"><button type="button" data-path="scan" class="${scanOpen ? 'on' : ''}">${tt('Scan to CAD')}</button><button type="button" data-path="geom" class="${m.path === 'geom' ? 'on' : ''}">${tt('Geometry to Geometry')}</button></div>
+    ${scanOpen ? `<p class="note">${tt('Aligns the whole scan to CAD; best first step before extracting measured features.')}</p>
+      <h4>${tt('Pre-alignment')}</h4>
+      <div class="seg"><button type="button" data-pre="none" class="${m.pre !== 'points' ? 'on' : ''}">${tt('None')}</button><button type="button" data-pre="auto">${tt('Auto')}</button><button type="button" data-pre="points" class="${m.pre === 'points' && splitOn() ? 'on' : ''}">${tt('N-Point')}</button></div>
+      ${points}${editPairs}
+      <h4>${tt('Best fit')}</h4>
+      <p class="note">${tt('Point-to-plane from the current pose. Outliers past the max distance are ignored.')}</p>
+      <div class="row"><label>${tt('Max distance')}<input data-k="maxDist" value="${m.maxDist}"></label><label>${tt('Iterations')}<input data-k="iters" value="${m.iters}"></label></div>
+      <div class="seg">${(['tx', 'ty', 'tz', 'rx', 'ry', 'rz'] as const).map((k) => `<button type="button" data-lock="${k}" class="${m.lock[k] ? 'on' : ''}">${k}</button>`).join('')}</div>
+      <div class="row"><button type="button" class="btn primary" data-icp>${tt('Run best fit')}</button><button type="button" class="btn" data-cmap>${tt('Color map')}</button></div>`
+    : `<p class="note">${tt('Aligns measured features onto nominal features; best for functional datums once features are extracted.')}</p>
+      <div class="seg"><button type="button" data-geo="frame" class="${m.geo === 'frame' ? 'on' : ''}">${tt('3-2-1')}</button><button type="button" data-geo="features" class="${m.geo === 'features' ? 'on' : ''}">${tt('Feature fit')}</button></div>
+      ${frame}${feat}`}
     ${m.last ? `<p class="align-rms"><b>${MW.esc(m.last)}</b></p>` : ''}
     <div class="row"><button type="button" class="btn" data-orig>${tt('Original')}</button><button type="button" class="btn" data-cancel>${tt('Close')}</button></div>`;
   const fail = (err: unknown) => { const msg = err instanceof Error ? err.message : String(err); MW.toast(msg); MW.status(msg); };
   d.querySelector<HTMLButtonElement>('[data-cancel]')!.onclick = () => MW.cancelAlign();
   d.querySelector<HTMLButtonElement>('[data-orig]')!.onclick = () => { void MW.activateAlign(0); };
-  d.querySelector<HTMLButtonElement>('[data-pre="points"]')!.onclick = () => { if (m.pre === 'points') MW.stopPointAlign(); else MW.startPointAlign(); };
-  d.querySelector<HTMLButtonElement>('[data-pre="auto"]')!.onclick = () => { void MW.runPca().catch(fail); };
+  d.querySelectorAll<HTMLButtonElement>('[data-path]').forEach((b) => b.onclick = () => {
+    m.path = b.dataset.path === 'geom' ? 'geom' : 'scan';
+    if (m.path !== 'scan') MW.stopPointAlign();
+    else MW.renderDialog();
+  });
+  d.querySelector<HTMLButtonElement>('[data-pre="none"]')?.addEventListener('click', () => MW.stopPointAlign());
+  d.querySelector<HTMLButtonElement>('[data-pre="points"]')?.addEventListener('click', () => MW.startPointAlign());
+  d.querySelector<HTMLButtonElement>('[data-edit]')?.addEventListener('click', () => MW.startPointAlign());
+  d.querySelector<HTMLButtonElement>('[data-cmap]')?.addEventListener('click', () => { void MW.createColorMap?.(); });
+  d.querySelector<HTMLButtonElement>('[data-pre="auto"]')?.addEventListener('click', () => { void MW.runPca().catch(fail); });
   d.querySelector<HTMLButtonElement>('[data-solve]')?.addEventListener('click', (e) => { e.preventDefault(); void MW.alignFromPairs(m.pairs).catch(fail); });
   d.querySelector<HTMLButtonElement>('[data-undo]')?.addEventListener('click', () => {
     const p = m.pairs.pop(); if (p) m.removed.push(p);
@@ -515,7 +533,7 @@ MW.renderAlignDialog = function renderAlignDialog(d: HTMLElement) {
     m.wait = m.pairs.some((q) => !q.done) ? 'cad' : 'mesh';
     refreshTags(); MW.renderDialog();
   });
-  d.querySelector<HTMLButtonElement>('[data-icp]')!.onclick = () => { void MW.runIcp().catch(fail); };
+  d.querySelector<HTMLButtonElement>('[data-icp]')?.addEventListener('click', () => { void MW.runIcp().catch(fail); });
   d.querySelectorAll<HTMLInputElement>('[data-k]').forEach((el) => el.addEventListener('change', () => {
     const k = el.dataset.k as 'maxDist' | 'iters';
     m[k] = k === 'iters' ? Math.max(1, Math.round(+el.value || 1)) : Math.max(0.01, +el.value || 1);

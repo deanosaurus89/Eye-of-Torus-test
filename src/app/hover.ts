@@ -128,7 +128,7 @@ import { CSys, Axis, Frame, computeCSys, newCSys, toLocal as csLocal, dirLocal a
 
 import { NurbsParams, evalSurface, fitFreeform, insideTrim, toIGES, toJSON, toSTEP } from '../core/nurbs';
 
-import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalAtPointer, nominalFromCad, nominalOnCad, nominalReexParams, nearerTarget, nurbsToAnalytic, samplePositions, type SideMode, type TessFace } from '../core/cadnominal';
+import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalAtPointer, nominalFromCad, nominalOnCad, nominalReexParams, nearerTarget, samplePositions, type SideMode, type TessFace } from '../core/cadnominal';
 
 import { edgeWindowMm } from '../ui/cadpick';
 import type { FitMode, DimComp, DistMode, ConMode, AnchorMode, Mode, FitParamsUI, FeatureView, PreviewAux, Preview, V3, CurveView, PeTool, SampleInfo, AnKind, CposView, AnResult, DialogProvider, PointMark, CsField } from './types';
@@ -178,6 +178,33 @@ MW.faceLoopsOf = function faceLoopsOf(face: { geom?: { loops?: Vec3[][] } | null
   return wiresForFace(trimLoops(face.geom?.loops), tess?.positions, tess?.indices);
 }
 
+function shellSamples(f: { geom?: { loops?: Vec3[][] } | null; tess?: { positions: ArrayLike<number> }; res?: { tess: { positions: ArrayLike<number> } } | null }): Vec3[] {
+  const tess = f.res?.tess ?? f.tess;
+  const loops = (f.geom?.loops ?? []).flat();
+  const cloud = tess?.positions ? samplePositions(tess.positions, 80) : [];
+  return loops.length ? loops.concat(cloud) : cloud;
+}
+
+/** Full cylinder, cone, sphere or torus from every adjacent half, including an unsewn NURBS neighbour. */
+MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: number[]; fit: FitResult; loops: Vec3[][] | undefined } {
+  const face = cad.faces[faceId];
+  const own = face ? MW.faceLoopsOf(face) : undefined;
+  if (!face || MW.shellHalf || !nominalHighlightsFace(fit.type)) return { ids: [faceId], fit, loops: own };
+  const packed = cad.faces.filter((f) => !f.dropped).map((f) => ({ id: f.id, geom: f.geom ?? null, samples: shellSamples(f) }));
+  const ids = sameSurfaceIds(packed, faceId, fit, false);
+  let loops: Vec3[][] = [];
+  let joined = fit;
+  for (const id of ids) {
+    const other = cad.faces[id];
+    if (!other) continue;
+    loops = joinLoops(loops, MW.faceLoopsOf(other));
+    const analytic = other.geom && other.geom.type !== 'NURBS' ? other.geom : fitAsAnalytic(joined);
+    if (id !== faceId && analytic) joined = joinedFit(joined, analytic, loops);
+  }
+  if (ids.length > 1 && (joined.type === 'Zylinder' || joined.type === 'Kegel' || joined.type === 'Kugel' || joined.type === 'Torus')) joined = { ...joined, closedSolid: true };
+  return { ids, fit: joined, loops };
+};
+
 MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: V3 }) {
   clearTimeout(MW.cadHoverT); const seq = ++MW.cadHoverSeq;
   MW.cadHoverT = window.setTimeout(() => {
@@ -203,7 +230,14 @@ MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: 
     cadHighlight(found && nominalHighlightsFace(found.pick.fit.type) ? found.id : -1);
     if (!owner && !found) { MW.hoverNominal = { role, type: '', fit: null }; MW.renderModeBar(); return; }
     const nom = found?.pick ?? null;
-    const next = { role, type: nom?.fit.type ?? '', fit: nom && !nom.freeform ? nom.fit : null, cadId: found?.id ?? c.id, cadPoint: [...c.p] as V3 };
+    let fit = nom && !nom.freeform ? nom.fit : null;
+    let loops: Vec3[][] | undefined;
+    let cadIds = [found?.id ?? c.id];
+    if (fit && nominalHighlightsFace(fit.type)) {
+      const ex = MW.expandShell(found?.id ?? c.id, fit);
+      fit = ex.fit; loops = ex.loops; cadIds = ex.ids;
+    }
+    const next = { role, type: fit?.type ?? nom?.fit.type ?? '', fit, loops, cadIds, cadId: found?.id ?? c.id, cadPoint: [...c.p] as V3 };
     const same = MW.hoverNominal?.role === next.role && MW.hoverNominal.type === next.type && MW.hoverNominal.cadId === next.cadId && !!MW.hoverNominal.fit === !!next.fit;
     MW.hoverNominal = next; MW.hoverType = next.type; if (!same) { MW.renderModeBar(); MW.renderDialog(); } MW.renderScene();
   }, 60);
@@ -264,32 +298,9 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
   let ids = [face.id];
   let loops = curveOrPoint ? undefined : MW.faceLoopsOf(face);
   let fit = nom.fit;
-  if (!MW.state.opts.multi && !curveOrPoint && !MW.shellHalf) {
-    for (const f of cad.faces) {
-      if (f.dropped || (f.geom && f.geom.type !== 'NURBS')) continue;
-      const cloud = f.fitCloud?.positions?.length ? f.fitCloud : (f.res?.tess ?? f.tess);
-      if (!cloud?.positions?.length) continue;
-      const pts: [number, number, number][] = [], nrm: [number, number, number][] = [];
-      const pos = cloud.positions, nn = cloud.normals;
-      const step = Math.max(1, Math.floor(pos.length / 3 / 80));
-      for (let i = 0; i < pos.length / 3; i += step) {
-        pts.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
-        nrm.push(nn && nn.length >= pos.length ? [nn[3 * i], nn[3 * i + 1], nn[3 * i + 2]] : [0, 0, 1]);
-      }
-      const g = nurbsToAnalytic(pts, nrm, f.geom?.edges ?? [], f.geom?.loops);
-      if (g) { f.geom = g; f.type = g.type; }
-    }
-    ids = sameSurfaceIds(cad.faces.map((f) => {
-      const tess = f.res?.tess ?? f.tess;
-      const loopsPts = (f.geom?.loops ?? []).flat();
-      const tessPts = samplePositions(tess?.positions, 60);
-      return { id: f.id, geom: f.geom ?? null, samples: loopsPts.length ? loopsPts.concat(tessPts) : tessPts };
-    }), face.id, fit);
-    if (ids.length > 1) {
-      loops = [];
-      for (const id of ids) loops = joinLoops(loops, MW.faceLoopsOf(cad.faces[id]));
-      for (const id of ids) if (id !== face.id && cad.faces[id].geom) fit = joinedFit(fit, cad.faces[id].geom!, loops);
-    }
+  if (!MW.state.opts.multi && !curveOrPoint) {
+    const ex = MW.expandShell(face.id, fit);
+    ids = ex.ids; fit = ex.fit; loops = ex.loops;
   }
   cadHighlight(curveOrPoint ? -1 : face.id);
   const tess = face.res?.tess ?? face.tess;

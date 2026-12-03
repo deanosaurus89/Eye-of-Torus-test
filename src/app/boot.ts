@@ -879,6 +879,7 @@ MW.filtCb = MW.$('#datum-filter') as HTMLInputElement;
 MW.$('#btn-an-ctrl').onclick = () => { const v = (MW.$('#an-ctrl') as HTMLSelectElement).value; if (v) void MW.analyzeControl(+v); };
 
 document.querySelector('#btn-an-off')?.addEventListener('click', MW.analyzeOff);
+document.querySelector('#btn-cad-cmap')?.addEventListener('click', () => { void MW.createColorMap?.(); });
 
 document.querySelector('#btn-an-whisk')?.addEventListener('click', () => { MW.state.an.whisk = !MW.state.an.whisk; MW.renderAll(); });
 

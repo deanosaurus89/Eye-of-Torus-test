@@ -57,15 +57,37 @@ export function facesAdjacent(a: SurfaceFace, b: SurfaceFace, tol: number): bool
     if (A.mx[k] < B.mn[k]) gap = Math.max(gap, B.mn[k] - A.mx[k]);
     else if (B.mx[k] < A.mn[k]) gap = Math.max(gap, A.mn[k] - B.mx[k]);
   }
-  if (gap <= 0) return true;
-  if (gap > tol) return false;
-  const sa = Math.max(1, Math.floor(pa.length / 80)), sb = Math.max(1, Math.floor(pb.length / 80)), t2 = tol * tol;
-  for (let i = 0; i < pa.length; i += sa) for (let j = 0; j < pb.length; j += sb) {
-    const d = pa[i], e = pb[j];
-    const dx = d[0] - e[0], dy = d[1] - e[1], dz = d[2] - e[2];
-    if (dx * dx + dy * dy + dz * dz <= t2) return true;
+  // A small gap is an unsewn seam (each half is tessellated on its own). A separate bore is much farther away.
+  return gap <= tol;
+}
+
+/** Most samples of a 180° NURBS half lie on the clicked analytic surface, even when that half's own fit drifted by a few tenths of a millimetre. */
+export function pointsOnShell(fit: FitResult, pts: Vec3[], tol = 0.45): boolean {
+  if (pts.length < 6) return false;
+  const step = Math.max(1, Math.floor(pts.length / 48));
+  const axis = unit(fit.normal?.length === 3 ? fit.normal : [0, 0, 1]);
+  const c = fit.center;
+  let ok = 0, n = 0;
+  for (let i = 0; i < pts.length; i += step) {
+    const p = pts[i]; n++;
+    const band = Math.max(tol, 0.025 * (fit.radius || 1));
+    if (fit.type === 'Zylinder' && fit.radius) {
+      const w = sub(p, c), ax = dot(w, axis), radial = norm(sub(w, scale(axis, ax)));
+      if (Math.abs(radial - fit.radius) <= band) ok++;
+    } else if (fit.type === 'Kugel' && fit.radius) {
+      if (Math.abs(norm(sub(p, c)) - fit.radius) <= band) ok++;
+    } else if (fit.type === 'Kegel' && fit.apex && fit.halfAngle != null) {
+      const w = sub(p, fit.apex), ax = dot(w, axis);
+      const radial = norm(sub(w, scale(axis, ax)));
+      const expect = Math.abs(ax) * Math.tan(fit.halfAngle);
+      if (ax > -band && Math.abs(radial - expect) <= Math.max(band, 0.04 * (expect || 1))) ok++;
+    } else if (fit.type === 'Torus' && fit.radius && fit.minorRadius != null) {
+      const w = sub(p, c), ax = dot(w, axis), radial = sub(w, scale(axis, ax));
+      const tube = Math.abs(norm(radial) - fit.radius);
+      if (Math.hypot(tube, Math.abs(ax)) <= Math.max(band, 0.2)) ok++;
+    }
   }
-  return false;
+  return n >= 6 && ok / n >= 0.72;
 }
 
 /** Faces of one cylinder, cone, sphere or torus. A click includes every adjacent face of that surface, sewn or not. */
@@ -81,8 +103,11 @@ export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResul
     const a = faces.find((f) => f.id === id);
     if (!a) continue;
     for (const f of faces) {
-      if (used.has(f.id) || !f.geom) continue;
-      if (!canJoin(fit, f.geom, tol)) continue;
+      if (used.has(f.id)) continue;
+      const samples = faceSamples(f);
+      const named = !!(f.geom && canJoin(fit, f.geom, tol));
+      const cloud = pointsOnShell(fit, samples, 0.5);
+      if (!named && !cloud) continue;
       if (!facesAdjacent(a, f, tol)) continue;
       used.add(f.id); ids.push(f.id); q.push(f.id);
     }

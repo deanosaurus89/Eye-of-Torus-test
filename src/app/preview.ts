@@ -525,27 +525,44 @@ MW.commitNominal = function commitNominal(p: Preview) {
   MW.toast(`✔ ${tt('{0} created', node.name)} (${tt('nominal')} · ${tt('From CAD')})`);
 }
 
-MW.extractActualFromNominal = async function extractActualFromNominal(f: FeatureView) {
+MW.measuredExtractOpts = function measuredExtractOpts(f: FeatureView) {
+  const saved = (f as { extract?: { maxDist?: number; maxAngleDeg?: number; margin?: number } }).extract;
+  return { maxDist: saved?.maxDist ?? 2, maxAngleDeg: saved?.maxAngleDeg ?? 35, margin: saved?.margin ?? 0 };
+};
+
+MW.extractActualFromNominal = async function extractActualFromNominal(f: FeatureView, quiet = false) {
   const fit = f.soll?.fit;
-  if (!fit) return;
-  if (!MW.state.data || !MW.viewer.model) { MW.toast(tt('Load a polygon model in the same coordinate system as the CAD model first. This prototype does not align the scan.')); return; }
+  if (!fit) { MW.toast(tt('This feature has no nominal geometry.')); return; }
+  if (!MW.state.data || !MW.viewer.model) { MW.toast(tt('Load a polygon scan first, then align it to the CAD model.')); return; }
+  const opt = MW.measuredExtractOpts(f);
   const g = MW.viewer.model.geometry;
   const pos = g.getAttribute('position').array as Float32Array;
   const nrm = (g.getAttribute('normal')?.array as Float32Array | undefined) ?? null;
   try {
-    const params = nominalReexParams(fit);
+    const params = nominalReexParams(fit, opt.maxDist);
+    params.maxAngleDeg = opt.maxAngleDeg;
+    params.margin = opt.margin;
     const r = await MW.busy(MW.engine.call<any>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: f.soll!.aux?.plane ?? null }));
+    if (!quiet) MW.checkpoint(tt('Extract measured {0}', f.name));
     f.measured = { ...r.fit, residuals: undefined, type: fit.type }; f.indices = r.indices; f.src = r.indices; f.pointCount = r.indices.length;
     f.method = 'aus Soll' as FeatureView['method']; (f as any).ist.source = 'extracted';
     if (f.soll!.aux) f.aux = { plane: f.soll!.aux.plane, pointCount: 0, source: tt('From CAD') };
     f.type = f.measured!.type; MW.ptsCache.delete(f.id);
-    MW.toast(tt('{0}: actual extracted from the nominal ({1} points).', f.name, r.indices.length));
+    MW.refreshNominals?.(f);
+    MW.toast(tt('{0}: measured extracted ({1} points).', f.name, r.indices.length));
     MW.renderAll(); MW.scheduleAutosave();
   } catch (e: any) {
     const m = String(e?.message ?? e);
-    MW.toast(m.includes('Too few points') ? tt('Too few scan points near the nominal. Align the scan to the CAD model first (same coordinate system). This prototype does not run an alignment.') : tt('Re-extraction failed: {0}', m));
+    MW.toast(m.includes('Too few') ? tt('Too few scan points within the max distance and max angle. Increase them, or check the alignment.') : tt('Extract measured failed: {0}', m));
   }
-}
+};
+
+MW.extractAllMeasured = async function extractAllMeasured() {
+  const list = MW.state.features.filter((f) => f.soll?.fit);
+  if (!list.length) { MW.toast(tt('Create nominal features from the CAD model first.')); return; }
+  MW.checkpoint(tt('Extract all measured'));
+  for (const f of list) await MW.extractActualFromNominal(f, true);
+};
 
 MW.commitConstruction = function commitConstruction(p: Preview) {
   const m = MW.state.mode as ConMode;

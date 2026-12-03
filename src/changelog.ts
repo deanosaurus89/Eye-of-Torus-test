@@ -7,6 +7,12 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.81', date: '2026-12-03', items: [
+    'Alignment is a decision tree: Scan to CAD (pre-align, then best fit) or Geometry to Geometry. N-point Solve returns to the one 3D view; Edit pairs reopens the split. Switching an alignment refreshes every control and label.',
+    'Right-click a nominal, or Features, to extract the measured feature from the aligned scan. Max distance, max angle and margin stay on the feature. One undo step.',
+    'Scan to CAD is a color map in the tree: signed distance, blue / green / red, and a scale you can change without recomputing.',
+    'Auto and Cylinder, Cone or Sphere join every adjacent unsewn half-shell on hover and on the created nominal, including a NURBS half whose own fit is a few tenths of a millimetre off.',
+  ] },
   { version: '2026.0.80.1', date: '2026-12-03', items: [
     'Full circle and full cylinder (cone, sphere) are the defaults. Arc and Half-shell are the other choice. Adjacent unsewn half-shells join on the first click, including a flipped axis.',
     'A circle, arc, line, slot or polyline is drawn thick only while you hover or preview it. After Create it is a normal line.',

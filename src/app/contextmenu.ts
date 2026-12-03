@@ -210,6 +210,7 @@ MW.openTreeMenu = function openTreeMenu(x: number, y: number, target: TreeTarget
       else if (target === 'csys' && id != null) MW.csDelete(id);
     }]);
   }
+  if ((target === 'nominal' || target === 'feature') && f?.soll?.fit) items.push([`⤓ ${tt('Extract measured')}`, () => { void MW.extractActualFromNominal(f); }]);
   if (target === 'feature' && f) {
     items.splice(3, 0, [`🎨 ${tt('Color …')}`, () => { setPaneOpen('dialog', true); MW.togglePanel('dialog', true); setTimeout(() => MW.$<HTMLInputElement>('#d-color')?.click(), 30); }]);
     if (f.measured) items.push([`ⓘ ${tt('Measured – read-only info …')}`, () => MW.showProperties(f)]);

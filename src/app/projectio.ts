@@ -149,6 +149,7 @@ MW.projectJSON = function projectJSON() {
       curves: MW.state.curves, nextCurve: MW.state.nextCurve, showLayout: MW.state.showLayout,
       csys: MW.state.csys, activeCs: MW.state.activeCs, nextCs: MW.state.nextCs, showCs: MW.state.showCs,
       alignments: MW.alignments ?? [], activeAlign: MW.activeAlign ?? 0, alignPose: MW.alignPose, nextAlign: MW.nextAlign ?? 1,
+      colorMaps: MW.colorMapRecords?.(true) ?? [], nextColorMap: MW.nextColorMap ?? 1,
     },
   };
 }
@@ -234,6 +235,7 @@ MW.applyProject = async function applyProject(json: any, mesh: { positions: Floa
     MW.activeAlign = st.activeAlign ?? 0;
     MW.alignPose = Array.isArray(st.alignPose) && st.alignPose.length === 16 ? st.alignPose : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     MW.nextAlign = st.nextAlign ?? MW.alignments.reduce((m: number, a: { id: number }) => Math.max(m, a.id), 0) + 1;
+    MW.restoreColorMaps?.(st.colorMaps, st.nextColorMap);
     MW.alignMode = null;
     MW.state.sel = []; MW.state.mode = null; MW.state.preview = null; MW.state.openReport = null; MW.ptsCache.clear();
     MW.$('#projname').textContent = r.name; MW.$('#stats').textContent = `${r.vertexCount.toLocaleString('en-US')} points · ${r.triCount.toLocaleString('en-US')} triangles`;

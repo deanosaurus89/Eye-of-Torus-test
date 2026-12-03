@@ -108,7 +108,11 @@ try {
     const x = window.__app.viewer.model.geometry.getAttribute('position').array[0];
     return { rms, meshes: window.__app.splitScanMeshes(), x, active: window.__app.activeAlign };
   });
-  if (!(solved.rms < 1) || solved.meshes !== 1 || solved.active === 0) fail('Solve doubled the mesh or missed the rigid move ' + JSON.stringify(solved));
+  if (!(solved.rms < 1) || solved.meshes !== 0 || solved.active === 0) fail('Solve doubled the mesh or missed the rigid move ' + JSON.stringify(solved));
+  await page.click('#dialog [data-edit]');
+  await page.waitForSelector('#align-split');
+  const openCount = await page.evaluate(() => window.__app.splitScanMeshes());
+  if (openCount !== 1) fail('split view does not hold one scan mesh ' + openCount);
 
   const again = await page.evaluate(() => {
     const A = window.__app;
@@ -132,7 +136,7 @@ try {
     const x = window.__app.viewer.model.geometry.getAttribute('position').array[0];
     return { x, dx: Math.abs(x - before), meshes: window.__app.splitScanMeshes() };
   }, again.before);
-  if (stayed.dx > 0.5 || stayed.meshes !== 1) fail('N-point applied the alignment twice ' + JSON.stringify(stayed));
+  if (stayed.dx > 0.5 || stayed.meshes !== 0) fail('N-point applied the alignment twice ' + JSON.stringify(stayed));
 
   if (errors.length) fail(errors.join(' | '));
   else if (!process.exitCode) console.log('release0801: OK');
