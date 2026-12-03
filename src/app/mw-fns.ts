@@ -391,7 +391,8 @@ export interface MwFns {
   refitPreview(t: GeomType | 'auto'): any;
   confirmNominal(): any;
   commitNominal(p: Preview): any;
-  extractActualFromNominal(f: FeatureView, quiet?: boolean): any;
+  extractActualFromNominal(f: FeatureView, quiet?: boolean, silent?: boolean): Promise<boolean> | any;
+  extractSelectedMeasured(): Promise<void> | any;
   commitConstruction(p: Preview): any;
   commitPreview(): any;
   refitFeature(f: FeatureView, type?: GeomType): any;

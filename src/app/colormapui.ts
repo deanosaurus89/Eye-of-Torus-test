@@ -50,8 +50,11 @@ function meshDistances(maxDist: number): Float32Array {
 }
 
 MW.createColorMap = async function createColorMap() {
-  if (!MW.state.data) { MW.toast(tt('Load a polygon scan first.')); return; }
-  if (!cad.faces.some((f) => !f.dropped)) { MW.toast(tt('Import a CAD model first.')); return; }
+  const hasScan = !!MW.state.data;
+  const hasCad = cad.faces.some((f) => !f.dropped);
+  if (!hasScan && !hasCad) { MW.toast(tt('Color map needs a polygon scan and a CAD model.')); return; }
+  if (!hasScan) { MW.toast(tt('Load a polygon scan first.')); return; }
+  if (!hasCad) { MW.toast(tt('Import a CAD model first.')); return; }
   const maxDist = 3;
   MW.status(tt('Color map…'));
   await new Promise((r) => setTimeout(r, 0));

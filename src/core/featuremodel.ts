@@ -30,6 +30,8 @@ export interface SollState {
   /** 'aus CAD' */
   method?: string;
   faceId?: number;
+  /** Every CAD face that belongs to this nominal shell. */
+  faceIds?: number[];
   /** samples of the CAD face, world coordinates — seed of a later actual extraction */
   seed?: Vec3[];
   /** face boundary: outer loop, then islands. Trims the drawn analytic patch. */

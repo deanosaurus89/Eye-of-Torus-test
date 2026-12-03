@@ -159,6 +159,7 @@ document.addEventListener('click', (e) => { const b = (e.target as HTMLElement)?
 
 installNumFields();
 
+assignMwApp({ expandShell: (id: number, fit: any, half?: boolean) => { if (half != null) MW.shellHalf = half; return MW.expandShell(id, fit); }, openTreeMenu: (x: number, y: number, target: any, id: number | null) => MW.openTreeMenu(x, y, target, id), extractSelectedMeasured: () => MW.extractSelectedMeasured() });
 assignMwApp({ state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a), applyEditedMesh: (...a: any[]) => (MW.applyEditedMesh as any)(...a), startFitMode: (t: any, side?: any) => MW.startFitMode(t, side), previewFromCad: (c: any, touch?: any) => MW.previewFromCad(c, touch), confirmNominal: () => MW.confirmNominal(), startAnchor: (t: any, src?: any) => MW.startAnchor(t, src), anchorPick: (h: any) => MW.anchorPick(h), anchorPickCad: (h: any) => MW.anchorPickCad(h), anchorCommit: () => MW.anchorCommit(), togglePanel: (p: any, on?: any) => MW.togglePanel(p, on), alignFromPairs: (pairs: any) => MW.alignFromPairs(pairs), activateAlign: (id: number) => MW.activateAlign(id), deleteAlign: (id: number) => MW.deleteAlign(id), beginAlign: (k: any) => MW.beginAlign(k) });
 
 MW.PE_NAME = { curveopts: 'Curve network options', curve: 'Draw curve', reduce: 'Triangle reduction', subdiv: 'Triangle subdivision', smooth: 'Smoothing', erase: 'Magic eraser' };
@@ -842,6 +843,7 @@ MW.$('#btn-an-ctrl').onclick = () => { const v = (MW.$('#an-ctrl') as HTMLSelect
 
 document.querySelector('#btn-an-off')?.addEventListener('click', MW.analyzeOff);
 document.querySelector('#btn-cad-cmap')?.addEventListener('click', () => { void MW.createColorMap?.(); });
+document.querySelector('#btn-home-cmap')?.addEventListener('click', () => { void MW.createColorMap?.(); });
 
 document.querySelector('#btn-an-whisk')?.addEventListener('click', () => { MW.state.an.whisk = !MW.state.an.whisk; MW.renderAll(); });
 

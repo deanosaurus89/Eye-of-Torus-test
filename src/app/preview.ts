@@ -33,7 +33,7 @@ import { t as tt, typeName } from '../i18n';
 
 import { Hit } from '../viewer';
 
-import { FitResult, GeomType } from '../core/fit';
+import { FitResult, GeomType, fitPlane } from '../core/fit';
 
 import { zoneSrcFor } from '../core/geombound';
 
@@ -56,7 +56,7 @@ import { constructionIsNominal } from '../core/construct';
 
 import { NurbsParams } from '../core/nurbs';
 
-import { nominalOnCad, nominalReexParams } from '../core/cadnominal';
+import { nominalOnCad, nominalReexParams, refitMeasuredCurve } from '../core/cadnominal';
 
 import type { FitMode, ConMode, FeatureView, Preview, V3 } from './types';
 import { MW } from './mw';
@@ -440,7 +440,7 @@ MW.commitNominal = function commitNominal(p: Preview) {
   };
   const node = asNode(f);
   const keptAux = attachCadAux('soll', t, p.aux?.plane);
-  node.soll = { source: 'cad', fit: { ...p.fit, residuals: undefined }, method: 'aus CAD', faceId: p.cadFace, seed: p.cadSeed, loops: p.loops?.map((L) => L.map((q) => [...q] as Vec3)), aux: keptAux ? { plane: keptAux, source: 'aus CAD' } : undefined };
+  node.soll = { source: 'cad', fit: { ...p.fit, residuals: undefined }, method: 'aus CAD', faceId: p.cadFace, faceIds: p.cadIds, seed: p.cadSeed, loops: p.loops?.map((L) => L.map((q) => [...q] as Vec3)), aux: keptAux ? { plane: keptAux, source: 'aus CAD' } : undefined };
   MW.state.features.push(node); MW.touchProject();
   MW.seedNominalControls(node);
   MW.state.sel = [node.id]; MW.state.selControl = null; MW.state.addFeat = node.id;
@@ -451,33 +451,75 @@ MW.commitNominal = function commitNominal(p: Preview) {
   MW.toast(`✔ ${tt('{0} created', node.name)} (${tt('nominal')} · ${tt('From CAD')})`);
 }
 
+const CURVE_EXTRACT = new Set(['Kreis', 'Langloch', 'Linie', 'Linienzug']);
+
 MW.measuredExtractOpts = function measuredExtractOpts(f: FeatureView) {
-  const saved = (f as { extract?: { maxDist?: number; maxAngleDeg?: number; margin?: number } }).extract;
-  return { maxDist: saved?.maxDist ?? 2, maxAngleDeg: saved?.maxAngleDeg ?? 35, margin: saved?.margin ?? 0 };
+  const saved = (f as { extract?: { maxDist?: number; maxAngleDeg?: number; margin?: number; planeMode?: string; planeId?: number } }).extract;
+  const mode = saved?.planeMode === 'ring' || saved?.planeMode === 'plane' ? saved.planeMode : 'auto';
+  return { maxDist: saved?.maxDist ?? 2, maxAngleDeg: saved?.maxAngleDeg ?? 35, margin: saved?.margin ?? 0, planeMode: mode as 'auto' | 'ring' | 'plane', planeId: saved?.planeId ?? 0 };
 };
 
-MW.extractActualFromNominal = async function extractActualFromNominal(f: FeatureView, quiet = false) {
+function chosenPlane(id: number): import('../core/fit').FitResult | null {
+  const host = MW.state.features.find((g) => g.id === id);
+  const pl = host?.measured?.type === 'Ebene' ? host.measured : host?.soll?.fit?.type === 'Ebene' ? host.soll.fit : null;
+  return pl ?? null;
+}
+
+MW.extractActualFromNominal = async function extractActualFromNominal(f: FeatureView, quiet = false, silent = false): Promise<boolean> {
   const fit = f.soll?.fit;
-  if (!fit) { MW.toast(tt('This feature has no nominal geometry.')); return; }
-  if (!MW.state.data || !MW.viewer.model) { MW.toast(tt('Load a polygon scan first, then align it to the CAD model.')); return; }
+  if (!fit) { if (!silent) MW.toast(tt('This feature has no nominal geometry.')); return false; }
+  if (!MW.state.data || !MW.viewer.model) { if (!silent) MW.toast(tt('Load a polygon scan first, then align it to the CAD model.')); return false; }
   const opt = MW.measuredExtractOpts(f);
+  const curve = CURVE_EXTRACT.has(fit.type);
+  let aux = f.soll!.aux?.plane ?? null;
+  if (curve && opt.planeMode === 'plane') {
+    aux = chosenPlane(opt.planeId);
+    if (!aux) { if (!silent) MW.toast(tt('Choose an existing plane.')); return false; }
+  }
   try {
     const params = nominalReexParams(fit, opt.maxDist);
     params.maxAngleDeg = opt.maxAngleDeg;
-    params.margin = opt.margin;
-    const r = await MW.busy(MW.engine.call<any>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: f.soll!.aux?.plane ?? null }));
+    params.margin = curve && opt.planeMode === 'ring' ? Math.max(opt.margin, MW.state.opts.ring?.width ?? 2) : opt.margin;
+    const r = await MW.busy(MW.engine.call<any>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: curve && opt.planeMode !== 'plane' ? null : aux }));
+    const g = MW.viewer.model.geometry;
+    const pos = g.getAttribute('position').array as ArrayLike<number>;
+    const pts: import('../core/linalg').Vec3[] = [];
+    for (const i of r.indices) pts.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
+    let measured = { ...r.fit, residuals: undefined, type: fit.type };
+    if (curve && pts.length >= 3) {
+      try {
+        const plane = opt.planeMode === 'plane' ? aux : fitPlane(pts);
+        measured = { ...refitMeasuredCurve(fit, pts, plane), residuals: undefined };
+        if (plane) f.aux = { plane, pointCount: pts.length, source: opt.planeMode === 'plane' ? tt('Existing plane') : opt.planeMode === 'ring' ? tt('Ring') : tt('Auto (nearby points)') };
+      } catch { /* keep the extraction fit when the support plane cannot be determined */ }
+    } else if (f.soll!.aux) f.aux = { plane: f.soll!.aux.plane, pointCount: 0, source: tt('From CAD') };
     if (!quiet) MW.checkpoint(tt('Extract measured {0}', f.name));
-    f.measured = { ...r.fit, residuals: undefined, type: fit.type }; f.indices = r.indices; f.src = r.indices; f.pointCount = r.indices.length;
+    f.measured = measured; f.indices = r.indices; f.src = r.indices; f.pointCount = r.indices.length;
     f.method = 'aus Soll' as FeatureView['method']; (f as any).ist.source = 'extracted';
-    if (f.soll!.aux) f.aux = { plane: f.soll!.aux.plane, pointCount: 0, source: tt('From CAD') };
-    f.type = f.measured!.type; MW.ptsCache.delete(f.id);
+    if (fit.type !== 'Linienzug') f.type = f.measured!.type;
+    MW.ptsCache.delete(f.id);
+    MW.state.usedPts.add(f.id);
     MW.refreshNominals?.(f);
-    MW.toast(tt('{0}: measured extracted ({1} points).', f.name, r.indices.length));
+    if (!silent) MW.toast(tt('{0}: measured extracted ({1} points).', f.name, r.indices.length));
     MW.renderAll(); MW.scheduleAutosave();
+    return true;
   } catch (e: any) {
     const m = String(e?.message ?? e);
-    MW.toast(m.includes('Too few') ? tt('Too few scan points within the max distance and max angle. Increase them, or check the alignment.') : tt('Extract measured failed: {0}', m));
+    if (!silent) MW.toast(m.includes('Too few') ? tt('Too few scan points within the max distance and max angle. Increase them, or check the alignment.') : tt('Extract measured failed: {0}', m));
+    return false;
   }
+};
+
+MW.extractSelectedMeasured = async function extractSelectedMeasured() {
+  const eligible = MW.state.features.filter((f) => MW.state.sel.includes(f.id) && f.soll?.fit);
+  const skipped = MW.state.sel.filter((id) => !eligible.some((f) => f.id === id)).length;
+  if (!eligible.length) { MW.toast(tt('Select at least one nominal feature.')); return; }
+  MW.checkpoint(tt('Extract measured'));
+  let ok = 0, failed = 0;
+  for (const f of eligible) { if (await MW.extractActualFromNominal(f, true, true)) ok++; else failed++; }
+  MW.status(tt('Extract measured: {0} done, {1} failed, {2} skipped.', ok, failed, skipped));
+  MW.toast(tt('Extract measured: {0} done, {1} failed, {2} skipped.', ok, failed, skipped));
+  MW.renderAll();
 };
 
 MW.extractAllMeasured = async function extractAllMeasured() {

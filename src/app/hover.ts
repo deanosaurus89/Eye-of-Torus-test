@@ -22,7 +22,7 @@ import { trimLoops, wiresForFace } from '../core/facetrim';
 import { canJoin, fitAsAnalytic, joinedFit, joinLoops, sameSurfaceIds } from '../core/cadjoin';
 
 
-import { cad, cadPickHit, cadHighlight } from '../cadui';
+import { cad, cadPickHit, cadHighlight, cadHighlightIds } from '../cadui';
 
 
 import { type Vec3 } from '../core/linalg';
@@ -129,7 +129,6 @@ MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: 
       MW.renderModeBar(); MW.renderScene(); return;
     }
     const owner = found ? cad.faces[found.id] : face;
-    cadHighlight(found && nominalHighlightsFace(found.pick.fit.type) ? found.id : -1);
     if (!owner && !found) { MW.hoverNominal = { role, type: '', fit: null }; MW.renderModeBar(); return; }
     const nom = found?.pick ?? null;
     let fit = nom && !nom.freeform ? nom.fit : null;
@@ -140,6 +139,7 @@ MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: 
       fit = ex.fit; loops = ex.loops; cadIds = ex.ids;
     }
     const next = { role, type: fit?.type ?? nom?.fit.type ?? '', fit, loops, cadIds, cadId: found?.id ?? c.id, cadPoint: [...c.p] as V3 };
+    cadHighlightIds(fit && nominalHighlightsFace(fit.type) ? cadIds : []);
     const same = MW.hoverNominal?.role === next.role && MW.hoverNominal.type === next.type && MW.hoverNominal.cadId === next.cadId && !!MW.hoverNominal.fit === !!next.fit;
     MW.hoverNominal = next; MW.hoverType = next.type; if (!same) { MW.renderModeBar(); MW.renderDialog(); } MW.renderScene();
   }, 60);
@@ -204,7 +204,7 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
     const ex = MW.expandShell(face.id, fit);
     ids = ex.ids; fit = ex.fit; loops = ex.loops;
   }
-  cadHighlight(curveOrPoint ? -1 : face.id);
+  cadHighlightIds(curveOrPoint ? [] : ids);
   const tess = face.res?.tess ?? face.tess;
   const seed = samplePositions(tess.positions, 240);
   if (fit.type === 'Ebene' && seed.length > 1) {

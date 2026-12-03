@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { angleOfVariant, angleVariantResult, displayedAngle } from '../src/core/anglevar';
 import { eye, featureBestFit, frame321, icpPointToPlane, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../src/core/align';
-import { sameSurfaceIds } from '../src/core/cadjoin';
+import { jointShell, pointsOnShell, sameSurfaceIds } from '../src/core/cadjoin';
 import { circleArc } from '../src/cad/curvetype';
 import { colorOf, signedDistances } from '../src/core/colormap';
 import { distanceComponent } from '../src/core/dim';
@@ -204,6 +204,23 @@ describe('extreme sizes, angles, arcs and unsewn shells', () => {
       expect(arc!.sweep).toBeGreaterThan(0.15);
       expect(arc!.sweep).toBeLessThan(Math.PI * 2 - 0.05);
     }
+  });
+
+  it('joins a tilted 180° half by a joint fit, not by the biased single-face cylinder', () => {
+    const a = halfCylinder(0, 10, 0.3);
+    const b = halfCylinder(Math.PI, 10, 0.3);
+    const tilted = { type: 'Zylinder' as const, center: [2, 0, 7] as Vec3, normal: unit([0.45, 0, 1]), radius: 13, length: 14, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 20 };
+    expect(pointsOnShell(tilted, b, 0.5)).toBe(false);
+    const joint = jointShell('Zylinder', tilted, a, b);
+    expect(joint).toBeTruthy();
+    close(joint!.radius!, 10, 0.2, 0.02);
+    const faces = [
+      { id: 1, geom: null, samples: a },
+      { id: 2, geom: null, samples: b },
+      { id: 3, geom: null, samples: b.map((p) => [p[0] + 80, p[1], p[2]] as Vec3) },
+    ];
+    expect(sameSurfaceIds(faces, 1, tilted).slice().sort((x, y) => x - y)).toEqual([1, 2]);
+    expect(sameSurfaceIds(faces, 1, tilted, true)).toEqual([1]);
   });
 
   it('joins unsewn half-shells with a seam gap and a small radius drift, and keeps a bore apart', () => {

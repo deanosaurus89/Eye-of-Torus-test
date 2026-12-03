@@ -7,6 +7,12 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.82', date: '2026-12-03', items: [
+    'Right-click a multi-selection in the tree to extract measured geometry for every selected nominal. One undo step, with a count of done, failed and skipped.',
+    'Home has Color map. It compares the aligned scan to the CAD model and says so when the scan or the CAD model is missing.',
+    'Extracting a circle, slot, line or polyline can use Auto, Ring, or an existing plane as the support plane. Re-extract applies the current settings, and the used scan points stay visible.',
+    'Full cylinder and full cone join unsewn NURBS halves by fitting both faces together, so a tilted half-shell fit no longer drops its mate. Hover and the created nominal show the full shell.',
+  ] },
   { version: '2026.0.81', date: '2026-12-03', items: [
     'Alignment is a decision tree: Scan to CAD (pre-align, then best fit) or Geometry to Geometry. N-point Solve returns to the one 3D view; Edit pairs reopens the split. Switching an alignment refreshes every control and label.',
     'Right-click a nominal, or Features, to extract the measured feature from the aligned scan. Max distance, max angle and margin stay on the feature. One undo step.',

@@ -3,7 +3,7 @@
 // same analytic surface (sameSurfaceIds). Add region still joins a face by hand.
 // Two coplanar faces, or one plane with several islands, stay one plane.
 import type { CadAnalytic } from '../cad/analytic';
-import type { FitResult } from './fit';
+import { fitCone, fitCylinder, fitSphere, type FitResult } from './fit';
 import { facePatch, interiorIslands } from './facetrim';
 import { add, basis, dot, norm, scale, sub, unit, type Vec3 } from './linalg';
 import { analyticShell, analyticSphere } from './trim';
@@ -25,7 +25,7 @@ export function fitAsAnalytic(fit: FitResult): CadAnalytic | null {
   return null;
 }
 
-export interface SurfaceFace { id: number; geom?: CadAnalytic | null; /** Boundary or tessellation samples. Adjacent unsewn faces meet here. */ samples?: Vec3[] }
+export interface SurfaceFace { id: number; geom?: CadAnalytic | null; /** Boundary or tessellation samples. Adjacent unsewn faces meet here. */ samples?: Vec3[]; normals?: Vec3[] }
 
 function faceSamples(f: SurfaceFace | undefined): Vec3[] {
   if (!f) return [];
@@ -90,6 +90,61 @@ export function pointsOnShell(fit: FitResult, pts: Vec3[], tol = 0.45): boolean 
   return n >= 6 && ok / n >= 0.72;
 }
 
+function take(pts: Vec3[], n = 100): Vec3[] {
+  if (pts.length <= n) return pts;
+  const step = Math.ceil(pts.length / n);
+  const out: Vec3[] = [];
+  for (let i = 0; i < pts.length; i += step) out.push(pts[i]);
+  return out;
+}
+
+/** A 180° NURBS fit can tilt. The two clouds still belong together when one cylinder, cone or sphere fits both tightly. */
+export function jointShell(kind: FitResult['type'], hint: FitResult, a: Vec3[], b: Vec3[]): FitResult | null {
+  const pts = take(a.concat(b));
+  if (pts.length < 8) return null;
+  try {
+    let fit: FitResult;
+    const axis = unit(hint.normal?.length === 3 ? hint.normal : [0, 0, 1]);
+    if (kind === 'Zylinder') fit = fitCylinder(pts, axis);
+    else if (kind === 'Kugel') fit = fitSphere(pts);
+    else if (kind === 'Kegel') {
+      const apex = hint.apex ?? hint.center;
+      const ha = hint.halfAngle ?? 0.3;
+      const nrm = pts.map((p) => {
+        const w = sub(p, apex), ax = dot(w, axis), radial = sub(w, scale(axis, ax));
+        const ru = norm(radial) > 1e-6 ? unit(radial) : ([1, 0, 0] as Vec3);
+        return unit(add(scale(ru, Math.cos(ha)), scale(axis, -Math.sin(ha))));
+      });
+      fit = fitCone(pts, nrm);
+    } else return null;
+    const scaleR = Math.max(hint.radius || fit.radius || 1, 1);
+    if (!(fit.rms <= Math.max(0.25, 0.02 * scaleR))) return null;
+    if ((kind === 'Zylinder' || kind === 'Kegel') && Math.abs(Math.abs(dot(unit(fit.normal), axis)) - 1) > 0.35) return null;
+    return fit;
+  } catch {
+    return null;
+  }
+}
+
+/** One face's normals mostly agree about inside versus outside. The other half may be flipped. */
+function normalsCoherent(fit: FitResult, pts: Vec3[], nrm?: Vec3[]): boolean {
+  if (!nrm || nrm.length < 6 || (fit.type !== 'Zylinder' && fit.type !== 'Kegel')) return true;
+  const axis = unit(fit.normal);
+  const origin = fit.type === 'Kegel' && fit.apex ? fit.apex : fit.center;
+  let pos = 0, neg = 0;
+  const step = Math.max(1, Math.floor(Math.min(pts.length, nrm.length) / 24));
+  for (let i = 0; i < pts.length && i < nrm.length; i += step) {
+    const radial = sub(pts[i], origin);
+    const r = sub(radial, scale(axis, dot(radial, axis)));
+    if (norm(r) < 1e-6) continue;
+    const s = dot(nrm[i], r);
+    if (s > 0.15) pos++;
+    else if (s < -0.15) neg++;
+  }
+  const n = pos + neg;
+  return n < 4 || Math.max(pos, neg) / n >= 0.7;
+}
+
 /** Faces of one cylinder, cone, sphere or torus. A click includes every adjacent face of that surface, sewn or not. */
 export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResult, half = false): number[] {
   const ids = [seed];
@@ -98,17 +153,22 @@ export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResul
   const tol = Math.max(4, 0.15 * (fit.radius || 8));
   const used = new Set<number>([seed]);
   const q = [seed];
+  let hint = fit;
   while (q.length) {
     const id = q.pop()!;
     const a = faces.find((f) => f.id === id);
     if (!a) continue;
     for (const f of faces) {
       if (used.has(f.id)) continue;
-      const samples = faceSamples(f);
-      const named = !!(f.geom && canJoin(fit, f.geom, tol));
-      const cloud = pointsOnShell(fit, samples, 0.5);
-      if (!named && !cloud) continue;
       if (!facesAdjacent(a, f, tol)) continue;
+      const samples = faceSamples(f);
+      const named = !!(f.geom && canJoin(hint, f.geom, tol));
+      const cloud = pointsOnShell(hint, samples, 0.5);
+      if (!named && !cloud) {
+        const joint = jointShell(hint.type, hint, faceSamples(a), samples);
+        if (!joint || !normalsCoherent(joint, samples, f.normals) || !normalsCoherent(joint, faceSamples(a), a.normals)) continue;
+        hint = { ...hint, normal: joint.normal, center: joint.center, radius: joint.radius, apex: joint.apex, halfAngle: joint.halfAngle };
+      }
       used.add(f.id); ids.push(f.id); q.push(f.id);
     }
   }

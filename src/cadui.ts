@@ -50,7 +50,7 @@ const TYPE_ICON: Record<FaceType, string> = { Ebene: '▱', Zylinder: '⌭', Keg
 const OP_NAME = (o: TrimOp) => o.kind === 'offset' ? `Boundary offset ${o.d.toFixed(2)} mm` : o.kind === 'cut' ? (o.pts.length > 2 ? `Cut polyline (${o.pts.length - 1} segments)` : 'Cut line') : o.shape === 'circle' ? 'Island circle' : 'Island rectangle';
 
 export const cad = {
-  name: '', faces: [] as CadFace[], sel: new Set<number>(), hover: -1, ops: [] as TrimOp[], errors: [] as (string | null)[], undo: [] as TrimOp[][], redo: [] as TrimOp[][],
+  name: '', faces: [] as CadFace[], sel: new Set<number>(), hover: -1, hoverIds: [] as number[], ops: [] as TrimOp[], errors: [] as (string | null)[], undo: [] as TrimOp[][], redo: [] as TrimOp[][],
   tool: null as Tool, draft: [] as V3[], offsetD: 2, exportFmt: 'step' as 'step' | 'iges', exportAll: false, opSel: -1, busy: false, lastLoad: null as any, lastExport: null as any, showRemoved: true,
 };
 let X: CadCtx; const eng = new CadEngine();
@@ -120,13 +120,21 @@ let cadOpacity = 1;
 /** Opacity of the CAD model only (1 = opaque). Independent of the polygon model. */
 export function setCadOpacity(a: number) { if (a === cadOpacity) return; cadOpacity = a; cadPaint(); }
 /** Face under the pointer during nominal creation (does not change the trim selection). */
-export function cadHighlight(id: number) { if (cad.hover === id) return; cad.hover = id; cadPaint(); }
+export function cadHighlight(id: number) { cadHighlightIds(id < 0 ? [] : [id]); }
+/** Highlight every face of one shell, not only the face under the pointer. */
+export function cadHighlightIds(ids: number[]) {
+  const next = ids.filter((id) => id >= 0);
+  if (next.join(',') === cad.hoverIds.join(',')) return;
+  cad.hoverIds = next;
+  cad.hover = next[0] ?? -1;
+  cadPaint();
+}
 /** Remove every CAD face, trim and the worker shape. Used by New project. */
 /** Hide one CAD face and drop it from the reference tree. The stored nominals keep their geometry. */
 export function cadDropFace(id: number) {
   const f = cad.faces.find((x) => x.id === id); if (!f) return;
   f.dropped = true; f.visible = false; cad.sel.delete(id);
-  if (cad.hover === id) cad.hover = -1;
+  if (cad.hover === id || cad.hoverIds.includes(id)) { cad.hover = -1; cad.hoverIds = cad.hoverIds.filter((x) => x !== id); }
   cadPaint();
 }
 /** Centre of the visible CAD faces, for Center in the reference menu. */
@@ -141,7 +149,7 @@ export function cadClear() {
   for (const m of meshes) if (m) { group.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose?.(); }
   for (const g of ghosts) if (g) { group.remove(g); g.geometry.dispose(); (g.material as THREE.Material).dispose?.(); }
   meshes = []; ghosts = [];
-  cad.name = ''; cad.faces = []; cad.sel.clear(); cad.hover = -1; cad.ops = []; cad.undo = []; cad.redo = []; cad.errors = [];
+  cad.name = ''; cad.faces = []; cad.sel.clear(); cad.hover = -1; cad.hoverIds = []; cad.ops = []; cad.undo = []; cad.redo = []; cad.errors = [];
   cad.tool = null; cad.draft = []; cad.opSel = -1; cad.busy = false;
   drawOverlay();
   try { eng.reset(); } catch { /* worker already gone */ }
@@ -160,7 +168,7 @@ function paintCadMat(mat: THREE.MeshStandardMaterial, opacity: number) {
 export function cadPaint() {
   for (const f of cad.faces) {
     const m = meshes[f.id]; if (!m) continue; const mat = m.material as THREE.MeshStandardMaterial;
-    m.visible = f.visible; const sel = cad.sel.has(f.id), hov = cad.hover === f.id;
+    m.visible = f.visible; const sel = cad.sel.has(f.id), hov = cad.hoverIds.includes(f.id) || cad.hover === f.id;
     const edge = m.children.find((c) => c.userData.cadEdge) as THREE.LineSegments | undefined;
     if (hov && !sel) {
       mat.color.setHex(SURFACE_HIGHLIGHT.color);

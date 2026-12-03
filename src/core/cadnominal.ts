@@ -3,7 +3,8 @@
 // the nominal is the seed, scan points near it are collected and fitted. The scan and the CAD
 // model must already share one coordinate system — this module does not align them.
 import type { CadAnalytic, CadCurve } from '../cad/analytic';
-import { FitResult, GeomType, autoFit, canonical, fitType } from './fit';
+import { fitOnAssignedPlane } from './aux';
+import { FitResult, GeomType, autoFit, canonical, fitPlane, fitType } from './fit';
 import { Vec3, add, basis, dot, norm, scale, sub, unit } from './linalg';
 import { ReexParams, ReexResult, normReex, reextract } from './reextract';
 
@@ -336,6 +337,19 @@ export function nominalReexParams(fit: FitResult, maxDist = 1): ReexParams {
  * Ist from a CAD nominal: same search region + fit as re-extract, seeded by the nominal
  * (and optional CAD face samples). Throws a clear error when the scan has nothing near the nominal.
  */
+/** Refit a curve onto a support plane. A null plane means "fit the plane from these points". */
+export function refitMeasuredCurve(nominal: FitResult, pts: Vec3[], plane: FitResult | null): FitResult {
+  if (pts.length < 3) return nominal;
+  const pl = plane && plane.type === 'Ebene' ? plane : fitPlane(pts);
+  if (nominal.type === 'Linie' || nominal.type === 'Linienzug') {
+    const line = fitOnAssignedPlane('Linie', pts, pl);
+    return nominal.type === 'Linienzug' ? { ...line, type: 'Linienzug' } : line;
+  }
+  if (nominal.type === 'Langloch') return fitOnAssignedPlane('Langloch', pts, pl);
+  if (nominal.type === 'Kreis') return fitOnAssignedPlane('Kreis', pts, pl);
+  return nominal;
+}
+
 export function extractFromNominal(fit: FitResult, seed: Vec3[], pos: ArrayLike<number>, nrm: ArrayLike<number> | null, tris: ArrayLike<number> | null = null, aux: FitResult | null = null, maxDist = 1): ReexResult {
   const seedPts = seed.length ? seed : [fit.center];
   try {
