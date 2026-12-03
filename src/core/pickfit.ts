@@ -10,8 +10,8 @@ const ZERO = { rms: 0, form: 0, maxPos: 0, maxNeg: 0 };
 /** How many picks Create needs. Cylinder and cone are 3 + 1, not a 5- or 6-point fit. */
 export const PICK_NEED: Partial<Record<GeomType | 'Abstand', number>> = {
   Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 4, Kegel: 4,
-  /** 2 + 2 on the straight sides, then one point on each end arc */
-  Langloch: 6,
+  /** 3 on the first end arc, then 2 on the opposite end arc */
+  Langloch: 5,
   /** Vertices in order. Create finishes the chain. */
   Linienzug: 2,
   Abstand: 2,
@@ -28,38 +28,56 @@ export function pickGuide(type: string, picked: number): string {
   if (type === 'Zylinder') return `Pick 3 points for the circle (${Math.min(n, 3)}/3), then 1 point for the length`;
   if (type === 'Kegel') return `Pick 3 points for the base circle (${Math.min(n, 3)}/3), then 1 point for length & second radius`;
   if (type === 'Langloch') {
-    if (n < 2) return `Pick 2 points on one straight side (${n}/2), then 2 on the opposite side, then 1 point on each end arc`;
-    if (n < 4) return `Pick 2 points on the opposite straight side (${n - 2}/2), then 1 point on each end arc`;
-    return `Pick 1 point on each end arc (${Math.min(n - 4, 2)}/2)`;
+    if (n < 3) return `Pick 3 points on the first end arc (${n}/3), then 2 points on the opposite end arc (0/2)`;
+    return `Pick 3 points on the first end arc (3/3), then 2 points on the opposite end arc (${Math.min(n - 3, 2)}/2)`;
   }
   if (type === 'Linienzug') return `Pick points in order along the curve (${n}). Finish creates the polyline.`;
   return 'Pick points on the model';
 }
 
-/** Slot: points 1–2 one straight side, 3–4 the other, 5 and 6 the end tips. */
-export function slotFromPicks(pts: Vec3[]): FitResult {
-  if (pts.length < 6) throw new Error('Slot: 2 points on each straight side, then one point on each end');
-  const side = unit(sub(pts[1], pts[0]));
-  const midA = scale(add(pts[0], pts[1]), 0.5);
-  const midB = scale(add(pts[2], pts[3]), 0.5);
-  const across = sub(midB, midA);
-  const along = dot(across, side);
-  const perp = sub(across, scale(side, along));
-  const width = Math.max(norm(perp), 1e-4);
-  const nrm = unit(perp);
-  const origin = add(midA, scale(nrm, width / 2));
-  const tOf = (p: Vec3) => dot(sub(p, origin), side);
-  const t0 = Math.min(tOf(pts[4]), tOf(pts[5]));
-  const t1 = Math.max(tOf(pts[4]), tOf(pts[5]));
-  const length = Math.max(t1 - t0, width);
-  return {
-    type: 'Langloch', center: add(origin, scale(side, (t0 + t1) / 2)), normal: unit(cross(side, nrm)),
-    direction: side, length, width, radius: width / 2, n: pts.length, ...ZERO,
-  };
-}
-
 function cross(a: Vec3, b: Vec3): Vec3 {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/** The circle-circle intersection of radius R that lies farther from `from`. */
+function farCenter(a: Vec3, b: Vec3, R: number, from: Vec3, plane: Vec3): Vec3 {
+  const d = norm(sub(b, a));
+  if (d < 1e-4 || d > 2 * R + 1e-3) {
+    const dir = norm(sub(a, from)) > 1e-4 ? unit(sub(a, from)) : [1, 0, 0] as Vec3;
+    return add(a, scale(dir, R));
+  }
+  const mid = scale(add(a, b), 0.5);
+  const along = unit(sub(b, a));
+  const h = Math.sqrt(Math.max(0, R * R - (d * 0.5) * (d * 0.5)));
+  let perp = cross(plane, along);
+  if (norm(perp) < 1e-8) perp = [0, 0, 1];
+  perp = unit(perp);
+  const cA = add(mid, scale(perp, h)), cB = sub(mid, scale(perp, h));
+  return norm(sub(cA, from)) >= norm(sub(cB, from)) ? cA : cB;
+}
+
+/**
+ * Slot from 5 picks. Points 1–3 are the first end arc (plane, radius, center C1).
+ * Points 4–5 lie on the opposite arc: the circle intersections of radius R give C2.
+ * Point 4 alone is enough for a live preview along the direction toward that point.
+ */
+export function slotFromPicks(pts: Vec3[]): FitResult {
+  if (pts.length < 4) throw new Error('Slot: 3 points on the first end arc, then 2 on the opposite end arc');
+  const circ = fitCircle3D(pts.slice(0, 3));
+  const n = unit(circ.normal);
+  const R = circ.radius ?? 0;
+  if (!(R > 1e-4)) throw new Error('The first three points do not define an arc');
+  const C1 = circ.center;
+  const proj = (p: Vec3) => sub(p, scale(n, dot(sub(p, C1), n)));
+  const p4 = proj(pts[3]);
+  const dir4 = norm(sub(p4, C1)) > 1e-4 ? unit(sub(p4, C1)) : ([1, 0, 0] as Vec3);
+  const C2 = pts.length >= 5 ? farCenter(p4, proj(pts[4]), R, C1, n) : sub(p4, scale(dir4, R));
+  const sep = Math.max(norm(sub(C2, C1)), 1e-3);
+  const direction = unit(sub(C2, C1));
+  return {
+    type: 'Langloch', center: add(C1, scale(direction, sep / 2)), normal: n, direction,
+    length: sep + 2 * R, width: 2 * R, radius: R, n: pts.length, ...ZERO,
+  };
 }
 
 function tipOf(pts: Vec3[]): Vec3 {

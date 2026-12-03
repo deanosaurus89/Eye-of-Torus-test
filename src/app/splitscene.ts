@@ -17,7 +17,7 @@ let raf = 0;
 let cadGroup: THREE.Object3D | null = null;
 let mainScene: THREE.Scene | null = null;
 let viewerRef: { model: THREE.Object3D | null; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: { target: THREE.Vector3 }; el: HTMLElement; radius: number } | null = null;
-let tags = { cad: [] as Vec3[], scan: [] as Vec3[] };
+let tags = { cad: [] as { n: number; p: Vec3 }[], scan: [] as { n: number; p: Vec3 }[] };
 let onPick: ((pane: 'cad' | 'scan', x: number, y: number) => void) | null = null;
 
 function bg() {
@@ -46,11 +46,11 @@ function placeTags() {
     const canvas = paneOf(pane)?.querySelector('canvas');
     if (!box || !canvas || !cam) return;
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
-    box.innerHTML = tags[pane].map((p, i) => {
-      const v = new THREE.Vector3(p[0], p[1], p[2]).project(cam);
+    box.innerHTML = tags[pane].map((item) => {
+      const v = new THREE.Vector3(item.p[0], item.p[1], item.p[2]).project(cam);
       if (v.z < -1 || v.z > 1) return '';
       const x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
-      return `<span class="split-tag">${i + 1}</span>`.replace('>', ` style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px">`);
+      return `<span class="split-tag" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px">${item.n}</span>`;
     }).join('');
   };
   draw('cad', cadCam);
@@ -93,7 +93,7 @@ export function splitOpen(viewer: typeof viewerRef, group: THREE.Object3D, pick:
   onPick = pick;
   host = document.createElement('div');
   host.id = 'align-split';
-  host.innerHTML = `<div class="split-pane" data-pane="cad"><canvas></canvas><div class="split-tags"></div><div class="split-cap">CAD (Nominal)</div></div><div class="split-pane" data-pane="scan"><canvas></canvas><div class="split-tags"></div><div class="split-cap">Scan (Measured)</div></div>`;
+  host.innerHTML = `<div class="split-pane" data-pane="cad"><canvas></canvas><div class="split-tags"></div><div class="split-cap">CAD (Nominal)</div></div><div class="split-div"></div><div class="split-pane" data-pane="scan"><canvas></canvas><div class="split-tags"></div><div class="split-cap">Scan (Measured)</div></div>`;
   viewer.el.appendChild(host);
   const make = (pane: 'cad' | 'scan') => {
     const canvas = paneOf(pane)!.querySelector('canvas') as HTMLCanvasElement;
@@ -121,7 +121,7 @@ export function splitOpen(viewer: typeof viewerRef, group: THREE.Object3D, pick:
   const cad = make('cad'), scan = make('scan');
   cadR = cad.renderer; cadScene = cad.scene; cadCam = cad.cam; cadCtl = cad.ctl;
   scanR = scan.renderer; scanScene = scan.scene; scanCam = scan.cam; scanCtl = scan.ctl;
-  if (viewer.model) { mainScene.remove(viewer.model); scanScene.add(viewer.model); }
+  if (viewer.model) { viewer.model.parent?.remove(viewer.model); scanScene.add(viewer.model); }
   if (group.parent) group.parent.remove(group);
   cadScene.add(group);
   const loop = () => { raf = requestAnimationFrame(loop); resize(); cadR?.render(cadScene!, cadCam!); scanR?.render(scanScene!, scanCam!); placeTags(); };
@@ -143,14 +143,23 @@ export function splitClose() {
 
 export function splitOn() { return !!host; }
 
-/** After the mesh is replaced, keep it in the scan viewport. */
+/** Meshes drawn in the scan viewport. One polygon model, never a stale copy. */
+export function splitScanMeshes(): number {
+  if (!scanScene) return 0;
+  return scanScene.children.filter((c) => (c as THREE.Mesh).isMesh).length;
+}
+
+/** After the mesh is replaced, drop any previous copy and keep the new one. */
 export function splitHoldScan() {
   const model = viewerRef?.model;
   if (!model || !scanScene || !mainScene) return;
+  for (const c of [...scanScene.children]) {
+    if ((c as THREE.Mesh).isMesh && c !== model) scanScene.remove(c);
+  }
   if (model.parent !== scanScene) { model.parent?.remove(model); scanScene.add(model); }
 }
 
-export function splitTags(cad: Vec3[], scan: Vec3[]) { tags = { cad, scan }; }
+export function splitTags(cad: { n: number; p: Vec3 }[], scan: { n: number; p: Vec3 }[]) { tags = { cad, scan }; }
 
 export function splitPick(pane: 'cad' | 'scan', x: number, y: number): Vec3 | null {
   const hits = ray(pane, x, y).filter((h) => (h.object as THREE.Mesh).isMesh && h.face);

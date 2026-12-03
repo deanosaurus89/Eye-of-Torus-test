@@ -1,11 +1,11 @@
 // Alignment (Beta): one 4×4 moves the polygon mesh and every measured feature. The CAD model stays put.
-import { eye, featureBestFit, frame321, icpPointToPlane, invertRigid, kabsch, mul, pcaPrealign, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
+import { autoPrealign, eye, featureBestFit, frame321, icpPointToPlane, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
 import { snapToCadEdges } from '../core/cadsnap';
 import { nearestTriangleVertex } from '../core/vertsnap';
 import type { Vec3 } from '../core/linalg';
 import { norm, sub } from '../core/linalg';
 import { cad, cadPickHit, cadRoot } from '../cadui';
-import { splitClose, splitHoldScan, splitOn, splitOpen, splitPick, splitTags } from './splitscene';
+import { splitClose, splitHoldScan, splitOn, splitOpen, splitPick, splitScanMeshes, splitTags } from './splitscene';
 import { t as tt } from '../i18n';
 import { mwApp } from './appapi';
 import { MW } from './mw';
@@ -19,7 +19,7 @@ interface AlignRec {
   note: string;
 }
 
-interface Pair { mesh: Vec3; cad: Vec3; done?: boolean }
+interface Pair { mesh?: Vec3; cad?: Vec3; done?: boolean }
 
 interface AlignMode {
   kind: 'hub';
@@ -27,7 +27,7 @@ interface AlignMode {
   geo: 'none' | 'frame' | 'features';
   pairs: Pair[];
   removed: Pair[];
-  wait: 'mesh' | 'cad';
+  wait: 'either' | 'mesh' | 'cad';
   maxDist: number;
   iters: number;
   lock: Record<'tx' | 'ty' | 'tz' | 'rx' | 'ry' | 'rz', boolean>;
@@ -147,17 +147,26 @@ async function storeAlign(name: string, delta: Mat4, kind: AlignRec['kind'], not
 function blankMode(): AlignMode {
   const diag = MW.state.data?.diag ?? 100;
   return {
-    kind: 'hub', pre: 'none', geo: 'none', pairs: [], removed: [], wait: 'mesh',
+    kind: 'hub', pre: 'none', geo: 'none', pairs: [], removed: [], wait: 'either',
     maxDist: Math.max(1, +(diag * 0.02).toFixed(2)), iters: 20,
     lock: { tx: false, ty: false, tz: false, rx: false, ry: false, rz: false },
     priA: 0, priN: 0, secA: 0, secN: 0, terA: 0, terN: 0, featIds: [], last: '',
   };
 }
 
+function pose(): Mat4 { return MW.alignPose?.length === 16 ? MW.alignPose : eye(); }
+function toOriginal(p: Vec3): Vec3 { return transformPoint(invertRigid(pose()), p); }
+function toDisplay(p: Vec3): Vec3 { return transformPoint(pose(), p); }
+
 function refreshTags() {
   const m = MW.alignMode as AlignMode | null;
   if (!m || !splitOn()) return;
-  splitTags(m.pairs.filter((p) => p.done).map((p) => p.cad), m.pairs.map((p) => p.mesh));
+  const cadPts: { n: number; p: Vec3 }[] = [], scanPts: { n: number; p: Vec3 }[] = [];
+  m.pairs.forEach((p, i) => {
+    if (p.cad) cadPts.push({ n: i + 1, p: p.cad });
+    if (p.mesh) scanPts.push({ n: i + 1, p: toDisplay(p.mesh) });
+  });
+  splitTags(cadPts, scanPts);
 }
 
 MW.openAlign = function openAlign() {
@@ -185,7 +194,7 @@ MW.startPointAlign = function startPointAlign() {
   splitOpen(MW.viewer, cadRoot(), (pane, x, y) => MW.splitPick(pane, x, y));
   refreshTags();
   MW.renderAll();
-  MW.status(tt('N-point: click the scan, then the matching point on the CAD model. At least 3 pairs, then Solve.'));
+  MW.status(tt('Pair 1: click CAD or Scan.'));
 };
 
 MW.stopPointAlign = function stopPointAlign() {
@@ -227,24 +236,28 @@ MW.alignHover = function alignHover(x: number, y: number) {
   MW.viewer.showSnap(p);
 };
 
-function pushMeshPoint(p: Vec3) {
+function placePair(kind: 'mesh' | 'cad', stored: Vec3) {
   const m = MW.alignMode as AlignMode;
-  m.pairs.push({ mesh: p, cad: p, done: false });
-  m.wait = 'cad';
-  m.removed = [];
+  const open = [...m.pairs].reverse().find((p) => !p.done);
+  const other = kind === 'mesh' ? tt('CAD') : tt('Scan');
+  if (!open) {
+    const pair: Pair = { done: false };
+    pair[kind] = stored;
+    m.pairs.push(pair);
+    m.wait = kind === 'mesh' ? 'cad' : 'mesh';
+    m.removed = [];
+    MW.status(tt('Pair {0}: now click the matching point on {1}.', m.pairs.length, other));
+  } else if (open[kind]) {
+    MW.status(tt('Pair {0}: click the other view.', m.pairs.length));
+    return;
+  } else {
+    open[kind] = stored;
+    open.done = !!(open.mesh && open.cad);
+    m.wait = 'either';
+    const n = m.pairs.filter((p) => p.done).length;
+    MW.status(n >= 3 ? tt('{0} pairs. Solve, or start the next pair on CAD or Scan.', n) : tt('Pair {0}: click CAD or Scan.', n + 1));
+  }
   refreshTags();
-  MW.status(tt('Pair {0}: now pick the matching CAD point.', m.pairs.length));
-  MW.renderDialog();
-}
-
-function pushCadPoint(p: Vec3) {
-  const m = MW.alignMode as AlignMode;
-  const last = m.pairs[m.pairs.length - 1];
-  if (!last || last.done) { MW.status(tt('Pick a scan vertex first.')); return; }
-  last.cad = p; last.done = true; m.wait = 'mesh';
-  refreshTags();
-  const n = m.pairs.filter((q) => q.done).length;
-  MW.status(n >= 3 ? tt('{0} pairs. Solve, or pick another scan vertex.', n) : tt('{0} of 3 pairs. Pick the next scan vertex.', n));
   MW.renderDialog();
 }
 
@@ -253,21 +266,32 @@ MW.splitPick = function splitPickAt(pane: 'cad' | 'scan', x: number, y: number) 
   if (!m || m.pre !== 'points') return;
   const p = splitPick(pane, x, y);
   if (!p) { MW.status(pane === 'scan' ? tt('No mesh vertex under the pointer.') : tt('No CAD point under the pointer.')); return; }
-  if (pane === 'scan') pushMeshPoint(p);
-  else pushCadPoint(p);
+  placePair(pane === 'scan' ? 'mesh' : 'cad', pane === 'scan' ? toOriginal(p) : p);
+};
+
+/** Test and script hook. `point` is in the viewport that was clicked (displayed scan, or CAD). */
+MW.alignPane = function alignPane(pane: 'cad' | 'scan', point: Vec3) {
+  if (!MW.alignMode || MW.alignMode.pre !== 'points') MW.startPointAlign();
+  placePair(pane === 'scan' ? 'mesh' : 'cad', pane === 'scan' ? toOriginal(point) : point);
 };
 
 MW.alignClick = function alignClick(x: number, y: number, touch: boolean) {
   const m = MW.alignMode as AlignMode | null;
   if (!m || m.pre !== 'points' || splitOn()) return;
-  if (m.wait === 'mesh') {
-    const p = meshSnap(x, y);
-    if (!p) { MW.status(tt('No mesh vertex under the pointer.')); return; }
-    pushMeshPoint(p);
-  } else {
+  if (m.wait === 'cad') {
     const p = cadSnap(x, y, touch);
     if (!p) { MW.status(tt('No CAD point under the pointer.')); return; }
-    pushCadPoint(p);
+    placePair('cad', p);
+  } else if (m.wait === 'mesh') {
+    const p = meshSnap(x, y);
+    if (!p) { MW.status(tt('No mesh vertex under the pointer.')); return; }
+    placePair('mesh', toOriginal(p));
+  } else {
+    const mesh = meshSnap(x, y);
+    if (mesh) { placePair('mesh', toOriginal(mesh)); return; }
+    const cadPt = cadSnap(x, y, touch);
+    if (cadPt) placePair('cad', cadPt);
+    else MW.status(tt('Pair {0}: click CAD or Scan.', m.pairs.filter((p) => p.done).length + 1));
   }
 };
 
@@ -290,10 +314,12 @@ function collinear(pts: Vec3[]): boolean {
 MW.alignFromPairs = async function alignFromPairs(pairs: Pair[]) {
   const ready = (pairs ?? []).filter((p) => p?.mesh && p?.cad && p.done !== false);
   if (ready.length < 3) throw new Error('At least 3 point pairs');
-  if (collinear(ready.map((p) => p.mesh)) || collinear(ready.map((p) => p.cad))) throw new Error('These points lie on a straight line. Pick points that are not collinear.');
-  const delta = kabsch(ready.map((p) => p.mesh), ready.map((p) => p.cad));
-  if (!delta.every((n) => Number.isFinite(n))) throw new Error('These points do not define a rigid move.');
-  const err = ready.map((p) => norm(sub(transformPoint(delta, p.mesh), p.cad)));
+  const src = ready.map((p) => p.mesh!), dst = ready.map((p) => p.cad!);
+  if (collinear(src) || collinear(dst)) throw new Error('These points lie on a straight line. Pick points that are not collinear.');
+  const absolute = kabsch(src, dst);
+  if (!absolute.every((n) => Number.isFinite(n))) throw new Error('These points do not define a rigid move.');
+  const delta = mul(absolute, invertRigid(pose()));
+  const err = src.map((p, i) => norm(sub(transformPoint(absolute, p), dst[i])));
   const rms = Math.sqrt(err.reduce((s, e) => s + e * e, 0) / err.length);
   await storeAlign(tt('N-point {0}', MW.nextAlign), delta, 'points', tt('N-point: {0} pairs, RMS {1} mm.', ready.length, rms.toFixed(3)));
 };
@@ -359,21 +385,12 @@ MW.runPca = async function runPca() {
   if (!MW.state.data) { MW.toast(tt('Import a polygon model first.')); return; }
   if (!cad.faces.some((f) => !f.dropped)) { MW.toast(tt('Import a CAD model first.')); return; }
   const src = cloudOfMesh();
-  const dst = cloudOfCad().map((t) => t.p);
+  const dst = cloudOfCad();
   if (src.length < 10 || dst.length < 10) { MW.toast(tt('Need a mesh and a CAD model.')); return; }
   MW.status(tt('Auto pre-alignment…'));
-  const delta = pcaPrealign(src, dst);
-  let acc = 0;
-  const step = Math.max(1, Math.floor(src.length / 40));
-  let n = 0;
-  for (let i = 0; i < src.length; i += step) {
-    const q = transformPoint(delta, src[i]);
-    let bd = 1e18;
-    for (const d of dst) { const e = (q[0] - d[0]) ** 2 + (q[1] - d[1]) ** 2 + (q[2] - d[2]) ** 2; if (e < bd) bd = e; }
-    acc += bd; n++;
-  }
-  const rms = Math.sqrt(acc / Math.max(1, n));
-  await storeAlign(tt('Auto {0}', MW.nextAlign), delta, 'pca', tt('Auto pre-alignment: RMS {0} mm.', rms.toFixed(3)));
+  await new Promise((r) => setTimeout(r, 0));
+  const fit = autoPrealign(src, dst);
+  await storeAlign(tt('Auto {0}', MW.nextAlign), fit.matrix, 'pca', tt('Auto pre-alignment: RMS {0} mm, {1} points.', fit.rms.toFixed(3), fit.n));
 };
 
 function elOf(fit: any, role: 'pri' | 'sec' | 'ter'): FrameEl | null {
@@ -445,9 +462,9 @@ function featOptions(pred: (f: any) => boolean, selected: number) {
 MW.renderAlignDialog = function renderAlignDialog(d: HTMLElement) {
   const m = MW.alignMode as AlignMode;
   const done = m.pairs.filter((p) => p.done).length;
-  const pairRows = m.pairs.map((p, i) => `<div class="row"><span>${i + 1}</span><span>${p.done ? tt('scan + CAD') : tt('scan, waiting for CAD')}</span><button type="button" data-delp="${i}">${tt('Delete')}</button></div>`).join('');
-  const points = m.pre === 'points' ? `<p>${tt('Split view: the left viewport is the CAD model, the right is the scan. Orbit each one on its own. Click a numbered pair on both, at least 3.')}</p>
-    <p>${tt('Pairs')}: <b>${done}</b> · ${m.wait === 'cad' ? tt('next: CAD point') : tt('next: scan vertex')}</p>
+    const pairRows = m.pairs.map((p, i) => `<div class="row"><span>${i + 1}</span><span>${p.done ? tt('scan + CAD') : p.mesh ? tt('waiting for CAD') : tt('waiting for Scan')}</span><button type="button" data-delp="${i}">${tt('Delete')}</button></div>`).join('');
+  const points = m.pre === 'points' ? `    <p>${tt('Split view: CAD on the left, the scan on the right. Orbit each one on its own. A pair can start on either side. At least 3.')}</p>
+    <p>${tt('Pairs')}: <b>${done}</b> · ${m.wait === 'cad' ? tt('next: CAD point') : m.wait === 'mesh' ? tt('next: scan vertex') : tt('next: CAD or Scan')}</p>
     ${pairRows}
     <div class="row"><button type="button" class="btn" data-undo ${m.pairs.length ? '' : 'disabled'}>${tt('Remove last')}</button>
     <button type="button" class="btn" data-redo ${m.removed.length ? '' : 'disabled'}>${tt('Redo pair')}</button>
@@ -525,8 +542,10 @@ if (api) {
     if (!MW.alignMode) MW.openAlign();
     const m = MW.alignMode as AlignMode;
     m.pairs.push({ mesh, cad: cadPt, done: true });
-    m.wait = 'mesh';
+    m.wait = 'either';
     refreshTags();
     MW.renderDialog();
   };
+  api.alignPane = (pane: 'cad' | 'scan', point: Vec3) => MW.alignPane(pane, point);
+  api.splitScanMeshes = () => splitScanMeshes();
 }

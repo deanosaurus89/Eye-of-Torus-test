@@ -1136,8 +1136,8 @@ MW.drawBounded = function drawBounded(fit: FitResult, loops: Vec3[][] | undefine
 }
 
 /** Nominal preview: a point or a curve is the marker only. A closed shell is the full analytic wall. */
-MW.drawNominalGeom = function drawNominalGeom(fit: FitResult, loops: Vec3[][] | undefined, color: number, opacity?: number) {
-  if (!nominalHighlightsFace(fit.type)) { MW.viewer.addPrimitive(fit, color, true, opacity); return; }
+MW.drawNominalGeom = function drawNominalGeom(fit: FitResult, loops: Vec3[][] | undefined, color: number, opacity?: number, bold = false) {
+  if (!nominalHighlightsFace(fit.type)) { MW.viewer.addPrimitive(fit, color, true, opacity, false, bold); return; }
   const mesh = loops?.length ? nominalSurface(fit, loops) : null;
   if (mesh?.tri.length) MW.viewer.addTrimmed(mesh.tri, mesh.edges, color, true, undefined, opacity);
   else MW.drawBounded(fit, loops, color, opacity);
@@ -1238,7 +1238,7 @@ MW.renderScene = function renderScene() {
       MW.viewer.addDistance(p.fit.p1 ?? p.fit.center, p.fit.p2 ?? p.fit.center, MW.PREVIEW_COLOR, true, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: -1, along: dm.labelAlong ?? dm.along ?? 0.5 });
     }
     else if (p.fit.nurbs) MW.viewer.addFreeform(p.fit.nurbs, MW.PREVIEW_COLOR, true, MW.state.ctrlNet);
-    else if (p.role === 'soll' || p.cadFace != null) MW.drawNominalGeom(p.fit, p.loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity);
+    else if (p.role === 'soll' || p.cadFace != null) MW.drawNominalGeom(p.fit, p.loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity, true);
     else if (MW.previewAnalytic(p)) MW.drawAnalyticPreview(p);
     else if (MW.viewer.model && (p.fit.type === 'Ebene' || TRIM_TYPES.includes(p.fit.type)) && p.indices.length >= 3) {
       const seals: SealMark[] = (p.islands ?? []).filter((I) => I.drop || (I.kind === 'hole' && I.inc)).map((I) => ({ c: I.c, r: I.r }));
@@ -1246,7 +1246,7 @@ MW.renderScene = function renderScene() {
       MW.viewer.addTrimmed(d.tri, d.edges, MW.PREVIEW_COLOR, true, MW.shade(MW.PREVIEW_COLOR));
       MW.viewer.addPrimitiveMarkers(p.fit, MW.PREVIEW_COLOR);
     }
-    else MW.viewer.addPrimitive(p.fit, MW.PREVIEW_COLOR, true);
+    else MW.viewer.addPrimitive(p.fit, MW.PREVIEW_COLOR, true, undefined, false, true);
     if (p.aux && p.role !== 'soll') MW.viewer.addPrimitive({ ...p.aux.plane, center: p.fit.center }, MW.AUX_COLOR, false);
     if (p.aux && MW.state.opts.aux === 'ring' && (p.fit.type === 'Kreis' || p.fit.type === 'Langloch' || p.fit.type === 'Linie')) {
       const side = (MW.state.opts.ring.side && MW.state.opts.ring.side !== 'auto' ? MW.state.opts.ring.side : p.aux.bandSide) ?? 'out';
@@ -1258,7 +1258,7 @@ MW.renderScene = function renderScene() {
   } else if (MW.hoverNominal?.fit && MW.hoverNominal.fit.type !== 'Freiformfläche') {
     const face = MW.hoverNominal.cadId != null ? cad.faces[MW.hoverNominal.cadId] : undefined;
     const loops = nominalHighlightsFace(MW.hoverNominal.fit.type) && face ? MW.faceLoopsOf(face) : undefined;
-    MW.drawNominalGeom(MW.hoverNominal.fit, loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity);
+    MW.drawNominalGeom(MW.hoverNominal.fit, loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity, true);
   }
   MW.renderCsTriads();
   if (MW.ovm().on('drf')) MW.renderDrfTriad();

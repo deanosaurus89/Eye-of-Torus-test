@@ -119,12 +119,12 @@ export class Viewer {
   /** Drop the polygon model (New project). */
   clearModel() {
     this.setWireframe(false);
-    if (this.model) { this.scene.remove(this.model); this.model.geometry.dispose(); this.model = null; }
+    if (this.model) { this.model.parent?.remove(this.model); this.model.geometry.dispose(); this.model = null; }
     this.colors = null; this.visKey = ''; this.clearPointMarks(); this.clearPrims();
   }
   setModel(positions: Float32Array, indices: Uint32Array, normals: Float32Array | null, keepView = false) {
     const hadWire = !!this.wire; this.setWireframe(false);
-    if (this.model) { this.scene.remove(this.model); this.model.geometry.dispose(); }
+    if (this.model) { this.model.parent?.remove(this.model); this.model.geometry.dispose(); }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const nv = positions.length / 3;
@@ -664,8 +664,17 @@ export class Viewer {
     return g;
   }
 
-  /** Fitted geometry. `solid` draws an opaque surface (CAD face highlight), otherwise a wireframe. */
-  addPrimitive(f: FitResult, color: number, selected: boolean, opacity?: number, solid = false) {
+  private thinCurve(pts: THREE.Vector3[], color: number, closed = false): THREE.Line {
+    const draw = closed && pts.length > 2 ? [...pts, pts[0]] : pts;
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(draw), new THREE.LineBasicMaterial({ color }));
+    line.renderOrder = 4;
+    line.raycast = () => {};
+    return line;
+  }
+
+  /** Fitted geometry. `solid` draws an opaque surface (CAD face highlight), otherwise a wireframe.
+   *  `bold` is the thick hover/preview stroke. A created curve stays a normal line. */
+  addPrimitive(f: FitResult, color: number, selected: boolean, opacity?: number, solid = false, bold = false) {
     const mat = solid
       ? new THREE.MeshBasicMaterial({ color, transparent: true, opacity: opacity ?? 0.86, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
       : new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: opacity ?? (selected ? 0.95 : 0.55), depthTest: !selected });
@@ -695,26 +704,28 @@ export class Viewer {
       case 'Torus': obj = new THREE.Mesh(new THREE.TorusGeometry(f.radius!, f.minorRadius!, 12, 48), mat); obj.quaternion.copy(qz); break;
       case 'Kreis': {
         const arc = nominalArcLocal(f);
-        if (arc) { obj = this.curveStroke(arc.map((p) => new THREE.Vector3(p[0], p[1], p[2])), color, false); break; }
+        const stroke = bold ? (p: THREE.Vector3[], cl: boolean) => this.curveStroke(p, color, cl) : (p: THREE.Vector3[], cl: boolean) => this.thinCurve(p, color, cl);
+        if (arc) { obj = stroke(arc.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false); break; }
         const pts = Array.from({ length: 64 }, (_, i) => new THREE.Vector3(f.radius! * Math.cos((i * Math.PI) / 32), f.radius! * Math.sin((i * Math.PI) / 32), 0));
-        obj = this.curveStroke(pts, color, true); obj.quaternion.copy(qz); break;
+        obj = stroke(pts, true); obj.quaternion.copy(qz); break;
       }
       case 'Langloch': {
         const r = f.radius!, h = Math.max(0, f.length! / 2 - r), pts: THREE.Vector3[] = [];
         for (let i = 0; i < 24; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 24; pts.push(new THREE.Vector3(h + r * Math.cos(a), r * Math.sin(a), 0)); }
         for (let i = 0; i < 24; i++) { const a = Math.PI / 2 + (i * Math.PI) / 24; pts.push(new THREE.Vector3(-h + r * Math.cos(a), r * Math.sin(a), 0)); }
-        obj = this.curveStroke(pts, color, true);
+        obj = bold ? this.curveStroke(pts, color, true) : this.thinCurve(pts, color, true);
         const d = new THREE.Vector3(...(f.direction ?? [1, 0, 0])).normalize(), y = new THREE.Vector3().crossVectors(n, d);
         obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(d, y, n)); break;
       }
       case 'Linienzug': {
         const P = (f.pts ?? []).map((p) => new THREE.Vector3(p[0] - c.x, p[1] - c.y, p[2] - c.z));
-        obj = this.curveStroke(P, color, false);
+        obj = bold ? this.curveStroke(P, color, false) : this.thinCurve(P, color, false);
         break;
       }
       case 'Linie': {
         const L = (f.length || s * 0.1) / 2, d = new THREE.Vector3(...(f.direction ?? f.normal)).normalize();
-        obj = this.curveStroke([d.clone().multiplyScalar(-L), d.clone().multiplyScalar(L)], color, false); break;
+        const ends = [d.clone().multiplyScalar(-L), d.clone().multiplyScalar(L)];
+        obj = bold ? this.curveStroke(ends, color, false) : this.thinCurve(ends, color, false); break;
       }
       default: obj = new THREE.Mesh(new THREE.SphereGeometry(s / 150, 12, 8), new THREE.MeshBasicMaterial({ color })); break;
     }

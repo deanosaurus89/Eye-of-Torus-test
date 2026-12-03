@@ -128,7 +128,7 @@ import { CSys, Axis, Frame, computeCSys, newCSys, toLocal as csLocal, dirLocal a
 
 import { NurbsParams, evalSurface, fitFreeform, insideTrim, toIGES, toJSON, toSTEP } from '../core/nurbs';
 
-import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalAtPointer, nominalFromCad, nominalOnCad, nominalReexParams, nearerTarget, samplePositions, type SideMode, type TessFace } from '../core/cadnominal';
+import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalAtPointer, nominalFromCad, nominalOnCad, nominalReexParams, nearerTarget, nurbsToAnalytic, samplePositions, type SideMode, type TessFace } from '../core/cadnominal';
 
 import { edgeWindowMm } from '../ui/cadpick';
 import type { FitMode, DimComp, DistMode, ConMode, AnchorMode, Mode, FitParamsUI, FeatureView, PreviewAux, Preview, V3, CurveView, PeTool, SampleInfo, AnKind, CposView, AnResult, DialogProvider, PointMark, CsField } from './types';
@@ -260,14 +260,31 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
     MW.status(tt('Add region: that face is not the same {0}.', typeName(MW.state.preview.fit.type)));
     return;
   }
+  MW.shellSeed = face.id;
   let ids = [face.id];
   let loops = curveOrPoint ? undefined : MW.faceLoopsOf(face);
   let fit = nom.fit;
-  if (!MW.state.opts.multi && !curveOrPoint) {
-    ids = sameSurfaceIds(cad.faces.map((f) => ({
-      id: f.id, geom: f.geom ?? null,
-      samples: (f.geom?.loops ?? []).flat().length ? (f.geom?.loops ?? []).flat() : samplePositions((f.res?.tess ?? f.tess)?.positions, 80),
-    })), face.id, fit);
+  if (!MW.state.opts.multi && !curveOrPoint && !MW.shellHalf) {
+    for (const f of cad.faces) {
+      if (f.dropped || (f.geom && f.geom.type !== 'NURBS')) continue;
+      const cloud = f.fitCloud?.positions?.length ? f.fitCloud : (f.res?.tess ?? f.tess);
+      if (!cloud?.positions?.length) continue;
+      const pts: [number, number, number][] = [], nrm: [number, number, number][] = [];
+      const pos = cloud.positions, nn = cloud.normals;
+      const step = Math.max(1, Math.floor(pos.length / 3 / 80));
+      for (let i = 0; i < pos.length / 3; i += step) {
+        pts.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
+        nrm.push(nn && nn.length >= pos.length ? [nn[3 * i], nn[3 * i + 1], nn[3 * i + 2]] : [0, 0, 1]);
+      }
+      const g = nurbsToAnalytic(pts, nrm, f.geom?.edges ?? [], f.geom?.loops);
+      if (g) { f.geom = g; f.type = g.type; }
+    }
+    ids = sameSurfaceIds(cad.faces.map((f) => {
+      const tess = f.res?.tess ?? f.tess;
+      const loopsPts = (f.geom?.loops ?? []).flat();
+      const tessPts = samplePositions(tess?.positions, 60);
+      return { id: f.id, geom: f.geom ?? null, samples: loopsPts.length ? loopsPts.concat(tessPts) : tessPts };
+    }), face.id, fit);
     if (ids.length > 1) {
       loops = [];
       for (const id of ids) loops = joinLoops(loops, MW.faceLoopsOf(cad.faces[id]));
@@ -282,7 +299,10 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
     (fit as FitResult & { span?: number }).span = Math.max(e, 8);
   }
   const auxPlane = attachCadAux(role, fit.type, nom.aux);
-  if (fit.type === 'Kreis' && fit.arc0 != null) MW.arcBackup = { arc0: fit.arc0, arcSweep: fit.arcSweep };
+  if (fit.type === 'Kreis') {
+    if (fit.arc0 != null) MW.arcBackup = { arc0: fit.arc0, arcSweep: fit.arcSweep };
+    if (!MW.wantArc) { delete fit.arc0; delete fit.arcSweep; }
+  }
   MW.state.preview = { fit, indices: new Uint32Array(0), candidates: [], method: 'Klick', role, cadFace: ids[0], cadIds: ids, cadSeed: seed, cadPoint: c.p, loops,
     aux: auxPlane ? { plane: auxPlane, indices: new Uint32Array(0), source: tt('From CAD') } : undefined };
   MW.hoverNominal = null;

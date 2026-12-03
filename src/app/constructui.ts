@@ -375,7 +375,8 @@ MW.anchorHover = function anchorHover(x: number, y: number) {
 
 MW.updateAnchorPreview = function updateAnchorPreview() {
   const m = MW.state.mode as AnchorMode, N = MW.ANCHOR_N[m.out]!; MW.anchorError = ''; MW.state.preview = null;
-  if (m.pts.length < N || m.out === 'Abstand') return;
+  const need = m.out === 'Langloch' ? 4 : N;
+  if (m.pts.length < need || m.out === 'Abstand') return;
   try {
     const fit = m.out === 'Zylinder' ? cylinderFromPicks(m.pts)
       : m.out === 'Kegel' ? coneFromPicks(m.pts)
@@ -403,7 +404,7 @@ MW.anchorSpec = function anchorSpec(): CtxSpec {
   const m = MW.state.mode as AnchorMode;
   return { title: `⌖ ${tt('Pick on model')}: ${pickGuide(m.out, m.pts.length)}`,
     stats: MW.state.preview ? MW.conStats(MW.state.preview.fit) : MW.anchorError ? `<span class="err">⚠ ${MW.anchorError}</span>` : '',
-    ok: { run: MW.anchorCommit, disabled: m.out === 'Abstand' ? m.pts.length < 2 : !MW.state.preview, title: tt('Create feature (Enter)') },
+    ok: { run: MW.anchorCommit, disabled: m.out === 'Abstand' ? m.pts.length < 2 : m.out === 'Langloch' ? m.pts.length < 5 : !MW.state.preview, title: tt('Create feature (Enter)') },
     undo: { run: () => { m.pts.pop(); m.nrm.pop(); m.vi?.pop(); MW.updateAnchorPreview(); MW.renderAll(); }, disabled: !m.pts.length, title: tt('Remove last point') },
     cancel: { run: MW.stopMode, title: tt('Exit (Esc)') } };
 }

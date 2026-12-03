@@ -161,7 +161,7 @@ MW.pvLoops = null;
 MW.islSel = -1;
 
 /** Anchor: mathematical minimum of picked points per feature type. */
-MW.ANCHOR_N = { Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 4, Kegel: 4, Langloch: 6, Linienzug: 2, Abstand: 2 };
+MW.ANCHOR_N = { Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 4, Kegel: 4, Langloch: 5, Linienzug: 2, Abstand: 2 };
 
 
 MW.$ = (<T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T);

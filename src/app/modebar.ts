@@ -262,9 +262,11 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
   const islDrawer = !sollUi && p && !p.aux && (p.fit.type === 'Ebene' || MW.GEOM_ZONE.includes(p.fit.type))
     ? `<details class="cp-isl-drawer" ${MW.islOpen ? 'open' : ''}><summary>${tt('Islands')} ${islN}</summary><div class="cp-isl-b">${MW.islandChips(p.islands ?? [])}<button type="button" data-a="brushadd" title="${tt('Brush add: paint further points onto the SAME feature (no region growing) – the current selection stays, ✓ creates the feature from both.')}">${tt('Brush add')}</button></div></details>` : '';
   const arcFit = p?.fit?.type === 'Kreis' ? p.fit : null;
-  const arcCtl = arcFit ? `<span class="cp-seg" title="${tt('A partial CAD circle stays an arc. Full circle closes it.')}"><button type="button" data-a="arcfull" class="${arcFit.arcSweep == null ? 'on' : ''}">${tt('Full circle')}</button><button type="button" data-a="arc" class="${arcFit.arcSweep != null ? 'on' : ''}" ${arcFit.arcSweep != null || MW.arcBackup ? '' : 'disabled'}>${tt('Arc')}</button></span>` : '';
+  const arcCtl = arcFit ? `<span class="cp-seg" title="${tt('Full circle is the default. Arc keeps a partial CAD edge.')}"><button type="button" data-a="arcfull" class="${MW.wantArc ? '' : 'on'}">${tt('Full circle')}</button><button type="button" data-a="arc" class="${MW.wantArc ? 'on' : ''}" ${arcFit.arcSweep != null || MW.arcBackup ? '' : 'disabled'}>${tt('Arc')}</button></span>` : '';
+  const shellKind = p?.fit && p.cadFace != null ? ({ Zylinder: 'cylinder', Kegel: 'cone', Kugel: 'sphere', Torus: 'torus' } as Record<string, string>)[p.fit.type] : '';
+  const shellCtl = shellKind ? `<span class="cp-seg" title="${tt('Full is the default and includes every adjacent half of the same surface. Half-shell keeps only the clicked face.')}"><button type="button" data-a="shellfull" class="${MW.shellHalf ? '' : 'on'}">${tt('Full')} ${shellKind}</button><button type="button" data-a="shellhalf" class="${MW.shellHalf ? 'on' : ''}">${tt('Half-shell')}</button></span>` : '';
   const compactCtl = `${MW.sidePathHtml('create')}<div class="cp-top">${datumAlways}</div>`
-    + `<div class="cp-acts">${type}<span class="cp-seg cp-selm">${smartSlim}${pickBtn}${arcCtl}<button data-a="addreg" class="${hi.add ? 'on' : ''}" ${p && m.method === 'Klick' ? '' : 'disabled'} title="${tt('Add region: the next click grows a further region and adds it – the original region stays; the union is fitted again. The selection only grows. A region is more of this face, not an island.')}">＋ ${tt('Add region')}</button>${sollUi ? '' : `<button data-a="brush" class="${m.method === 'Pinsel' ? 'on' : ''}" title="${tt('Brush: paint exactly the points to use – no region growing (alternative creation path)')}">🖌 ${tt('Brush')}</button>`}<button data-a="unregion" ${canUndo ? '' : 'disabled'} title="${tt('Undo the last added or excluded region')}">↶ ${tt('Region')}</button></span>${brushTools}${detectBadge(detected)}</div>`
+    + `<div class="cp-acts">${type}<span class="cp-seg cp-selm">${smartSlim}${pickBtn}${arcCtl}${shellCtl}<button data-a="addreg" class="${hi.add ? 'on' : ''}" ${p && m.method === 'Klick' ? '' : 'disabled'} title="${tt('Add region: the next click grows a further region and adds it – the original region stays; the union is fitted again. The selection only grows. A region is more of this face, not an island.')}">＋ ${tt('Add region')}</button>${sollUi ? '' : `<button data-a="brush" class="${m.method === 'Pinsel' ? 'on' : ''}" title="${tt('Brush: paint exactly the points to use – no region growing (alternative creation path)')}">🖌 ${tt('Brush')}</button>`}<button data-a="unregion" ${canUndo ? '' : 'disabled'} title="${tt('Undo the last added or excluded region')}">↶ ${tt('Region')}</button></span>${brushTools}${detectBadge(detected)}</div>`
     + (sollUi ? '' : `${auxCtl}${bfrom}`)
     + islDrawer
     + `<details class="cp-adv cp-params" ${MW.cpParamsOpen ? 'open' : ''}><summary>${tt('Advanced')}</summary><div class="cp-pg">${advBody}</div></details>`;
@@ -287,14 +289,21 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
         if (a === 'pex') { MW.paintEx = !MW.paintEx; MW.state.opts.multi = false; MW.state.opts.addIsl = false; MW.renderModeBar(); MW.status(MW.paintEx ? tt('Paint exclusion: paint the points to remove. They leave the selection exactly.') : ''); return; }
         if (a === 'lasso') { void MW.lassoExclude(); return; }
         if (a === 'arcfull' || a === 'arc') {
+          MW.wantArc = a === 'arc';
           const f = MW.state.preview?.fit;
           if (f?.type === 'Kreis') {
-            if (a === 'arcfull') {
-              if (f.arc0 != null) MW.arcBackup = { arc0: f.arc0, arcSweep: f.arcSweep };
-              delete f.arc0; delete f.arcSweep;
-            } else if (MW.arcBackup) { f.arc0 = MW.arcBackup.arc0; f.arcSweep = MW.arcBackup.arcSweep; }
+            if (!MW.wantArc) { delete f.arc0; delete f.arcSweep; }
+            else if (MW.arcBackup) { f.arc0 = MW.arcBackup.arc0; f.arcSweep = MW.arcBackup.arcSweep; }
             MW.renderAll();
           }
+          return;
+        }
+        if (a === 'shellfull' || a === 'shellhalf') {
+          MW.shellHalf = a === 'shellhalf';
+          const pv = MW.state.preview;
+          const id = MW.shellSeed ?? pv?.cadFace;
+          if (pv?.cadPoint && id != null) void MW.previewFromCad({ id, p: pv.cadPoint, normal: pv.fit?.normal });
+          else MW.renderAll();
           return;
         }
         if (a === 'pickmodel') {

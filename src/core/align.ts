@@ -117,7 +117,7 @@ function centroid(p: Vec3[]): Vec3 {
   return scale(c, 1 / Math.max(1, p.length));
 }
 
-function covAxes(points: Vec3[], c: Vec3): Vec3[] {
+function covFrame(points: Vec3[], c: Vec3): { axes: Vec3[]; ext: number[] } {
   const S = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (const p of points) {
     const d = sub(p, c);
@@ -125,9 +125,9 @@ function covAxes(points: Vec3[], c: Vec3): Vec3[] {
   }
   const { values, V } = jacobi(S);
   const ord = [0, 1, 2].sort((a, b) => values[b] - values[a]);
-  const ax = ord.map((k) => unit([V[0][k], V[1][k], V[2][k]]));
-  ax[2] = unit(cross(ax[0], ax[1]));
-  return ax;
+  const axes = ord.map((k) => unit([V[0][k], V[1][k], V[2][k]]));
+  axes[2] = unit(cross(axes[0], axes[1]));
+  return { axes, ext: ord.map((k) => Math.abs(values[k])) };
 }
 
 /**
@@ -137,7 +137,7 @@ function covAxes(points: Vec3[], c: Vec3): Vec3[] {
 export function pcaPrealign(src: Vec3[], dst: Vec3[]): Mat4 {
   if (src.length < 3 || dst.length < 3) throw new Error('Auto pre-alignment needs points on the scan and on the CAD model');
   const cs = centroid(src), cd = centroid(dst);
-  const A = covAxes(src, cs), B = covAxes(dst, cd);
+  const A = covFrame(src, cs).axes, B = covFrame(dst, cd).axes;
   const stepS = Math.max(1, Math.floor(src.length / 80));
   const stepD = Math.max(1, Math.floor(dst.length / 140));
   const ps = src.filter((_, i) => i % stepS === 0);
@@ -167,6 +167,55 @@ export function pcaPrealign(src: Vec3[], dst: Vec3[]): Mat4 {
       acc += Math.sqrt(bd);
     }
     if (acc < bestD) { bestD = acc; best = M; }
+  }
+  return best;
+}
+
+function poseFromAxes(srcAxes: Vec3[], dstAxes: Vec3[], cs: Vec3, cd: Vec3, mask: number): Mat4 {
+  const b0 = scale(dstAxes[0], mask & 1 ? -1 : 1);
+  const b1 = scale(dstAxes[1], mask & 2 ? -1 : 1);
+  const b2 = unit(cross(b0, b1));
+  const cols = [b0, b1, b2];
+  const R = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) R[r][c] += cols[k][r] * srcAxes[k][c];
+  const Rc: Vec3 = [
+    R[0][0] * cs[0] + R[0][1] * cs[1] + R[0][2] * cs[2],
+    R[1][0] * cs[0] + R[1][1] * cs[1] + R[1][2] * cs[2],
+    R[2][0] * cs[0] + R[2][1] * cs[1] + R[2][2] * cs[2],
+  ];
+  return fromRT(R, sub(cd, Rc));
+}
+
+/**
+ * Pre-alignment for a block-like part. Principal-axis sign flips, plus axis swaps when two
+ * extents are similar. Each candidate is refined by a short point-to-plane fit; the lowest
+ * inlier RMS wins.
+ */
+export function autoPrealign(src: Vec3[], dst: { p: Vec3; n: Vec3 }[]): { matrix: Mat4; rms: number; n: number } {
+  if (src.length < 3 || dst.length < 3) throw new Error('Auto pre-alignment needs points on the scan and on the CAD model');
+  const dstPts = dst.map((d) => d.p);
+  const cs = centroid(src), cd = centroid(dstPts);
+  const A = covFrame(src, cs), B = covFrame(dstPts, cd);
+  const frames: Vec3[][] = [B.axes];
+  const similar = (i: number, j: number) => {
+    const a = B.ext[i], b = B.ext[j];
+    const hi = Math.max(a, b, 1e-9);
+    return Math.min(a, b) / hi > 0.72;
+  };
+  if (similar(0, 1)) frames.push([B.axes[1], B.axes[0], B.axes[2]]);
+  if (similar(0, 2)) frames.push([B.axes[2], B.axes[1], B.axes[0]]);
+  if (similar(1, 2)) frames.push([B.axes[0], B.axes[2], B.axes[1]]);
+  const stepS = Math.max(1, Math.floor(src.length / 500));
+  const stepD = Math.max(1, Math.floor(dst.length / 400));
+  const ps = src.filter((_, i) => i % stepS === 0);
+  const pd = dst.filter((_, i) => i % stepD === 0);
+  let best = { matrix: eye(), rms: Infinity, n: 0 };
+  for (const fr of frames) for (let mask = 0; mask < 4; mask++) {
+    const guess = poseFromAxes(A.axes, fr, cs, cd, mask);
+    const moved = ps.map((p) => transformPoint(guess, p));
+    const icp = icpPointToPlane(moved, pd, { maxDist: 25, iters: 10, step: 1 });
+    const score = icp.n >= 30 ? icp.rms : icp.rms + 1e6;
+    if (score < best.rms) best = { matrix: mul(icp.matrix, guess), rms: icp.rms, n: icp.n };
   }
   return best;
 }

@@ -42,7 +42,7 @@ function faceSamples(f: SurfaceFace | undefined): Vec3[] {
   return pts;
 }
 
-/** True when two faces touch, including an unsewn seam (no shared topological edge). */
+/** True when two faces touch, including an unsewn seam whose samples do not land on the same vertex. Overlapping bounds of the same analytic surface count as one shell. */
 export function facesAdjacent(a: SurfaceFace, b: SurfaceFace, tol: number): boolean {
   const pa = faceSamples(a), pb = faceSamples(b);
   if (pa.length < 1 || pb.length < 1) return false;
@@ -52,8 +52,14 @@ export function facesAdjacent(a: SurfaceFace, b: SurfaceFace, tol: number): bool
     return { mn, mx };
   };
   const A = box(pa), B = box(pb);
-  for (let k = 0; k < 3; k++) if (A.mx[k] + tol < B.mn[k] || B.mx[k] + tol < A.mn[k]) return false;
-  const sa = Math.max(1, Math.floor(pa.length / 48)), sb = Math.max(1, Math.floor(pb.length / 48)), t2 = tol * tol;
+  let gap = 0;
+  for (let k = 0; k < 3; k++) {
+    if (A.mx[k] < B.mn[k]) gap = Math.max(gap, B.mn[k] - A.mx[k]);
+    else if (B.mx[k] < A.mn[k]) gap = Math.max(gap, A.mn[k] - B.mx[k]);
+  }
+  if (gap <= 0) return true;
+  if (gap > tol) return false;
+  const sa = Math.max(1, Math.floor(pa.length / 80)), sb = Math.max(1, Math.floor(pb.length / 80)), t2 = tol * tol;
   for (let i = 0; i < pa.length; i += sa) for (let j = 0; j < pb.length; j += sb) {
     const d = pa[i], e = pb[j];
     const dx = d[0] - e[0], dy = d[1] - e[1], dz = d[2] - e[2];
@@ -63,10 +69,11 @@ export function facesAdjacent(a: SurfaceFace, b: SurfaceFace, tol: number): bool
 }
 
 /** Faces of one cylinder, cone, sphere or torus. A click includes every adjacent face of that surface, sewn or not. */
-export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResult): number[] {
+export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResult, half = false): number[] {
   const ids = [seed];
+  if (half) return ids;
   if (fit.type !== 'Zylinder' && fit.type !== 'Kegel' && fit.type !== 'Kugel' && fit.type !== 'Torus') return ids;
-  const tol = Math.max(1.2, 0.04 * (fit.radius || 8));
+  const tol = Math.max(4, 0.15 * (fit.radius || 8));
   const used = new Set<number>([seed]);
   const q = [seed];
   while (q.length) {
@@ -90,20 +97,21 @@ export function canJoin(fit: FitResult, face: CadAnalytic, tol = 0.6): boolean {
     return Math.abs(dot(sub(face.origin, fit.center), n)) <= Math.max(tol, 0.5);
   }
   if (fit.type === 'Zylinder' && face.type === 'Zylinder' && fit.radius && face.radius) {
-    if (Math.abs(fit.radius - face.radius) > Math.max(1, 0.03 * fit.radius, tol)) return false;
+    if (Math.abs(fit.radius - face.radius) > Math.max(1.5, 0.06 * fit.radius, tol)) return false;
     const n = unit(fit.normal), m = unit(face.normal);
-    if (Math.abs(Math.abs(dot(n, m)) - 1) > 0.04) return false;
+    // A flipped axis (dot < 0) is the same cylinder.
+    if (Math.abs(Math.abs(dot(n, m)) - 1) > 0.12) return false;
     const w = sub(face.origin, fit.center), ax = dot(w, n);
-    return norm(sub(w, scale(n, ax))) <= Math.max(1.5, 0.04 * fit.radius, tol);
+    return norm(sub(w, scale(n, ax))) <= Math.max(2, 0.08 * fit.radius, tol);
   }
   if (fit.type === 'Kegel' && face.type === 'Kegel' && fit.apex && face.apex && fit.halfAngle != null && face.halfAngle != null) {
-    if (Math.abs(fit.halfAngle - face.halfAngle) > 0.04) return false;
-    if (norm(sub(fit.apex, face.apex)) > Math.max(1.2, tol)) return false;
-    return Math.abs(Math.abs(dot(unit(fit.normal), unit(face.normal))) - 1) < 0.04;
+    if (Math.abs(fit.halfAngle - face.halfAngle) > 0.08) return false;
+    if (norm(sub(fit.apex, face.apex)) > Math.max(2, tol)) return false;
+    return Math.abs(Math.abs(dot(unit(fit.normal), unit(face.normal))) - 1) < 0.12;
   }
   if (fit.type === 'Kugel' && face.type === 'Kugel' && fit.radius && face.radius) {
     if (Math.abs(fit.radius - face.radius) > Math.max(tol, 0.015 * fit.radius)) return false;
-    return norm(sub(fit.center, face.origin)) <= Math.max(tol, 0.02 * fit.radius);
+    return norm(sub(fit.center, face.origin)) <= Math.max(tol, 0.04 * fit.radius);
   }
   if (fit.type === 'Torus' && face.type === 'Torus' && fit.radius && face.radius && fit.minorRadius != null && face.minor != null) {
     if (Math.abs(fit.radius - face.radius) > Math.max(tol, 0.02 * fit.radius)) return false;

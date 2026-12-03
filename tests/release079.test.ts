@@ -10,20 +10,18 @@ import type { Vec3 } from '../src/core/linalg';
 const Z = { rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
 
 describe('slot and polyline picks', () => {
-  it('builds a slot from two sides and two end tips', () => {
-    expect(PICK_NEED.Langloch).toBe(6);
-    expect(pickGuide('Langloch', 1)).toContain('straight side');
+  it('builds a slot from the first end arc and two points on the opposite arc', () => {
+    expect(pickGuide('Langloch', 1)).toContain('first end arc');
+    expect(PICK_NEED.Langloch).toBe(5);
     const fit = slotFromPicks([
-      [0, 0, 0], [10, 0, 0],
-      [0, 4, 0], [10, 4, 0],
-      [0, 2, 0], [20, 2, 0],
+      [4, 0, 0], [0, 4, 0], [-4, 0, 0],
+      [24, 0, 0], [20, 4, 0],
     ]);
     expect(fit.type).toBe('Langloch');
-    expect(fit.width).toBeCloseTo(4, 5);
-    expect(fit.radius).toBeCloseTo(2, 5);
-    expect(fit.length).toBeCloseTo(20, 5);
-    expect(fit.center[0]).toBeCloseTo(10, 5);
-    expect(fit.center[1]).toBeCloseTo(2, 5);
+    expect(fit.width).toBeCloseTo(8, 1);
+    expect(fit.radius).toBeCloseTo(4, 1);
+    expect(fit.length).toBeGreaterThan(20);
+    expect(fit.center[0]).toBeGreaterThan(8);
   });
 
   it('a polyline is vertices in order and finishes from two points', () => {

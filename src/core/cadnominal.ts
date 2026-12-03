@@ -4,7 +4,7 @@
 // model must already share one coordinate system — this module does not align them.
 import type { CadAnalytic, CadCurve } from '../cad/analytic';
 import { FitResult, GeomType, autoFit, canonical, fitType } from './fit';
-import { Vec3, add, dot, norm, scale, sub, unit } from './linalg';
+import { Vec3, add, basis, dot, norm, scale, sub, unit } from './linalg';
 import { ReexParams, ReexResult, normReex, reextract } from './reextract';
 
 export type { CadAnalytic, CadCurve };
@@ -96,6 +96,45 @@ function slotFit(s: SlotGeom): { fit: FitResult; aux: FitResult } {
   const fit: FitResult = { type: 'Langloch', center: s.center, normal: unit(s.normal), direction: s.direction, radius: s.radius, width: s.width, length: s.length, ...ZERO };
   return { fit, aux: planeFit(s.center, s.normal, s.center) };
 }
+
+/** Slot whose arc and straight sides lie on more than one CAD face. Grows from the edge under the pointer. */
+export function slotAcross(faces: NominalFaceRef[], point: Vec3, edgeTol: number): { id: number; pick: NominalPick } | null {
+  const all: { e: CadCurve; id: number }[] = [];
+  for (const f of faces) for (const e of f.geom?.edges ?? []) if (e.kind === 'line' || e.kind === 'circle') all.push({ e, id: f.id });
+  if (all.length < 4) return null;
+  let seed = -1, bd = Infinity;
+  for (let i = 0; i < all.length; i++) {
+    const e = all[i].e;
+    const d = e.kind === 'line' && e.a && e.b ? distSeg(point, e.a, e.b)
+      : e.kind === 'circle' && e.center && e.normal && e.radius != null ? distCircle(point, e.center, e.normal, e.radius) : Infinity;
+    if (d < bd) { bd = d; seed = i; }
+  }
+  if (seed < 0 || !(bd <= Math.max(edgeTol, 1.2))) return null;
+  const join = Math.max(2.5, Math.abs(edgeTol));
+  const tips = (e: CadCurve): Vec3[] => {
+    if (e.a && e.b) return [e.a, e.b];
+    if (e.kind === 'circle' && e.center && e.radius && e.normal && e.ang0 != null && e.sweep != null) {
+      const [u, v] = basis(unit(e.normal));
+      const at = (a: number) => add(e.center!, add(scale(u, e.radius! * Math.cos(a)), scale(v, e.radius! * Math.sin(a))));
+      return [at(e.ang0), at(e.ang0 + e.sweep)];
+    }
+    return e.mid ? [e.mid] : [];
+  };
+  const close = (p: Vec3, q: Vec3) => norm(sub(p, q)) <= join;
+  const used = new Set<number>([seed]);
+  const qq = [seed];
+  while (qq.length) {
+    const i = qq.pop()!;
+    const ta = tips(all[i].e);
+    for (let j = 0; j < all.length; j++) {
+      if (used.has(j)) continue;
+      if (ta.some((p) => tips(all[j].e).some((r) => close(p, r)))) { used.add(j); qq.push(j); }
+    }
+  }
+  const slot = detectSlot([...used].map((i) => all[i].e));
+  if (!slot || slotDist(point, slot) > Math.max(edgeTol, 1.5)) return null;
+  return { id: all[seed].id, pick: slotFit(slot) };
+}
 function surfaceFit(face: CadAnalytic, at: Vec3): FitResult | null {
   const n = unit(face.normal);
   if (face.type === 'Ebene') return planeFit(face.origin, n, at);
@@ -164,6 +203,10 @@ export interface NominalFaceRef { id: number; geom: CadAnalytic | null }
  */
 export function nominalAtPointer(faces: NominalFaceRef[], hitId: number, point: Vec3, want: GeomType | 'auto', edgeTol: number): { id: number; pick: NominalPick } | null {
   const hit = faces.find((f) => f.id === hitId) ?? null;
+  if (want === 'auto' || want === 'Langloch') {
+    const across = slotAcross(faces, point, edgeTol < 0 ? 1e6 : edgeTol);
+    if (across && (want === 'Langloch' || across.pick.fit.type === 'Langloch')) return across;
+  }
   if (want === 'auto') {
     const direct = hit?.geom ? nominalFromCad(hit.geom, point, 'auto', edgeTol) : null;
     if (direct && isCurveGeom(direct.fit.type)) return { id: hitId, pick: direct };

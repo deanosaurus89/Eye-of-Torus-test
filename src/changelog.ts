@@ -7,6 +7,12 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.80.1', date: '2026-12-03', items: [
+    'Full circle and full cylinder (cone, sphere) are the defaults. Arc and Half-shell are the other choice. Adjacent unsewn half-shells join on the first click, including a flipped axis.',
+    'A circle, arc, line, slot or polyline is drawn thick only while you hover or preview it. After Create it is a normal line.',
+    'Auto and Slot mode follow a slot across faces. Pick on model for a slot is 3 points on the first end arc, then 2 on the opposite arc.',
+    'Alignment split view shows one scan mesh and a center divider. A pair can start on CAD or on the scan. N-point uses the original scan coordinates, so Solve does not apply an alignment twice. Auto tries axis flips and swaps, then a short best fit, and keeps the closest.',
+  ] },
   { version: '2026.0.80', date: '2026-12-03', items: [
     'A NURBS face is recognised as a plane, cylinder, cone, sphere or torus when its points lie on one. Smart Detect then joins every adjacent face of that surface, including unsewn halves and a flipped axis.',
     'Circles, arcs, lines, slots and polylines are drawn as a thick stroke on top of the CAD face. A partial circular edge stays an arc; Full circle closes it. Auto proposes a slot when the contour is two lines and two semicircles.',
