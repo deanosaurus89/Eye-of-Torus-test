@@ -52,21 +52,47 @@ export function signedDistances(points: Vec3[], tris: Tri[], maxDist: number): F
     const a = grid.get(k); if (a) a.push(i); else grid.set(k, [i]);
   };
   const span = (t: Tri, k: number) => [t.a[k], t.b[k], t.c[k]];
+  const box = (t: Tri) => {
+    const xs = span(t, 0), ys = span(t, 1), zs = span(t, 2);
+    return {
+      mn: [Math.min(...xs), Math.min(...ys), Math.min(...zs)] as Vec3,
+      mx: [Math.max(...xs), Math.max(...ys), Math.max(...zs)] as Vec3,
+    };
+  };
+  // A planar CAD face can be one large triangle. Index its whole box, and keep a short list
+  // of the few that are too big for the grid so a point in the middle is still measured.
+  const broad: number[] = [];
   tris.forEach((t, i) => {
     put(t.a, i); put(t.b, i); put(t.c, i);
-    const xs = span(t, 0), ys = span(t, 1), zs = span(t, 2);
-    const x0 = Math.floor(Math.min(...xs) / cell), x1 = Math.floor(Math.max(...xs) / cell);
-    const y0 = Math.floor(Math.min(...ys) / cell), y1 = Math.floor(Math.max(...ys) / cell);
-    const z0 = Math.floor(Math.min(...zs) / cell), z1 = Math.floor(Math.max(...zs) / cell);
+    const b = box(t);
+    const x0 = Math.floor(b.mn[0] / cell), x1 = Math.floor(b.mx[0] / cell);
+    const y0 = Math.floor(b.mn[1] / cell), y1 = Math.floor(b.mx[1] / cell);
+    const z0 = Math.floor(b.mn[2] / cell), z1 = Math.floor(b.mx[2] / cell);
     const cells = (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
-    if (cells > 0 && cells <= 48) for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) put([x * cell, y * cell, z * cell], i);
+    if (cells > 4096) { broad.push(i); return; }
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) put([x * cell, y * cell, z * cell], i);
   });
+  const nearBox = (p: Vec3, t: Tri) => {
+    const b = box(t);
+    let gap = 0;
+    for (let k = 0; k < 3; k++) {
+      if (p[k] < b.mn[k]) gap = Math.max(gap, b.mn[k] - p[k]);
+      else if (p[k] > b.mx[k]) gap = Math.max(gap, p[k] - b.mx[k]);
+    }
+    return gap <= maxDist;
+  };
   const max2 = maxDist * maxDist;
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
     const ix = Math.floor(p[0] / cell), iy = Math.floor(p[1] / cell), iz = Math.floor(p[2] / cell);
     let best = max2, nrm: Vec3 = [0, 0, 1], q: Vec3 = p, found = false;
     const seen = new Set<number>();
+    for (const ti of broad) {
+      if (seen.has(ti) || !nearBox(p, tris[ti])) continue;
+      seen.add(ti);
+      const hit = closestOnTri(p, tris[ti]);
+      if (hit.d2 < best) { best = hit.d2; nrm = hit.n; q = hit.q; found = true; }
+    }
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
       const bucket = grid.get(key(ix + dx, iy + dy, iz + dz));
       if (!bucket) continue;
