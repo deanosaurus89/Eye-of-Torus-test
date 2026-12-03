@@ -17,7 +17,6 @@ export function initCtxPanel(host: HTMLElement) {
   for (const ev of ['pointerdown', 'wheel', 'pointerup'] as const) el.addEventListener(ev, (e) => e.stopPropagation());
 }
 export function setCtx(slot: string, spec: CtxSpec | null) { slots.set(slot, spec); draw(); }
-export const ctxVisible = () => !!el && !el.classList.contains('hidden');
 function draw() {
   if (!el) return; const spec = ORDER.map((k) => slots.get(k)).find((s) => !!s) ?? null;
   document.body.classList.toggle('ctx-on', !!spec);

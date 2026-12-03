@@ -1,5 +1,5 @@
 // Register „Nützliche Funktionen": CAD-Flächen (STEP/IGES) anzeigen, wählen, nicht-destruktiv beschneiden und exportieren.
-import { setActions } from './actionbar';
+import { setActions } from './ctxpanel';
 import { esc } from './core/html';
 import { progressBegin, progressEnd, progressUpdate } from './progress';
 import * as THREE from 'three';
@@ -119,7 +119,6 @@ function buildFace(f: CadFace) {
 let cadOpacity = 1;
 /** Opacity of the CAD model only (1 = opaque). Independent of the polygon model. */
 export function setCadOpacity(a: number) { if (a === cadOpacity) return; cadOpacity = a; cadPaint(); }
-export function getCadOpacity() { return cadOpacity; }
 /** Face under the pointer during nominal creation (does not change the trim selection). */
 export function cadHighlight(id: number) { if (cad.hover === id) return; cad.hover = id; cadPaint(); }
 /** Remove every CAD face, trim and the worker shape. Used by New project. */

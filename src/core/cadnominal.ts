@@ -26,9 +26,6 @@ export function nearerTarget(cadDist: number | null, meshDist: number | null): '
 }
 
 const ZERO = { rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 0 };
-const surfOf: Record<string, GeomType | 'Freiformfläche'> = {
-  Ebene: 'Ebene', Zylinder: 'Zylinder', Kegel: 'Kegel', Kugel: 'Kugel', Torus: 'Torus', NURBS: 'Freiformfläche',
-};
 
 function distSeg(p: Vec3, a: Vec3, b: Vec3): number {
   const ab = sub(b, a), ap = sub(p, a), L2 = dot(ab, ab) || 1;
@@ -356,9 +353,6 @@ export function samplePositions(positions: ArrayLike<number>, max = 240): Vec3[]
   for (let i = 0; i < n; i += step) out.push([positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]]);
   return out;
 }
-
-/** Face type the nominal classifier expects for an explicit ribbon type (for status text). */
-export const CAD_SURFACE: Record<string, string> = surfOf;
 
 const ANALYTIC_SURF = new Set<string>(['Ebene', 'Zylinder', 'Kegel', 'Kugel', 'Torus']);
 

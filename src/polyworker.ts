@@ -16,7 +16,7 @@ function parDecimate(req: Extract<PolyReq, { op: 'decimate' }>, onProgress: (t: 
   const K = typeof Worker === 'undefined' || nt < PAR_MIN ? 1 : Math.max(2, Math.min(8, hc - 1, Math.ceil(nt / 40_000)));
   const o = { tol: req.tol, maxNormalDeg: req.normalDeg, featureDeg: req.featureDeg, maxEdge: req.maxEdge, minAngleDeg: req.minAngle };
   if (K === 1) return Promise.resolve(decimate(req.mesh, { ...o, onProgress, progressEvery: 5000 }));
-  const fr = new Float64Array(K), tr = new Float64Array(K); const ws: Worker[] = [];
+  const tr = new Float64Array(K); const ws: Worker[] = [];
   return decimateParallel(req.mesh, o, K, (c, j) => new Promise<DecimateResult>((res, rej) => {
     let w: Worker;
     try { w = new Worker(new URL('./polyworker.ts', import.meta.url), { type: 'module' }); }

@@ -452,9 +452,3 @@ export function angleDragStep(
   }
   return { radius, along, variant };
 }
-
-/** Radius and label fraction for a pointer that was dragged in the dimension plane. The fraction is no longer applied by a drag. */
-export function anglePlacement(geom: AngleGeom, hit: Vec3, scene = 80): { radius: number; along: number } {
-  const step = angleDragStep(geom, hit, scene, { variant: 'acute', along: geom.along });
-  return { radius: step.radius, along: geom.along };
-}

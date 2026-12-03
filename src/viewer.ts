@@ -6,7 +6,7 @@ import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-
 import type { FitResult } from './core/fit';
 import { AxisAnalysis, axisColorScale, displayPoint, nominalFoot } from './core/axisan';
 import type { SearchRegion } from './core/reextract';
-import { cross, dot, norm, scale, sub, unit, type Vec3 } from './core/linalg';
+import { cross, norm, scale, sub, unit, type Vec3 } from './core/linalg';
 import { nominalArcLocal } from './core/trim';
 import { dimLineOpacity } from './core/dim';
 import { angleVariantOf } from './core/anglevar';
@@ -371,7 +371,7 @@ export class Viewer {
       case 'torus': { const f = R.fit, q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), V(f.normal).normalize());
         for (const s of [-R.d, R.d]) add(new THREE.TorusGeometry(f.radius!, Math.max(1e-3, (f.minorRadius ?? 0) + s), 16, 64), q, V(f.center)); break; }
       case 'sphere': for (const s of [-R.d, R.d]) add(new THREE.SphereGeometry(Math.max(1e-3, R.r + s), 32, 20), undefined, V(R.c)); break;
-      case 'band': { const f = R.fit, a = V(f.normal).normalize(), q = new THREE.Quaternion().setFromUnitVectors(up, a), H = R.t1 - R.t0, mid = V(f.center).addScaledVector(a, (R.t0 + R.t1) / 2);
+      case 'band': { const f = R.fit, a = V(f.normal).normalize(), H = R.t1 - R.t0, mid = V(f.center).addScaledVector(a, (R.t0 + R.t1) / 2);
         // closed band body: extruded ring (circle) / stadium ring (slot) between contour − d and contour + d
         const r = f.radius!, hl = R.type === 'Kreis' ? 0 : f.length! / 2 - r;
         const stad = (rad: number, cw: boolean) => { const p = new THREE.Path(); if (hl <= 1e-9) p.absarc(0, 0, rad, 0, 2 * Math.PI, cw);
@@ -750,25 +750,7 @@ export class Viewer {
     const facing = Math.abs((normal[0] * vx + normal[1] * vy + normal[2] * vz) / (nl * vl));
     return dimLineOpacity(facing);
   }
-  /** Solid where the part does not cover the line; dashed where it does. */
-  private depthLine(pts: THREE.Vector3[], color: number, opacity: number): THREE.Line | null {
-    if (pts.length < 2) return null;
-    let span = 0; for (let i = 1; i < pts.length; i++) span += pts[i].distanceTo(pts[i - 1]);
-    if (span < 1e-6) return null;
-    const o = Math.max(0, Math.min(1, opacity));
-    const g = new THREE.BufferGeometry().setFromPoints(pts);
-    const solid = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: o < 0.999, opacity: o, depthTest: true, depthWrite: false }));
-    solid.renderOrder = 7; solid.raycast = () => {}; this.prims.add(solid);
-    if (this.model && o > 0.02) {
-      const hidden = new THREE.Line(g.clone(), new THREE.LineDashedMaterial({
-        color, transparent: true, opacity: Math.min(1, o * 0.9), depthTest: true, depthWrite: false, depthFunc: THREE.GreaterDepth,
-        dashSize: Math.max(this.radius / 90, span / 28), gapSize: Math.max(this.radius / 140, span / 42),
-      }));
-      hidden.computeLineDistances(); hidden.renderOrder = 6; hidden.raycast = () => {}; this.prims.add(hidden);
-    }
-    return solid;
-  }
-  /** Explicit dashes (the out-of-plane drop of a witness). Hidden-line dashes stay in depthLine. */
+  /** Explicit dashes (the out-of-plane drop of a witness). */
   private dashLine(pts: THREE.Vector3[], color: number, opacity: number) {
     if (pts.length < 2 || pts[0].distanceTo(pts[1]) < 1e-6) return;
     const span = pts[0].distanceTo(pts[1]);

@@ -429,8 +429,7 @@ export function offsetBoundary(oc: OC, sh: any, d: number, shared: any[] = [], o
   let r = sh; for (let i = 0; i < tools.length; i += batch) { if (!faces(oc, r).length) break; r = boolCut(oc, r, tools.slice(i, i + batch)); } return r;
 }
 /** tools per Boolean cut in the boundary offset (1 = one by one; measured on the CAD sample) */
-export let OFFSET_BATCH = 1;
-export const setOffsetBatch = (n: number) => { OFFSET_BATCH = Math.max(1, n); };
+const OFFSET_BATCH = 1;
 /** Senkrechte Ausdehnung entlang der Blickrichtung, damit Werkzeuge das Teil sicher durchdringen. */
 function sweepRange(oc: OC, sh: any, pts: number[][], dir: number[]) { const L = bboxDiag(oc, sh) * 2 + 10; return { L, base: pts.map((p) => add(p, dir, -L)) }; }
 function polyWire(oc: OC, pts: number[][], closed: boolean): any {

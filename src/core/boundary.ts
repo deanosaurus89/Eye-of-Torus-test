@@ -74,11 +74,6 @@ export function smoothedBoundary(f: FitResult | null, pos: ArrayLike<number>, tr
   return loops.map((L) => { const P = L.map((v) => { const p: Vec3 = [pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]]; return onto ? onto(p) : p; });
     const t = tol == null ? autoTol(P) : tol; return t > 0 ? smoothLoop(P, t, onto) : P; });
 }
-/** smooth already ordered loops (e.g. grid contours of All inside boundary) with the given tolerance */
-export function smoothLoops(loops: number[][][], tol: number, onto?: (p: Vec3) => Vec3): Vec3[][] {
-  return loops.map((L) => smoothLoop(L as Vec3[], tol, onto));
-}
-
 const P3 = (pos: ArrayLike<number>, i: number): Vec3 => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
 const centroid = (L: Vec3[]): Vec3 => {
   const c: Vec3 = [0, 0, 0];

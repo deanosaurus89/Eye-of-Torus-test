@@ -9,7 +9,6 @@ export const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const norm = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
 export const unit = (a: Vec3): Vec3 => { const l = norm(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-export const dist = (a: Vec3, b: Vec3) => norm(sub(a, b));
 
 /** Orthonormalbasis (u, v) senkrecht zu n. */
 export function basis(n: Vec3): [Vec3, Vec3] {

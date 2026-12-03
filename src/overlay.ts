@@ -119,7 +119,6 @@ export class ViewCube {
     this.hl.visible = true;
     // Fläche: großes Quadrat; Kante: schmaler Streifen; Ecke: kleines Quadrat
     const n = Math.abs(d[0]) + Math.abs(d[1]) + Math.abs(d[2]);
-    const len = n === 1 ? 1.3 : n === 2 ? 1.1 : 0.45;
     this.hl.scale.set(1, 1, 1);
     for (let k = 0; k < 3; k++) this.hl.scale.setComponent(k, d[k] ? 0.08 : n === 1 ? 1.3 : 1.1);
     if (n === 2) for (let k = 0; k < 3; k++) if (d[k]) this.hl.scale.setComponent(k, 0.45);

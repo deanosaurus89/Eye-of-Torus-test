@@ -409,7 +409,7 @@ export class MeshTopology {
   }
   growLegacy(seedTri: number, seedPoint: Vec3, o: GrowOptions, maxTris = Infinity): Uint32Array | null {
     let cnt = 0;
-    const m = this.mesh, fn = this.smooth, f = m.indices, p = m.positions;
+    const m = this.mesh, f = m.indices, p = m.positions;
     const nt = f.length / 3;
     const inR = new Uint8Array(nt);
     const cosA = Math.cos((o.maxAngleDeg * Math.PI) / 180);
@@ -417,7 +417,7 @@ export class MeshTopology {
     const r2 = o.radius > 0 ? o.radius * o.radius : Infinity;
     const sn = [this.N(seedTri)[3 * seedTri], this.N(seedTri)[3 * seedTri + 1], this.N(seedTri)[3 * seedTri + 2]];
     // Bezugskrümmung: Median der Krümmung in der Saat-Umgebung (kleines Vorwachsen nur mit Winkelkriterium)
-    const kap = this.kappa, iso = this.isotropic && !o.noCurv; let kLo = -1, kHi = Infinity;
+    const iso = this.isotropic && !o.noCurv; let kLo = -1, kHi = Infinity;
     if (iso) {
       const seen = new Set<number>([seedTri]), q = [seedTri], ks: number[] = [];
       while (q.length && ks.length < 80) {

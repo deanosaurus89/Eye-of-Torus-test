@@ -35,7 +35,6 @@ export interface Construction {
 }
 
 const R0 = { rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 0 };
-const stats = (res: number[]) => { if (!res.length) return R0; let s = 0, mn = Infinity, mx = -Infinity; for (const r of res) { s += r * r; mn = Math.min(mn, r); mx = Math.max(mx, r); } return { rms: Math.sqrt(s / res.length), form: mx - mn, maxPos: mx, maxNeg: mn, n: res.length }; };
 const P = (c: Vec3, n: Vec3 = [0, 0, 1]): FitResult => ({ type: 'Punkt', center: c, normal: n, ...R0, n: 1 });
 const canon = (d: Vec3): Vec3 => { const k = [0, 1, 2].reduce((a, b) => (Math.abs(d[b]) > Math.abs(d[a]) ? b : a), 0); return d[k] < 0 ? scale(d, -1) : d; };
 const L = (c: Vec3, d: Vec3, len = 0, extra: Partial<FitResult> = {}): FitResult => { const u = canon(unit(d)); return { type: 'Linie', center: c, normal: u, direction: u, length: len, ...R0, ...extra }; };
@@ -260,4 +259,3 @@ export function recomputeOrder(items: { id: number; refs: number[] }[]): number[
   for (const i of items) visit(i.id);
   return out;
 }
-export { stats as conStats };

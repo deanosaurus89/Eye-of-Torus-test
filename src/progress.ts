@@ -23,4 +23,3 @@ export function progressUpdate(info: ProgressInfo) {
 }
 export function progressEnd() { if (!el || !depth) return; if (--depth === 0) { el.className = 'hidden'; void t0; } }
 /** Promise mit Fortschrittsanzeige umschließen. */
-export async function withProgress<T>(name: string, p: Promise<T>): Promise<T> { progressBegin(name); try { return await p; } finally { progressEnd(); } }

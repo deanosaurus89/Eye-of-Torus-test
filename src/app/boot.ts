@@ -7,74 +7,55 @@ import { pickGesture } from '../ui/pointertap';
 
 // MessWerk 3D – Benutzeroberfläche (Ribbon oben, Baumansicht links, 3D-Szene Mitte,
 // Dialogbereich rechts, Prüfmerkmal-Liste unten; auf Telefonen als Overlays).
-import { initCtxPanel, setCtx, CtxSpec } from '../ctxpanel';
+import { initCtxPanel } from '../ctxpanel';
 
-import { initLayout, setPaneOpen, paneOpen, initPanelsMenu, showAllPanes } from '../layout';
+import { initLayout, initPanelsMenu } from '../layout';
 
-import { docsHtml } from '../docs';
 import { offlineSampleIndex } from '../offline/embed';
 
-import { provenanceOf, hardParentsOf, dependentsOf } from '../core/provenance';
 
-import { unionIndices } from '../core/region';
+import { AxisAnalysis } from '../core/axisan';
 
-import { AxisAnalysis, analyzeAxis, axisNominal } from '../core/axisan';
 
-import { sideView } from '../ui/axisview';
+import { getDec, setDec, decFor } from '../core/display';
 
-import { getDec, setDec, decFor, DEC_MIN, DEC_MAX } from '../core/display';
+import { analyticShell, analyticSphere } from '../core/trim';
 
-import { TRIM_TYPES, trimmedSurface, analyticShell, analyticSphere, CURVE_TRIM_TYPES, trimmedCurve } from '../core/trim';
 
-import { smoothedBoundary, loopSegments, rawLoops, dropSealedLoops, openingFans, selectionHoles, type SealMark } from '../core/boundary';
+import type { Island } from '../core/fillplane';
 
-import { zoneLoops } from '../core/auxzone';
-
-import type { Island, IslandChoice } from '../core/fillplane';
-
-import { normReex, lateralOf } from '../core/reextract';
-
-import { freezeBoundary, sealedFans, type FrozenBoundary, type HoleSeal } from '../core/frozen';
 
 import { installNumFields, parseNum } from '../ui/numfield';
 
-import { asNode, migrateFeatures, nodeToJSON, FEATURE_MODEL } from '../core/featuremodel';
 
-import { REEX_TYPES, bindReex, clearReexPreview, initReexUI, reexHTML, reexPreview, reexPreviewPts, setSearchDistDefault } from '../ui/reexui';
+import { clearReexPreview, initReexUI, setSearchDistDefault } from '../ui/reexui';
 
-import { REEX_DEFAULT, zoneFitAcceptable } from '../core/reextract';
 
 import { OverlayManager } from '../ui/overlays';
 
 import { initRibbonSections, installFitRibbon } from '../ui/ribbonsec';
 
-import { GENTOL_DEFAULT, GenTol, TolKind, generalTol, iso286 } from '../core/tolerances';
+import { GENTOL_DEFAULT, GenTol } from '../core/tolerances';
 
-import { FIT_CRITS, FitCrit, critSupported } from '../core/chebyshev';
 
-import { t as tt, typeName, kindName, methodName } from '../i18n';
+import { t as tt, typeName } from '../i18n';
 
-import { bindSwipeClose, bindEscClose, scrollWithin, pinLayout } from '../ui/overlay';
+import { bindSwipeClose, pinLayout } from '../ui/overlay';
 
 import { showWhatsNew, versionText, maybeShowWhatsNew } from '../changelog';
 
-import { initProgress, progressBegin, progressEnd, progressUpdate } from '../progress';
+import { initProgress, progressUpdate } from '../progress';
 
 import { Engine, PolyEngine } from '../engine';
 
 import { Viewer, Hit } from '../viewer';
 
-import { FitResult, GeomType, anchorFit, signedDistance } from '../core/fit';
+import { FitResult, GeomType } from '../core/fit';
 
-import { boundaryKind, coneDisplayShell, cylinderDisplayShell, drawsPointHighlight, zoneSrcFor } from '../core/geombound';
+import { boundaryKind, coneDisplayShell, cylinderDisplayShell, drawsPointHighlight } from '../core/geombound';
 
-import { SURFACE_HIGHLIGHT, TREE_GROUPS, attachCadAux, boundaryExclusionFor, compactStatHtml, creationLines, detectBadge, fbActionOn, featureBuilderHost, featureBuilderLayout, featureClassWord, featureTreeParts, islandDrawerStaysOpen, measuredPointByGrow, modeAfterConfirm, nominalAdvancedControls, nominalCanConfirm, nominalHighlightsFace, nominalMethodRow, orientationText, pathEnabled, resolveSide, roleWord, showPickRing, sideChoices, slotCaption, stickySide } from '../core/nominalui';
+import { nominalCanConfirm } from '../core/nominalui';
 
-import { facePatch, trimLoops, wiresForFace } from '../core/facetrim';
-
-import { canJoin, fitAsAnalytic, joinedFit, joinLoops, nominalSurface } from '../core/cadjoin';
-
-import { applyComputedNominal, controlsSeededOnCreate, editNominal, nominalIsModified, nominalOfFit, resetNominal } from '../core/nominalvalue';
 
 import { importTarget } from '../core/importpath';
 import { importAcceptAttribute, nameForFormat, sniffImport } from '../core/importkind';
@@ -85,59 +66,41 @@ import { applyAngleFrame } from '../core/dimplane';
 import { distanceComponent } from '../core/dim';
 import { angleSectors, freeArcRadius, stableSector } from '../core/dimplace';
 
-import { resolveTess, type TessTol } from '../cad/tesspolicy';
-
-import { treeMenuIds, type TreeTarget } from '../core/treemenu';
 
 import {
-  Control, ControlKind, Feature, availableControls, computeDistance, controlLabel, controlsCSV,
-  defaultTolerance, evaluate, featureCSV, DEG, FORM_NAME, AuxPlane, controlCatalog,
+  Control, Feature, controlLabel, controlsCSV, evaluate, featureCSV, FORM_NAME, AuxPlane, controlCatalog,
 } from '../core/features';
 
-import { Report, buildReport, reportCSV, reportHTML, reportTablesHTML } from '../core/report';
 
-import { evalBSpline } from '../core/curves';
+import { initCad, cadOpen, cadPickHit, cadDialog, cadActive, setCadMeshWire, cadMeshWireOn } from '../cadui';
 
-import { initCad, cad, cadOpen, cadPickHit, cadTree, cadDialog, cadActive, setCadEdges, cadEdgesOn, setCadOpacity, setCadMeshWire, cadMeshWireOn, cadHighlight, cadPaint, cadClear, cadDropFace, cadCenter } from '../cadui';
 
-import { referenceOpacity } from '../core/cadview';
+import { DatumAssoc } from '../core/datumsim';
 
-import { simulateDatums, DatumAssoc } from '../core/datumsim';
+import { DERIVES } from '../core/derive';
 
-import { DERIVES, derivesFor, runDerive } from '../core/derive';
 
-import { axisColorScale } from '../core/axisan';
+import { DATUM_LETTERS, isPattern } from '../core/datum';
 
-import { defaultDia } from '../core/median';
+import { datumText, MOD_SYM, ControlResult } from '../core/features';
 
-import type { BonusInfo } from '../core/datum';
 
-import { DATUM_COUNT, DATUM_LETTERS, buildDRF, datumKind, dirLocal, isDatumControl, toLocal, NOMINAL_MISSING, NOMINAL_UNCONFIRMED, isPattern, tedSpec, resolveBasic, TedField } from '../core/datum';
+import { idbDel, idbGet, readProject, writeProject } from '../project';
 
-import { datumText, isZoneControl, MOD_SYM, ControlResult } from '../core/features';
 
-import { statusText } from '../core/report';
+import { type Vec3, sub } from '../core/linalg';
 
-import { idbDel, idbGet, idbSet, packIndices, readProject, unpackIndex, writeProject } from '../project';
-
-import { Tour, TourStep } from '../training';
-
-import { type Vec3, sub, scale, dot, norm, add, basis, cross, unit } from '../core/linalg';
-
-import type { LabelSpec } from '../overlay';
 
 import { ICON } from '../icons';
 
-import { CONSTRUCTIONS, CON_OUTS, Construction, accepts, conByKey, constructionIsNominal, constructionSide, constructionsFor, geometryForSide, parentFit, recomputeOrder, runConstruction, slotFor } from '../core/construct';
+import { CONSTRUCTIONS, CON_OUTS } from '../core/construct';
 
-import { CSys, Axis, Frame, computeCSys, newCSys, toLocal as csLocal, dirLocal as csDir, usableAs, suggestOrigin, nextEmptyField, rotate90, smartAxis } from '../core/csys';
+import { CSys, Axis } from '../core/csys';
 
-import { NurbsParams, evalSurface, fitFreeform, insideTrim, toIGES, toJSON, toSTEP } from '../core/nurbs';
 
-import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalAtPointer, nominalFromCad, nominalOnCad, nominalReexParams, nearerTarget, samplePositions, type SideMode, type TessFace } from '../core/cadnominal';
+import { creationSide, nominalAtPointer, nominalFromCad, nominalOnCad, nearerTarget } from '../core/cadnominal';
 
-import { edgeWindowMm } from '../ui/cadpick';
-import type { FitMode, DimComp, DistMode, ConMode, AnchorMode, Mode, FitParamsUI, FeatureView, PreviewAux, Preview, V3, CurveView, PeTool, SampleInfo, AnKind, CposView, AnResult, DialogProvider, PointMark, CsField } from './types';
+import type { DimComp, FitParamsUI, FeatureView, Preview, PeTool, AnKind, CsField } from './types';
 import { MW } from './mw';
 import { state } from './state';
 
@@ -274,7 +237,6 @@ MW.syncGenTolUI();
 (MW.$('#gt-geo') as HTMLSelectElement).onchange = (e) => { MW.state.opts.genTol = { ...(MW.state.opts.genTol ?? GENTOL_DEFAULT), geo: ((e.target as HTMLSelectElement).value || null) as GenTol['geo'] }; MW.scheduleAutosave(); };
 
 MW.$('#gt-apply').onclick = () => { MW.reapplyAllTol(); MW.renderAll(); MW.scheduleAutosave(); MW.toast(tt('General tolerance applied to all controls without a typed tolerance.')); };
-
 
 
 MW.TYPES = ['auto', 'Ebene', 'Kreis', 'Zylinder', 'Langloch', 'Linie', 'Kegel', 'Kugel', 'Torus', 'Punkt', 'Freiformfläche'];
@@ -1311,7 +1273,6 @@ MW.viewer.controls.addEventListener('end', () => {
 });
 
 
-
 // ------------------------------------------------------------------ Polygonbearbeitung
 
 MW.TOL_MIN = 0.001;
@@ -1350,7 +1311,6 @@ MW.pePaintBusy = false;
 MW.pePaintErase = false;
 
 MW.peStroke = [];
-
 
 
 // ------------------------------------------------------------------ Kurvennetz (Modeler-artig)

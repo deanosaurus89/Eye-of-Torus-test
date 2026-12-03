@@ -7,7 +7,7 @@
 //  - orientation (direction only): the zone may float sideways → Ø = diameter of the smallest circle enclosing the
 //    centres projected along the nominal direction
 //  - straightness of the median line: same as orientation, but with the fitted direction.
-import { FitResult, fitCircle2D } from './fit';
+import { FitResult } from './fit';
 import { Vec3, add, basis, dot, norm, scale, sub, unit } from './linalg';
 import { buildDRF, positionNominal } from './datum';
 import { floatZone, lsqLine, medianLine, minCircle, orientNominal, orientZone, resolveOrient, straightnessMZ } from './median';

@@ -2,7 +2,6 @@
 import { Vec3, add, basis, cross, dot, eigSym3, levenbergMarquardt, norm, scale, sub, unit } from './linalg';
 
 export type GeomType = 'Ebene' | 'Kreis' | 'Zylinder' | 'Langloch' | 'Kegel' | 'Kugel' | 'Torus' | 'Punkt' | 'Linie' | 'Linienzug' | 'Freiformfläche' | 'Abstand' | 'Winkel';
-export const GEOM_TYPES: GeomType[] = ['Ebene', 'Kreis', 'Zylinder', 'Langloch', 'Kegel', 'Kugel', 'Torus', 'Punkt'];
 
 /** Gemessene (Ist-)Geometrie. */
 export interface FitResult {
@@ -517,8 +516,6 @@ function extent(p: Vec3[]) {
   for (const q of p) for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], q[i]); mx[i] = Math.max(mx[i], q[i]); }
   return norm(sub(mx, mn));
 }
-
-export { cross };
 
 /** Vorzeichenbehafteter Abstand eines Punkts zum Ausgleichselement (positiv = außerhalb Material/entlang Normale).
  *  Grundlage der Abweichungs-Farbkarte (Analyse); Linie: Abstand in der Ebene senkrecht zur Linie (Betrag). */

@@ -3,7 +3,7 @@
 // senkrecht in diese Ebene projizieren, Kreis bzw. Stadion-Kontur in der Ebene fitten; Mittelpunkt liegt in der Ebene,
 // Orientierung = Ebenennormale.
 import { FitResult, autoFit, axisFromNormals, fitCircle3D, fitLine, fitPlane, fitSlot, fitType, signedDistance } from './fit';
-import { Vec3, cross, dot, norm, scale, sub, unit } from './linalg';
+import { Vec3, cross, dot, scale, sub, unit } from './linalg';
 import { MeshData } from './mesh';
 import { GrowOptions, MeshTopology, gather } from './region';
 

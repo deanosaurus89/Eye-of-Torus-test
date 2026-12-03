@@ -8,9 +8,6 @@ export interface MeshData {
   faceAreas?: Float32Array;
 }
 
-export const vertexCount = (m: MeshData) => m.positions.length / 3;
-export const triCount = (m: MeshData) => m.indices.length / 3;
-
 /** Doppelte Knoten (z. B. aus STL) über ein Raster zusammenführen. */
 export function weld(tri: Float32Array, tol = 1e-5): { positions: Float32Array; indices: Uint32Array } {
   const n = tri.length / 3;

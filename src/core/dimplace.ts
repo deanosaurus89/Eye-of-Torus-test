@@ -416,15 +416,6 @@ export function extensionOnRay(vertex: Vec3, dir: Vec3, feature: Vec3 | null, no
   return [add(vertex, scale(u, inner)), add(vertex, scale(u, outer))];
 }
 
-/** How far past the vertex an extension must reach so a handle at `t` on this end still sits on the line. */
-export function extensionReach(radius: number, sweep: number, t: number, end: 0 | 1): number {
-  const base = Math.abs(radius) + arcOvershoot(radius);
-  const len = Math.max(Math.abs(radius) * Math.max(sweep, 0.05), 1e-3);
-  if (end === 0 && t < 0) return Math.abs(radius) + (-t) * len + arcOvershoot(radius);
-  if (end === 1 && t > 1) return Math.abs(radius) + (t - 1) * len + arcOvershoot(radius);
-  return base;
-}
-
 /**
  * Extension of one angle leg. The leg already runs from the vertex out to `legLength`.
  * The arc meets that leg at `radius`. A witness is drawn only when the arc is past the leg:

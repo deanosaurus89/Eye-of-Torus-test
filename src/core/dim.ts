@@ -85,15 +85,6 @@ export function defaultDimPlane(p1: Vec3, p2: Vec3, u: Vec3, viewNormal: Vec3, c
   return canonicalNormal(unit(cross(axis, up)));
 }
 
-/** Flip the stored normal once so the offset side initially points toward `upHint` (the camera up at creation). */
-export function orientDimNormal(n: Vec3, u: Vec3, upHint: Vec3): Vec3 {
-  let dir = sub(u, scale(n, dot(u, n)));
-  if (norm(dir) < 1e-8) return n;
-  dir = unit(dir);
-  const side = cross(n, dir);
-  return (dot(side, upHint) < 0 ? [-n[0], -n[1], -n[2]] : n) as Vec3;
-}
-
 export interface DimGeom {
   d1: Vec3; d2: Vec3; label: Vec3;
   side: Vec3; u: Vec3; normal: Vec3;

@@ -1,7 +1,7 @@
 // Ribbon sections: a panel with several sections (.rsec markers, e.g. Start › Features | Coordinate Systems | Mesh
 // editing) shows ONE section at a time, chosen with the chips at the panel's left edge – so the panel never needs
 // horizontal scrolling (desktop and phone). The choice is remembered per panel. Activating a control inside a hidden
-// section from code (e.g. a shortcut) stays possible; showRibbonSection() switches to the section of an element.
+// section from code (e.g. a shortcut) stays possible.
 const KEY = 'mw3d-rsec';
 let mem: Record<string, number> = {};
 try { mem = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* private mode */ }
@@ -26,11 +26,6 @@ export function initRibbonSections(root: ParentNode = document) {
     apply(panel, Math.min(mem[panel.dataset.tab!] ?? 0, k));
   });
 }
-/** switch to the section that contains el (if it is inside a sectioned panel) */
-export function showRibbonSection(el: Element | null) {
-  const g = el?.closest<HTMLElement>('[data-rs]'), panel = g?.closest<HTMLElement>('.panel'); if (g && panel) apply(panel, +g.dataset.rs!);
-}
-
 /** Desktop: no horizontal scrolling – while the visible panel is wider than the ribbon, switch its largest group to the
  *  compact two-row layout (small buttons, icon beside the label; tooltips unchanged). Phone layout is pure CSS (wrap). */
 export function fitRibbon() {
