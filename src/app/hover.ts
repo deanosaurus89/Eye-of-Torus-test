@@ -264,7 +264,10 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
   let loops = curveOrPoint ? undefined : MW.faceLoopsOf(face);
   let fit = nom.fit;
   if (!MW.state.opts.multi && !curveOrPoint) {
-    ids = sameSurfaceIds(cad.faces.map((f) => ({ id: f.id, geom: f.geom ?? null })), face.id, fit);
+    ids = sameSurfaceIds(cad.faces.map((f) => ({
+      id: f.id, geom: f.geom ?? null,
+      samples: (f.geom?.loops ?? []).flat().length ? (f.geom?.loops ?? []).flat() : samplePositions((f.res?.tess ?? f.tess)?.positions, 80),
+    })), face.id, fit);
     if (ids.length > 1) {
       loops = [];
       for (const id of ids) loops = joinLoops(loops, MW.faceLoopsOf(cad.faces[id]));
@@ -279,6 +282,7 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
     (fit as FitResult & { span?: number }).span = Math.max(e, 8);
   }
   const auxPlane = attachCadAux(role, fit.type, nom.aux);
+  if (fit.type === 'Kreis' && fit.arc0 != null) MW.arcBackup = { arc0: fit.arc0, arcSweep: fit.arcSweep };
   MW.state.preview = { fit, indices: new Uint32Array(0), candidates: [], method: 'Klick', role, cadFace: ids[0], cadIds: ids, cadSeed: seed, cadPoint: c.p, loops,
     aux: auxPlane ? { plane: auxPlane, indices: new Uint32Array(0), source: tt('From CAD') } : undefined };
   MW.hoverNominal = null;

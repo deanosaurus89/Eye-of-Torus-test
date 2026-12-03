@@ -12,6 +12,7 @@ import { SURFACE_HIGHLIGHT } from './core/nominalui';
 import { materialForOpacity } from './core/cadview';
 import { resolveTess, type TessTol } from './cad/tesspolicy';
 import { assignMwApp } from './app/appapi';
+import { nurbsToAnalytic } from './core/cadnominal';
 const OFFLINE_CAD_NOTE = 'CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.';
 
 class CadEngine {
@@ -54,6 +55,22 @@ export const cad = {
 };
 let X: CadCtx; const eng = new CadEngine();
 const group = new THREE.Group(); const overlay = new THREE.Group(); let meshes: THREE.Mesh[] = []; let ghosts: (THREE.Mesh | null)[] = [];
+export function cadRoot() { return group; }
+
+function recogniseNurbs(f: { type: string; detail: string; geom?: CadAnalytic | null; fitCloud?: { positions: Float32Array; normals: Float32Array } | null; tess?: Tess }) {
+  if (f.geom?.type !== 'NURBS' && f.type !== 'NURBS') return;
+  const cloud = f.fitCloud?.positions?.length ? f.fitCloud : f.tess;
+  if (!cloud?.positions?.length) return;
+  const pts: [number, number, number][] = [], nrm: [number, number, number][] = [];
+  const p = cloud.positions, n = cloud.normals;
+  for (let i = 0; i < p.length; i += 3) {
+    pts.push([p[i], p[i + 1], p[i + 2]]);
+    nrm.push(n && n.length >= p.length ? [n[i], n[i + 1], n[i + 2]] : [0, 0, 1]);
+  }
+  const g = nurbsToAnalytic(pts, nrm, f.geom?.edges ?? [], f.geom?.loops);
+  if (!g) return;
+  f.geom = g; f.type = g.type; f.detail = 'Recognised from NURBS';
+}
 const ray = new THREE.Raycaster();
 let activeClip: THREE.Plane[] = [];
 function clipMat(mat: THREE.Material | THREE.Material[] | undefined) {
@@ -244,6 +261,7 @@ export async function cadOpen(file: File) {
     const r = await eng.call<any>({ op: 'load', bytes, name: file.name, tol: savedTess() ?? undefined }, (t) => { X.status(t); if (!/face \d/i.test(t)) X.toast(t); }, [bytes.buffer]);
     for (const m of meshes) if (m) { group.remove(m); m.geometry.dispose(); } for (const g of ghosts) if (g) group.remove(g); meshes = []; ghosts = [];
     cad.name = file.name; cad.faces = r.faces.map((f: any) => ({ ...f, visible: true, res: null })); cad.sel.clear(); cad.ops = []; cad.undo = []; cad.redo = []; cad.errors = []; cad.tool = null; cad.draft = [];
+    for (const f of cad.faces) recogniseNurbs(f);
     for (const f of cad.faces) buildFace(f); cadPaint();
     if (!X.hasMesh()) { const bs = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere()); X.viewer.center.copy(bs.center); X.viewer.radius = bs.radius; X.viewer.view('iso'); }
     const types: Record<string, number> = {}; for (const f of cad.faces) types[f.type] = (types[f.type] ?? 0) + 1;

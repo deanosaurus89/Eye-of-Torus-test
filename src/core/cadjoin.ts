@@ -25,13 +25,60 @@ export function fitAsAnalytic(fit: FitResult): CadAnalytic | null {
   return null;
 }
 
-/** Faces of one cylinder, cone, sphere or torus. A click on one half includes the rest. */
-export function sameSurfaceIds(faces: { id: number; geom?: CadAnalytic | null }[], seed: number, fit: FitResult): number[] {
+export interface SurfaceFace { id: number; geom?: CadAnalytic | null; /** Boundary or tessellation samples. Adjacent unsewn faces meet here. */ samples?: Vec3[] }
+
+function faceSamples(f: SurfaceFace | undefined): Vec3[] {
+  if (!f) return [];
+  if (f.samples?.length) return f.samples;
+  const pts: Vec3[] = [];
+  for (const L of f.geom?.loops ?? []) for (const p of L) pts.push(p);
+  if (pts.length) return pts;
+  for (const e of f.geom?.edges ?? []) {
+    if (e.a) pts.push(e.a);
+    if (e.b) pts.push(e.b);
+    if (e.mid) pts.push(e.mid);
+  }
+  if (f.geom) pts.push(f.geom.origin);
+  return pts;
+}
+
+/** True when two faces touch, including an unsewn seam (no shared topological edge). */
+export function facesAdjacent(a: SurfaceFace, b: SurfaceFace, tol: number): boolean {
+  const pa = faceSamples(a), pb = faceSamples(b);
+  if (pa.length < 1 || pb.length < 1) return false;
+  const box = (p: Vec3[]) => {
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const q of p) for (let k = 0; k < 3; k++) { if (q[k] < mn[k]) mn[k] = q[k]; if (q[k] > mx[k]) mx[k] = q[k]; }
+    return { mn, mx };
+  };
+  const A = box(pa), B = box(pb);
+  for (let k = 0; k < 3; k++) if (A.mx[k] + tol < B.mn[k] || B.mx[k] + tol < A.mn[k]) return false;
+  const sa = Math.max(1, Math.floor(pa.length / 48)), sb = Math.max(1, Math.floor(pb.length / 48)), t2 = tol * tol;
+  for (let i = 0; i < pa.length; i += sa) for (let j = 0; j < pb.length; j += sb) {
+    const d = pa[i], e = pb[j];
+    const dx = d[0] - e[0], dy = d[1] - e[1], dz = d[2] - e[2];
+    if (dx * dx + dy * dy + dz * dz <= t2) return true;
+  }
+  return false;
+}
+
+/** Faces of one cylinder, cone, sphere or torus. A click includes every adjacent face of that surface, sewn or not. */
+export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResult): number[] {
   const ids = [seed];
   if (fit.type !== 'Zylinder' && fit.type !== 'Kegel' && fit.type !== 'Kugel' && fit.type !== 'Torus') return ids;
-  for (const f of faces) {
-    if (f.id === seed || !f.geom) continue;
-    if (canJoin(fit, f.geom)) ids.push(f.id);
+  const tol = Math.max(1.2, 0.04 * (fit.radius || 8));
+  const used = new Set<number>([seed]);
+  const q = [seed];
+  while (q.length) {
+    const id = q.pop()!;
+    const a = faces.find((f) => f.id === id);
+    if (!a) continue;
+    for (const f of faces) {
+      if (used.has(f.id) || !f.geom) continue;
+      if (!canJoin(fit, f.geom, tol)) continue;
+      if (!facesAdjacent(a, f, tol)) continue;
+      used.add(f.id); ids.push(f.id); q.push(f.id);
+    }
   }
   return ids;
 }

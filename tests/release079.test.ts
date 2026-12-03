@@ -36,10 +36,15 @@ describe('slot and polyline picks', () => {
 describe('same analytic surface', () => {
   it('a click on one cylinder half includes the coaxial half and not a second bore', () => {
     const fit = { type: 'Zylinder', center: [0, 0, 10], normal: [0, 0, 1], radius: 8, length: 10, ...Z } as FitResult;
-    const wall = (id: number, origin: Vec3, radius = 8): { id: number; geom: CadAnalytic } => ({
-      id, geom: { type: 'Zylinder', origin, normal: [0, 0, 1], radius, edges: [] },
+    const seam: Vec3[] = [[8, 0, 10], [0, 8, 10], [-8, 0, 10]];
+    const wall = (id: number, origin: Vec3, samples: Vec3[], radius = 8) => ({
+      id, samples, geom: { type: 'Zylinder' as const, origin, normal: [0, 0, 1] as Vec3, radius, edges: [] },
     });
-    const ids = sameSurfaceIds([wall(1, [0, 0, 5]), wall(2, [0, 0, 15]), wall(3, [40, 0, 10])], 1, fit);
+    const ids = sameSurfaceIds([
+      wall(1, [0, 0, 5], [...seam, [8, 0, 2]]),
+      wall(2, [0, 0, 15], [...seam, [8, 0, 18]]),
+      wall(3, [40, 0, 10], [[48, 0, 10], [40, 8, 10]]),
+    ], 1, fit);
     expect(ids.slice().sort((a, b) => a - b)).toEqual([1, 2]);
   });
 });

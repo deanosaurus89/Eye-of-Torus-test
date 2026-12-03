@@ -154,13 +154,10 @@
     <div class="panel hidden" data-tab="align">
       <div class="rsec" data-phone title="Alignment"><span>Alignment</span></div>
       <div class="group"><div class="btns">
-        <button class="big" id="btn-align-points" title="Pick at least 3 point pairs. Mesh vertices snap, CAD snaps. A rigid fit (Kabsch) is stored as an alignment."><span class="ico">⌖</span>N-point</button>
-        <button class="big" id="btn-align-icp" title="Best-fit the mesh onto the CAD triangles (point-to-plane). Outliers beyond the max distance are ignored."><span class="ico">◎</span>Best-fit</button>
-        <button class="big" id="btn-align-321" title="3-2-1: primary plane or axis, secondary line or plane, tertiary point. Each step locks degrees of freedom."><span class="ico">⊥</span>3-2-1</button>
-        <button class="big" id="btn-align-feat" title="Least-squares of several actual/nominal pairs (centers and axes). Residuals are listed per pair."><span class="ico">∑</span>Feature fit</button>
+        <button class="big" id="btn-align-open" title="Open Alignment: pre-align the scan to the CAD model, then best-fit. N-point uses two views."><span class="ico">⌖</span>Alignment</button>
         <button class="big" id="btn-align-orig" title="Show the mesh as imported. The identity alignment. Measured features move back with the mesh."><span class="ico">↺</span>Original</button>
       </div><div class="glabel">Alignment <span class="beta">Beta</span></div></div>
-      <p class="note" style="max-width:28em;padding:6px 8px">Beta. One alignment is a 4×4 transform of the polygon mesh. Measured features move with the mesh. The CAD model stays put. N-point needs 3 or more pairs. Best-fit uses the CAD triangles. 3-2-1 and Feature fit use features you already created.</p>
+      <p class="note" style="max-width:28em;padding:6px 8px">Beta. Alignment opens one dialog: pre-align with N-point (two views) or Auto, then best-fit. Measured features move with the scan. Original puts the scan back.</p>
     </div>
     <div class="panel hidden" data-tab="ansicht">
       <div class="rsec" data-phone title="Views"><span>Views</span></div>

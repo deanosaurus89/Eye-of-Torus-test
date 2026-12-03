@@ -85,7 +85,7 @@ function faceCurves(oc: OC, f: any): CadCurve[] {
         }
         const cls = classifyCurvePoints(samples);
         if (cls?.kind === 'line' && cls.a && cls.b) out.push({ kind: 'line', mid, length: length || cls.length, a: cls.a, b: cls.b });
-        else if (cls?.kind === 'circle' && cls.center && cls.normal && cls.radius != null) out.push({ kind: 'circle', mid, length: length || cls.length, center: cls.center, normal: cls.normal, radius: cls.radius });
+        else if (cls?.kind === 'circle' && cls.center && cls.normal && cls.radius != null) out.push({ kind: 'circle', mid, length: length || cls.length, center: cls.center, normal: cls.normal, radius: cls.radius, ang0: cls.ang0, sweep: cls.sweep });
         else out.push({ kind: 'other', mid, length });
       }
     } finally { c.delete?.(); }

@@ -43,6 +43,15 @@ export function distCircle(p: Vec3, c: Vec3, n: Vec3, r: number): number {
 
 export interface SlotGeom { center: Vec3; normal: Vec3; direction: Vec3; radius: number; length: number; width: number }
 
+/** A slot end is a semicircle: stored sweep near π, or a curve whose length is about πr. */
+function semicircle(e: CadCurve): boolean {
+  const r = e.radius ?? 0;
+  if (!(r > 0)) return false;
+  if (e.sweep != null) return Math.abs(e.sweep - Math.PI) < 0.5;
+  const len = e.length ?? 0;
+  return len > 0.65 * Math.PI * r && len < 1.35 * Math.PI * r;
+}
+
 /** Stadium from two equal arcs and two parallel straight edges of one face (a slot contour). */
 export function detectSlot(edges: CadCurve[]): SlotGeom | null {
   const lines = edges.filter((e) => e.kind === 'line' && e.a && e.b);
@@ -57,6 +66,7 @@ export function detectSlot(edges: CadCurve[]): SlotGeom | null {
     if (Math.abs(dot(d, n)) > Math.max(0.3, 0.02 * r)) continue;
     const sep = norm(sub(d, scale(n, dot(d, n))));
     if (sep < Math.max(0.5, 0.25 * r)) continue;
+    if (!semicircle(A) || !semicircle(B)) continue;
     const dir = unit(sub(d, scale(n, dot(d, n))));
     const parallel = lines.filter((L) => Math.abs(Math.abs(dot(unit(sub(L.b!, L.a!)), dir)) - 1) < 0.08);
     if (parallel.length < 2) continue;
@@ -201,7 +211,7 @@ export function nominalFromCad(face: CadAnalytic, point: Vec3, want: GeomType | 
   if (want === 'auto') {
     const edge = !seamOnly && ((slot && slotD <= edgeTol) || (best && bestD <= edgeTol) || (line.e && line.d <= edgeTol));
     if (edge) {
-      if (slot && slotD <= edgeTol && slotD <= bestD + 1e-6 && slotD <= line.d + 1e-6) return slotFit(slot);
+      if (slot && slotD <= edgeTol && slotD <= bestD + 0.5 && slotD <= line.d + 0.5) return slotFit(slot);
       if (best && bestD <= edgeTol && bestD <= line.d + 1e-6) return circleFit(best);
       if (line.e && line.d <= edgeTol) return lineFit(line.e);
       return null;
@@ -362,6 +372,25 @@ function stripFit(f: FitResult): FitResult {
  * Auto never returns freeform: a face that is not one of those surfaces is null.
  * An explicit Freeform type is handled by the caller, not here.
  */
+/** A NURBS / unsewn IGES face becomes a plane, cylinder, cone, sphere or torus when its samples lie on one. */
+export function nurbsToAnalytic(points: Vec3[], normals: Vec3[], edges: CadCurve[] = [], loops?: Vec3[][]): CadAnalytic | null {
+  const pick = analyticFromSamples(points, normals, 'auto');
+  if (!pick || !ANALYTIC_SURF.has(pick.fit.type)) return null;
+  const f = pick.fit;
+  const base: CadAnalytic = { type: 'Ebene', origin: f.center, normal: unit(f.normal), edges, loops };
+  if (f.type === 'Ebene') return base;
+  if (f.type === 'Zylinder' && f.radius) {
+    const L = Math.max(f.length ?? f.radius, 1e-3) / 2;
+    return { ...base, type: 'Zylinder', radius: f.radius, t0: -L, t1: L };
+  }
+  if (f.type === 'Kegel' && f.apex && f.halfAngle != null) {
+    return { ...base, type: 'Kegel', origin: f.apex, apex: f.apex, halfAngle: f.halfAngle, radius: f.radius, t0: 0, t1: f.length };
+  }
+  if (f.type === 'Kugel' && f.radius) return { ...base, type: 'Kugel', radius: f.radius };
+  if (f.type === 'Torus' && f.radius && f.minorRadius != null) return { ...base, type: 'Torus', radius: f.radius, minor: f.minorRadius };
+  return null;
+}
+
 export function analyticFromSamples(points: Vec3[], normals: Vec3[], want: GeomType | 'auto'): NominalPick | null {
   if (want === 'Freiformfläche' || want === 'Punkt' || want === 'Linie' || want === 'Kreis' || want === 'Langloch' || want === 'Linienzug') return null;
   if (points.length < 6) return null;

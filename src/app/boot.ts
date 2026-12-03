@@ -409,10 +409,7 @@ MW.csSelected = () => MW.state.csSel != null && MW.state.csSel !== 0 && MW.state
 MW.$('#btn-toggle-prims').onclick = () => { MW.state.showPrims = !MW.state.showPrims; MW.renderScene(); MW.renderRibbon(); MW.syncViewToggles(); };
 
 MW.$('#btn-toggle-wire').onclick = () => MW.toggleWire();
-MW.$('#btn-align-points').onclick = () => MW.beginAlign('points');
-MW.$('#btn-align-icp').onclick = () => MW.beginAlign('icp');
-MW.$('#btn-align-321').onclick = () => MW.beginAlign('frame');
-MW.$('#btn-align-feat').onclick = () => MW.beginAlign('features');
+MW.$('#btn-align-open').onclick = () => MW.openAlign();
 MW.$('#btn-align-orig').onclick = () => { void MW.activateAlign(0); };
 
 MW.$('#btn-toggle-curves').onclick = () => MW.toggleCurves();

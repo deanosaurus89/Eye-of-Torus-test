@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.80', date: '2026-12-03', items: [
+    'A NURBS face is recognised as a plane, cylinder, cone, sphere or torus when its points lie on one. Smart Detect then joins every adjacent face of that surface, including unsewn halves and a flipped axis.',
+    'Circles, arcs, lines, slots and polylines are drawn as a thick stroke on top of the CAD face. A partial circular edge stays an arc; Full circle closes it. Auto proposes a slot when the contour is two lines and two semicircles.',
+    'Alignment (Beta) is one dialog: N-point in two independent views, Auto pre-alignment, then best fit. Solve reports the RMS and moves the scan. Original and undo put it back.',
+  ] },
   { version: '2026.0.79', date: '2026-12-02', items: [
     'Pick on model is hidden in Auto and for Freeform. Slot and Polyline have it: a slot is two points on each straight side plus one point on each end, a polyline is vertices in order and Create finishes it. The Create row wraps so Region stays clickable.',
     'Smart Detect on a cylinder, cone, sphere or torus includes every CAD face of the same surface. In Auto, a curve or edge near the pointer wins over the face. View can draw the CAD triangle mesh; it is off by default.',

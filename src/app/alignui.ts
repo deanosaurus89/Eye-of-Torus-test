@@ -1,10 +1,11 @@
 // Alignment (Beta): one 4×4 moves the polygon mesh and every measured feature. The CAD model stays put.
-import { eye, featureBestFit, frame321, icpPointToPlane, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
+import { eye, featureBestFit, frame321, icpPointToPlane, invertRigid, kabsch, mul, pcaPrealign, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
 import { snapToCadEdges } from '../core/cadsnap';
 import { nearestTriangleVertex } from '../core/vertsnap';
 import type { Vec3 } from '../core/linalg';
-import { norm } from '../core/linalg';
-import { cad, cadPickHit } from '../cadui';
+import { norm, sub } from '../core/linalg';
+import { cad, cadPickHit, cadRoot } from '../cadui';
+import { splitClose, splitHoldScan, splitOn, splitOpen, splitPick, splitTags } from './splitscene';
 import { t as tt } from '../i18n';
 import { mwApp } from './appapi';
 import { MW } from './mw';
@@ -14,13 +15,18 @@ interface AlignRec {
   name: string;
   /** Absolute pose of the mesh relative to the imported mesh. */
   matrix: number[];
-  kind: 'points' | 'icp' | 'frame' | 'features';
+  kind: 'points' | 'icp' | 'frame' | 'features' | 'pca';
   note: string;
 }
 
+interface Pair { mesh: Vec3; cad: Vec3; done?: boolean }
+
 interface AlignMode {
-  kind: 'points' | 'icp' | 'frame' | 'features';
-  pairs: { mesh: Vec3; cad: Vec3 }[];
+  kind: 'hub';
+  pre: 'none' | 'points';
+  geo: 'none' | 'frame' | 'features';
+  pairs: Pair[];
+  removed: Pair[];
   wait: 'mesh' | 'cad';
   maxDist: number;
   iters: number;
@@ -42,6 +48,7 @@ if (api) {
 }
 
 MW.resetAlign = function resetAlign() {
+  splitClose();
   MW.alignments = [];
   MW.activeAlign = 0;
   MW.alignPose = eye();
@@ -82,6 +89,7 @@ async function moveMesh(delta: Mat4) {
   }
   const r = await MW.engine.call<any>({ op: 'loadRaw', name: MW.state.data.name, positions: pos, indices: live.indices.slice() });
   MW.viewer.setModel(r.positions, r.indices, r.normals, true);
+  splitHoldScan();
 }
 
 /** Apply `delta` to the live mesh and measured features. Caller already took the undo snapshot. */
@@ -125,6 +133,7 @@ MW.deleteAlign = async function deleteAlign(id: number) {
 };
 
 async function storeAlign(name: string, delta: Mat4, kind: AlignRec['kind'], note: string) {
+  if (MW.alignMode) MW.alignMode.last = note;
   MW.checkpoint(tt('Alignment {0}', name), true);
   const rec: AlignRec = { id: MW.nextAlign++, name, matrix: mul(delta, MW.alignPose), kind, note };
   MW.alignments.push(rec);
@@ -135,25 +144,59 @@ async function storeAlign(name: string, delta: Mat4, kind: AlignRec['kind'], not
   MW.status(note);
 }
 
-function blankMode(kind: AlignMode['kind']): AlignMode {
+function blankMode(): AlignMode {
   const diag = MW.state.data?.diag ?? 100;
   return {
-    kind, pairs: [], wait: 'mesh', maxDist: Math.max(1, +(diag * 0.02).toFixed(2)), iters: 20,
+    kind: 'hub', pre: 'none', geo: 'none', pairs: [], removed: [], wait: 'mesh',
+    maxDist: Math.max(1, +(diag * 0.02).toFixed(2)), iters: 20,
     lock: { tx: false, ty: false, tz: false, rx: false, ry: false, rz: false },
     priA: 0, priN: 0, secA: 0, secN: 0, terA: 0, terN: 0, featIds: [], last: '',
   };
 }
 
-MW.beginAlign = function beginAlign(kind: AlignMode['kind']) {
+function refreshTags() {
+  const m = MW.alignMode as AlignMode | null;
+  if (!m || !splitOn()) return;
+  splitTags(m.pairs.filter((p) => p.done).map((p) => p.cad), m.pairs.map((p) => p.mesh));
+}
+
+MW.openAlign = function openAlign() {
   if (!MW.state.data) { MW.toast(tt('Import a polygon model first.')); return; }
-  if ((kind === 'points' || kind === 'icp') && !cad.faces.some((f) => !f.dropped)) { MW.toast(tt('Import a CAD model first.')); return; }
   MW.state.mode = null;
-  MW.alignMode = blankMode(kind);
+  if (!MW.alignMode) MW.alignMode = blankMode();
   MW.renderAll();
-  MW.status(kind === 'points' ? tt('Pick a mesh vertex, then the matching CAD point. At least 3 pairs.') : tt('Alignment (Beta).'));
+  MW.status(tt('Alignment (Beta). Pre-align, then best-fit the scan onto the CAD model.'));
+};
+
+MW.beginAlign = function beginAlign(kind?: string) {
+  MW.openAlign();
+  if (kind === 'points') MW.startPointAlign();
+  else if (kind === 'icp') void MW.runIcp();
+  else if (kind === 'frame') { if (MW.alignMode) MW.alignMode.geo = 'frame'; MW.renderDialog(); }
+  else if (kind === 'features') { if (MW.alignMode) MW.alignMode.geo = 'features'; MW.renderDialog(); }
+};
+
+MW.startPointAlign = function startPointAlign() {
+  if (!MW.state.data) { MW.toast(tt('Import a polygon model first.')); return; }
+  if (!cad.faces.some((f) => !f.dropped)) { MW.toast(tt('Import a CAD model first.')); return; }
+  if (!MW.alignMode) MW.alignMode = blankMode();
+  MW.alignMode.pre = 'points';
+  MW.state.mode = null;
+  splitOpen(MW.viewer, cadRoot(), (pane, x, y) => MW.splitPick(pane, x, y));
+  refreshTags();
+  MW.renderAll();
+  MW.status(tt('N-point: click the scan, then the matching point on the CAD model. At least 3 pairs, then Solve.'));
+};
+
+MW.stopPointAlign = function stopPointAlign() {
+  if (MW.alignMode) MW.alignMode.pre = 'none';
+  splitClose();
+  MW.viewer?.showSnap?.(null);
+  MW.renderAll();
 };
 
 MW.cancelAlign = function cancelAlign() {
+  splitClose();
   MW.alignMode = null;
   MW.viewer?.showSnap?.(null);
   MW.renderAll();
@@ -179,36 +222,80 @@ function cadSnap(x: number, y: number, touch: boolean): Vec3 | null {
 
 MW.alignHover = function alignHover(x: number, y: number) {
   const m = MW.alignMode as AlignMode | null;
-  if (!m || m.kind !== 'points') { MW.viewer.showSnap(null); return; }
+  if (!m || m.pre !== 'points' || splitOn()) { MW.viewer.showSnap(null); return; }
   const p = m.wait === 'mesh' ? meshSnap(x, y) : cadSnap(x, y, false);
   MW.viewer.showSnap(p);
 };
 
+function pushMeshPoint(p: Vec3) {
+  const m = MW.alignMode as AlignMode;
+  m.pairs.push({ mesh: p, cad: p, done: false });
+  m.wait = 'cad';
+  m.removed = [];
+  refreshTags();
+  MW.status(tt('Pair {0}: now pick the matching CAD point.', m.pairs.length));
+  MW.renderDialog();
+}
+
+function pushCadPoint(p: Vec3) {
+  const m = MW.alignMode as AlignMode;
+  const last = m.pairs[m.pairs.length - 1];
+  if (!last || last.done) { MW.status(tt('Pick a scan vertex first.')); return; }
+  last.cad = p; last.done = true; m.wait = 'mesh';
+  refreshTags();
+  const n = m.pairs.filter((q) => q.done).length;
+  MW.status(n >= 3 ? tt('{0} pairs. Solve, or pick another scan vertex.', n) : tt('{0} of 3 pairs. Pick the next scan vertex.', n));
+  MW.renderDialog();
+}
+
+MW.splitPick = function splitPickAt(pane: 'cad' | 'scan', x: number, y: number) {
+  const m = MW.alignMode as AlignMode | null;
+  if (!m || m.pre !== 'points') return;
+  const p = splitPick(pane, x, y);
+  if (!p) { MW.status(pane === 'scan' ? tt('No mesh vertex under the pointer.') : tt('No CAD point under the pointer.')); return; }
+  if (pane === 'scan') pushMeshPoint(p);
+  else pushCadPoint(p);
+};
+
 MW.alignClick = function alignClick(x: number, y: number, touch: boolean) {
   const m = MW.alignMode as AlignMode | null;
-  if (!m || m.kind !== 'points') return;
+  if (!m || m.pre !== 'points' || splitOn()) return;
   if (m.wait === 'mesh') {
     const p = meshSnap(x, y);
     if (!p) { MW.status(tt('No mesh vertex under the pointer.')); return; }
-    m.pairs.push({ mesh: p, cad: p });
-    m.wait = 'cad';
-    MW.status(tt('Pair {0}: now pick the CAD point.', m.pairs.length));
+    pushMeshPoint(p);
   } else {
     const p = cadSnap(x, y, touch);
     if (!p) { MW.status(tt('No CAD point under the pointer.')); return; }
-    m.pairs[m.pairs.length - 1].cad = p;
-    m.wait = 'mesh';
-    MW.status(tt('{0} pairs. Pick the next mesh vertex, or Solve.', m.pairs.length));
+    pushCadPoint(p);
   }
-  MW.renderDialog();
 };
 
-MW.alignFromPairs = async function alignFromPairs(pairs: { mesh: Vec3; cad: Vec3 }[]) {
-  if (pairs.length < 3) throw new Error('At least 3 pairs');
-  const delta = kabsch(pairs.map((p) => p.mesh), pairs.map((p) => p.cad));
-  const err = pairs.map((p) => norm([transformPoint(delta, p.mesh)[0] - p.cad[0], transformPoint(delta, p.mesh)[1] - p.cad[1], transformPoint(delta, p.mesh)[2] - p.cad[2]]));
+function collinear(pts: Vec3[]): boolean {
+  if (pts.length < 3) return true;
+  const c = pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1], s[2] + p[2]] as Vec3, [0, 0, 0] as Vec3).map((v) => v / pts.length) as Vec3;
+  let dir: Vec3 | null = null;
+  for (const p of pts) {
+    const d = sub(p, c);
+    const L = norm(d);
+    if (L < 1e-4) continue;
+    const u = d.map((v) => v / L) as Vec3;
+    if (!dir) { dir = u; continue; }
+    const cr: Vec3 = [dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2], dir[0] * u[1] - dir[1] * u[0]];
+    if (norm(cr) > 0.05) return false;
+  }
+  return true;
+}
+
+MW.alignFromPairs = async function alignFromPairs(pairs: Pair[]) {
+  const ready = (pairs ?? []).filter((p) => p?.mesh && p?.cad && p.done !== false);
+  if (ready.length < 3) throw new Error('At least 3 point pairs');
+  if (collinear(ready.map((p) => p.mesh)) || collinear(ready.map((p) => p.cad))) throw new Error('These points lie on a straight line. Pick points that are not collinear.');
+  const delta = kabsch(ready.map((p) => p.mesh), ready.map((p) => p.cad));
+  if (!delta.every((n) => Number.isFinite(n))) throw new Error('These points do not define a rigid move.');
+  const err = ready.map((p) => norm(sub(transformPoint(delta, p.mesh), p.cad)));
   const rms = Math.sqrt(err.reduce((s, e) => s + e * e, 0) / err.length);
-  await storeAlign(tt('N-point {0}', MW.nextAlign), delta, 'points', tt('N-point: {0} pairs, RMS {1} mm.', pairs.length, rms.toFixed(3)));
+  await storeAlign(tt('N-point {0}', MW.nextAlign), delta, 'points', tt('N-point: {0} pairs, RMS {1} mm.', ready.length, rms.toFixed(3)));
 };
 
 function cloudOfMesh(): Vec3[] {
@@ -249,7 +336,8 @@ function cloudOfCad(): { p: Vec3; n: Vec3 }[] {
 }
 
 MW.runIcp = async function runIcp() {
-  const m = MW.alignMode as AlignMode;
+  const m = MW.alignMode as AlignMode | null;
+  if (!m) return;
   const src = cloudOfMesh();
   const tgt = cloudOfCad();
   if (src.length < 10 || tgt.length < 10) { MW.toast(tt('Need a mesh and a CAD model.')); return; }
@@ -265,6 +353,27 @@ MW.runIcp = async function runIcp() {
   }
   const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} points.', last.rms.toFixed(3), last.max.toFixed(3), last.n);
   await storeAlign(tt('Best-fit {0}', MW.nextAlign), pose, 'icp', note);
+};
+
+MW.runPca = async function runPca() {
+  if (!MW.state.data) { MW.toast(tt('Import a polygon model first.')); return; }
+  if (!cad.faces.some((f) => !f.dropped)) { MW.toast(tt('Import a CAD model first.')); return; }
+  const src = cloudOfMesh();
+  const dst = cloudOfCad().map((t) => t.p);
+  if (src.length < 10 || dst.length < 10) { MW.toast(tt('Need a mesh and a CAD model.')); return; }
+  MW.status(tt('Auto pre-alignment…'));
+  const delta = pcaPrealign(src, dst);
+  let acc = 0;
+  const step = Math.max(1, Math.floor(src.length / 40));
+  let n = 0;
+  for (let i = 0; i < src.length; i += step) {
+    const q = transformPoint(delta, src[i]);
+    let bd = 1e18;
+    for (const d of dst) { const e = (q[0] - d[0]) ** 2 + (q[1] - d[1]) ** 2 + (q[2] - d[2]) ** 2; if (e < bd) bd = e; }
+    acc += bd; n++;
+  }
+  const rms = Math.sqrt(acc / Math.max(1, n));
+  await storeAlign(tt('Auto {0}', MW.nextAlign), delta, 'pca', tt('Auto pre-alignment: RMS {0} mm.', rms.toFixed(3)));
 };
 
 function elOf(fit: any, role: 'pri' | 'sec' | 'ter'): FrameEl | null {
@@ -335,49 +444,89 @@ function featOptions(pred: (f: any) => boolean, selected: number) {
 
 MW.renderAlignDialog = function renderAlignDialog(d: HTMLElement) {
   const m = MW.alignMode as AlignMode;
-  const pairs = m.kind === 'points' ? `<p>${tt('Pairs')}: <b>${m.pairs.length}</b> · ${m.wait === 'mesh' ? tt('next: mesh vertex') : tt('next: CAD point')}</p>
-    <div class="row"><button class="btn" data-undo ${m.pairs.length ? '' : 'disabled'}>${tt('Remove last')}</button>
-    <button class="btn primary" data-solve ${m.pairs.length >= 3 && m.wait === 'mesh' ? '' : 'disabled'}>${tt('Solve')}</button></div>` : '';
-  const icp = m.kind === 'icp' ? `<div class="row"><label>${tt('Max distance')}<input data-k="maxDist" value="${m.maxDist}"></label>
-    <label>${tt('Iterations')}<input data-k="iters" value="${m.iters}"></label></div>
-    <p>${tt('Lock')}</p>
-    <div class="seg">${(['tx', 'ty', 'tz', 'rx', 'ry', 'rz'] as const).map((k) => `<button data-lock="${k}" class="${m.lock[k] ? 'on' : ''}">${k}</button>`).join('')}</div>
-    <div class="row"><button class="btn primary" data-icp>${tt('Run best-fit')}</button></div>` : '';
+  const done = m.pairs.filter((p) => p.done).length;
+  const pairRows = m.pairs.map((p, i) => `<div class="row"><span>${i + 1}</span><span>${p.done ? tt('scan + CAD') : tt('scan, waiting for CAD')}</span><button type="button" data-delp="${i}">${tt('Delete')}</button></div>`).join('');
+  const points = m.pre === 'points' ? `<p>${tt('Split view: the left viewport is the CAD model, the right is the scan. Orbit each one on its own. Click a numbered pair on both, at least 3.')}</p>
+    <p>${tt('Pairs')}: <b>${done}</b> · ${m.wait === 'cad' ? tt('next: CAD point') : tt('next: scan vertex')}</p>
+    ${pairRows}
+    <div class="row"><button type="button" class="btn" data-undo ${m.pairs.length ? '' : 'disabled'}>${tt('Remove last')}</button>
+    <button type="button" class="btn" data-redo ${m.removed.length ? '' : 'disabled'}>${tt('Redo pair')}</button>
+    <button type="button" class="btn primary" data-solve ${done >= 3 ? '' : 'disabled'}>${tt('Solve')}</button></div>` : '';
   const has = (side: 'ist' | 'soll', types: string[]) => (f: any) => types.includes(side === 'ist' ? f.ist?.fit?.type : f.soll?.fit?.type);
-  const frame = m.kind === 'frame' ? `<p>${tt('Actual is the measured feature. Nominal is the CAD feature. Primary plane or axis, then secondary, then tertiary.')}</p>
-    <div class="kv">
+  const frame = m.geo === 'frame' ? `<div class="kv">
       <div>${tt('Primary')}</div><div><select data-f="priA">${featOptions(has('ist', ['Ebene', 'Zylinder', 'Kegel']), m.priA)}</select> <select data-f="priN">${featOptions(has('soll', ['Ebene', 'Zylinder', 'Kegel']), m.priN)}</select></div>
       <div>${tt('Secondary')}</div><div><select data-f="secA">${featOptions(has('ist', ['Linie', 'Ebene', 'Zylinder', 'Kegel']), m.secA)}</select> <select data-f="secN">${featOptions(has('soll', ['Linie', 'Ebene', 'Zylinder', 'Kegel']), m.secN)}</select></div>
       <div>${tt('Tertiary')}</div><div><select data-f="terA">${featOptions(has('ist', ['Punkt', 'Kreis', 'Kugel', 'Ebene']), m.terA)}</select> <select data-f="terN">${featOptions(has('soll', ['Punkt', 'Kreis', 'Kugel', 'Ebene']), m.terN)}</select></div>
-    </div>
-    <div class="row"><button class="btn primary" data-frame>${tt('Apply 3-2-1')}</button></div>` : '';
+    </div><div class="row"><button type="button" class="btn primary" data-frame>${tt('Apply 3-2-1')}</button></div>` : '';
   const both = MW.state.features.filter((f) => f.ist?.fit && f.soll?.fit);
-  const feat = m.kind === 'features' ? `<p>${tt('Features with both a measured and a nominal geometry. At least 3.')}</p>
+  const feat = m.geo === 'features' ? `<p>${tt('Tick at least 3 features that have both a measured and a nominal geometry.')}</p>
     ${both.map((f) => `<label><input type="checkbox" data-id="${f.id}" ${m.featIds.includes(f.id) ? 'checked' : ''}> ${MW.esc(f.name)}</label>`).join('<br>')}
-    <div class="row"><button class="btn primary" data-feat ${both.length >= 3 ? '' : 'disabled'}>${tt('Feature best-fit')}</button></div>
-    ${m.last ? `<p>${m.last}</p>` : ''}` : '';
-  d.innerHTML = `<h3>${tt('Alignment')} <span class="beta">Beta</span></h3><p class="note">${tt('The mesh and every measured feature move. The CAD model stays.')}</p>${pairs}${icp}${frame}${feat}
-    <div class="row"><button class="btn" data-cancel>${tt('Close')}</button></div>`;
+    <div class="row"><button type="button" class="btn primary" data-feat ${both.length >= 3 ? '' : 'disabled'}>${tt('Feature best-fit')}</button></div>` : '';
+  d.innerHTML = `<h3>${tt('Alignment')} <span class="beta">Beta</span></h3>
+    <p class="note">${tt('Best fit moves the scan onto the CAD model. Measured features move with the scan. The CAD model stays.')}</p>
+    <h4>${tt('Step 1 — Pre-alignment')}</h4>
+    <div class="seg"><button type="button" data-pre="points" class="${m.pre === 'points' ? 'on' : ''}">${tt('N-Point')}</button><button type="button" data-pre="auto">${tt('Auto')}</button></div>
+    ${points}
+    <h4>${tt('Step 2 — Best fit')}</h4>
+    <p class="note">${tt('Point-to-plane from the current pose. Outliers past the max distance are ignored.')}</p>
+    <div class="row"><label>${tt('Max distance')}<input data-k="maxDist" value="${m.maxDist}"></label><label>${tt('Iterations')}<input data-k="iters" value="${m.iters}"></label></div>
+    <div class="seg">${(['tx', 'ty', 'tz', 'rx', 'ry', 'rz'] as const).map((k) => `<button type="button" data-lock="${k}" class="${m.lock[k] ? 'on' : ''}">${k}</button>`).join('')}</div>
+    <div class="row"><button type="button" class="btn primary" data-icp>${tt('Run best fit')}</button></div>
+    <h4>${tt('Geometry to geometry')}</h4>
+    <div class="seg"><button type="button" data-geo="frame" class="${m.geo === 'frame' ? 'on' : ''}">${tt('3-2-1')}</button><button type="button" data-geo="features" class="${m.geo === 'features' ? 'on' : ''}">${tt('Feature fit')}</button></div>
+    ${frame}${feat}
+    ${m.last ? `<p class="align-rms"><b>${MW.esc(m.last)}</b></p>` : ''}
+    <div class="row"><button type="button" class="btn" data-orig>${tt('Original')}</button><button type="button" class="btn" data-cancel>${tt('Close')}</button></div>`;
+  const fail = (err: unknown) => { const msg = err instanceof Error ? err.message : String(err); MW.toast(msg); MW.status(msg); };
   d.querySelector<HTMLButtonElement>('[data-cancel]')!.onclick = () => MW.cancelAlign();
+  d.querySelector<HTMLButtonElement>('[data-orig]')!.onclick = () => { void MW.activateAlign(0); };
+  d.querySelector<HTMLButtonElement>('[data-pre="points"]')!.onclick = () => { if (m.pre === 'points') MW.stopPointAlign(); else MW.startPointAlign(); };
+  d.querySelector<HTMLButtonElement>('[data-pre="auto"]')!.onclick = () => { void MW.runPca().catch(fail); };
+  d.querySelector<HTMLButtonElement>('[data-solve]')?.addEventListener('click', (e) => { e.preventDefault(); void MW.alignFromPairs(m.pairs).catch(fail); });
   d.querySelector<HTMLButtonElement>('[data-undo]')?.addEventListener('click', () => {
-    if (m.wait === 'cad') { m.pairs.pop(); m.wait = 'mesh'; } else if (m.pairs.length) { m.pairs.pop(); m.wait = 'mesh'; }
-    MW.renderDialog();
+    const p = m.pairs.pop(); if (p) m.removed.push(p);
+    m.wait = m.pairs.some((q) => !q.done) ? 'cad' : 'mesh';
+    refreshTags(); MW.renderDialog();
   });
-  d.querySelector<HTMLButtonElement>('[data-solve]')?.addEventListener('click', () => { void MW.alignFromPairs(m.pairs); });
+  d.querySelector<HTMLButtonElement>('[data-redo]')?.addEventListener('click', () => {
+    const p = m.removed.pop(); if (p) m.pairs.push(p);
+    m.wait = m.pairs.some((q) => !q.done) ? 'cad' : 'mesh';
+    refreshTags(); MW.renderDialog();
+  });
+  d.querySelectorAll<HTMLButtonElement>('[data-delp]').forEach((b) => b.onclick = () => {
+    const i = +b.dataset.delp!; const [p] = m.pairs.splice(i, 1); if (p) m.removed.push(p);
+    m.wait = m.pairs.some((q) => !q.done) ? 'cad' : 'mesh';
+    refreshTags(); MW.renderDialog();
+  });
+  d.querySelector<HTMLButtonElement>('[data-icp]')!.onclick = () => { void MW.runIcp().catch(fail); };
   d.querySelectorAll<HTMLInputElement>('[data-k]').forEach((el) => el.addEventListener('change', () => {
     const k = el.dataset.k as 'maxDist' | 'iters';
     m[k] = k === 'iters' ? Math.max(1, Math.round(+el.value || 1)) : Math.max(0.01, +el.value || 1);
   }));
   d.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((b) => b.onclick = () => {
     const k = b.dataset.lock as keyof AlignMode['lock'];
-    m.lock[k] = !m.lock[k];
-    MW.renderDialog();
+    m.lock[k] = !m.lock[k]; MW.renderDialog();
+  });
+  d.querySelectorAll<HTMLButtonElement>('[data-geo]').forEach((b) => b.onclick = () => {
+    const g = b.dataset.geo as 'frame' | 'features';
+    m.geo = m.geo === g ? 'none' : g; MW.renderDialog();
   });
   d.querySelectorAll<HTMLSelectElement>('[data-f]').forEach((el) => el.onchange = () => { (m as any)[el.dataset.f!] = +el.value; });
-  d.querySelector<HTMLButtonElement>('[data-frame]')?.addEventListener('click', () => { void MW.runFrame(); });
-  d.querySelector<HTMLButtonElement>('[data-feat]')?.addEventListener('click', () => { void MW.runFeatFit(); });
+  d.querySelector<HTMLButtonElement>('[data-frame]')?.addEventListener('click', () => { void MW.runFrame().catch(fail); });
+  d.querySelector<HTMLButtonElement>('[data-feat]')?.addEventListener('click', () => { void MW.runFeatFit().catch(fail); });
   d.querySelectorAll<HTMLInputElement>('[data-id]').forEach((el) => el.onchange = () => {
     const id = +el.dataset.id!;
     m.featIds = el.checked ? [...m.featIds, id] : m.featIds.filter((x) => x !== id);
   });
 };
+
+if (api) {
+  api.alignAddPair = (mesh: Vec3, cadPt: Vec3) => {
+    if (!MW.alignMode) MW.openAlign();
+    const m = MW.alignMode as AlignMode;
+    m.pairs.push({ mesh, cad: cadPt, done: true });
+    m.wait = 'mesh';
+    refreshTags();
+    MW.renderDialog();
+  };
+}

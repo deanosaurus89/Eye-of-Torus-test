@@ -18,18 +18,13 @@ export function mul(a: Mat4, b: Mat4): Mat4 {
 }
 
 export function invertRigid(m: Mat4): Mat4 {
-  const r = [
-    m[0], m[4], m[8],
-    m[1], m[5], m[9],
-    m[2], m[6], m[10],
-  ];
   const t: Vec3 = [m[12], m[13], m[14]];
   const it: Vec3 = [
-    -(r[0] * t[0] + r[1] * t[1] + r[2] * t[2]),
-    -(r[3] * t[0] + r[4] * t[1] + r[5] * t[2]),
-    -(r[6] * t[0] + r[7] * t[1] + r[8] * t[2]),
+    -(m[0] * t[0] + m[1] * t[1] + m[2] * t[2]),
+    -(m[4] * t[0] + m[5] * t[1] + m[6] * t[2]),
+    -(m[8] * t[0] + m[9] * t[1] + m[10] * t[2]),
   ];
-  return [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, it[0], it[1], it[2], 1];
+  return [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, it[0], it[1], it[2], 1];
 }
 
 export function transformPoint(m: Mat4, p: Vec3): Vec3 {
@@ -120,6 +115,60 @@ function centroid(p: Vec3[]): Vec3 {
   const c: Vec3 = [0, 0, 0];
   for (const q of p) { c[0] += q[0]; c[1] += q[1]; c[2] += q[2]; }
   return scale(c, 1 / Math.max(1, p.length));
+}
+
+function covAxes(points: Vec3[], c: Vec3): Vec3[] {
+  const S = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of points) {
+    const d = sub(p, c);
+    for (let r = 0; r < 3; r++) for (let col = 0; col < 3; col++) S[r][col] += d[r] * d[col];
+  }
+  const { values, V } = jacobi(S);
+  const ord = [0, 1, 2].sort((a, b) => values[b] - values[a]);
+  const ax = ord.map((k) => unit([V[0][k], V[1][k], V[2][k]]));
+  ax[2] = unit(cross(ax[0], ax[1]));
+  return ax;
+}
+
+/**
+ * Rough scan-to-CAD pose from centroids and principal axes.
+ * Tries the right-handed sign flips and keeps the one with the smallest point distance.
+ */
+export function pcaPrealign(src: Vec3[], dst: Vec3[]): Mat4 {
+  if (src.length < 3 || dst.length < 3) throw new Error('Auto pre-alignment needs points on the scan and on the CAD model');
+  const cs = centroid(src), cd = centroid(dst);
+  const A = covAxes(src, cs), B = covAxes(dst, cd);
+  const stepS = Math.max(1, Math.floor(src.length / 80));
+  const stepD = Math.max(1, Math.floor(dst.length / 140));
+  const ps = src.filter((_, i) => i % stepS === 0);
+  const pd = dst.filter((_, i) => i % stepD === 0);
+  let best = eye(), bestD = Infinity;
+  for (let mask = 0; mask < 4; mask++) {
+    const b0 = scale(B[0], mask & 1 ? -1 : 1);
+    const b1 = scale(B[1], mask & 2 ? -1 : 1);
+    const b2 = unit(cross(b0, b1));
+    const cols = [b0, b1, b2];
+    const R = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) R[r][c] += cols[k][r] * A[k][c];
+    const Rc: Vec3 = [
+      R[0][0] * cs[0] + R[0][1] * cs[1] + R[0][2] * cs[2],
+      R[1][0] * cs[0] + R[1][1] * cs[1] + R[1][2] * cs[2],
+      R[2][0] * cs[0] + R[2][1] * cs[1] + R[2][2] * cs[2],
+    ];
+    const M = fromRT(R, sub(cd, Rc));
+    let acc = 0;
+    for (const p of ps) {
+      const q = transformPoint(M, p);
+      let bd = 1e18;
+      for (const d of pd) {
+        const e = (q[0] - d[0]) ** 2 + (q[1] - d[1]) ** 2 + (q[2] - d[2]) ** 2;
+        if (e < bd) bd = e;
+      }
+      acc += Math.sqrt(bd);
+    }
+    if (acc < bestD) { bestD = acc; best = M; }
+  }
+  return best;
 }
 
 /** Rigid map of `src` onto `dst` (same length, ≥ 3). Rotation and translation, no scale. */

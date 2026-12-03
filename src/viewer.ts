@@ -649,12 +649,26 @@ export class Viewer {
 
   clearPrims() { this.dimHits = []; this.texts = []; for (const c of [...this.prims.children]) { this.prims.remove(c); (c as any).geometry?.dispose?.(); } }
 
+  /** Thick stroke drawn on top of a CAD face so a circle, arc, line, slot or polyline does not z-fight. */
+  private curveStroke(pts: THREE.Vector3[], color: number, closed = false): THREE.Group {
+    const g = new THREE.Group();
+    if (pts.length < 2) return g;
+    const curve = pts.length === 2 ? new THREE.LineCurve3(pts[0], pts[1]) : new THREE.CatmullRomCurve3(pts, closed, 'catmullrom', 0);
+    const segs = Math.max(8, pts.length * 2);
+    const r = Math.max(0.45, this.radius * 0.004);
+    const mat = (col: number, radius: number) => new THREE.Mesh(new THREE.TubeGeometry(curve, segs, radius, 5, closed), new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: col === 0xffffff, opacity: col === 0xffffff ? 0.95 : 1 }));
+    const halo = mat(0xffffff, r * 1.9), core = mat(color, r);
+    halo.renderOrder = 24; core.renderOrder = 25;
+    halo.raycast = () => {}; core.raycast = () => {};
+    g.add(halo, core);
+    return g;
+  }
+
   /** Fitted geometry. `solid` draws an opaque surface (CAD face highlight), otherwise a wireframe. */
   addPrimitive(f: FitResult, color: number, selected: boolean, opacity?: number, solid = false) {
     const mat = solid
       ? new THREE.MeshBasicMaterial({ color, transparent: true, opacity: opacity ?? 0.86, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
       : new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: opacity ?? (selected ? 0.95 : 0.55), depthTest: !selected });
-    const lineMat = new THREE.LineBasicMaterial({ color, depthTest: !selected });
     const c = new THREE.Vector3(...f.center), n = new THREE.Vector3(...f.normal).normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
     const qz = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
@@ -681,33 +695,26 @@ export class Viewer {
       case 'Torus': obj = new THREE.Mesh(new THREE.TorusGeometry(f.radius!, f.minorRadius!, 12, 48), mat); obj.quaternion.copy(qz); break;
       case 'Kreis': {
         const arc = nominalArcLocal(f);
-        if (arc) {
-          obj = new THREE.Line(new THREE.BufferGeometry().setFromPoints(arc.map((p) => new THREE.Vector3(p[0], p[1], p[2]))), lineMat);
-          break;
-        }
-        const pts = Array.from({ length: 73 }, (_, i) => new THREE.Vector3(f.radius! * Math.cos((i * Math.PI) / 36), f.radius! * Math.sin((i * Math.PI) / 36), 0));
-        obj = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat); obj.quaternion.copy(qz); break;
+        if (arc) { obj = this.curveStroke(arc.map((p) => new THREE.Vector3(p[0], p[1], p[2])), color, false); break; }
+        const pts = Array.from({ length: 64 }, (_, i) => new THREE.Vector3(f.radius! * Math.cos((i * Math.PI) / 32), f.radius! * Math.sin((i * Math.PI) / 32), 0));
+        obj = this.curveStroke(pts, color, true); obj.quaternion.copy(qz); break;
       }
       case 'Langloch': {
-        const r = f.radius!, h = f.length! / 2 - r, pts: THREE.Vector3[] = [];
-        for (let i = 0; i <= 36; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 36; pts.push(new THREE.Vector3(h + r * Math.cos(a), r * Math.sin(a), 0)); }
-        for (let i = 0; i <= 36; i++) { const a = Math.PI / 2 + (i * Math.PI) / 36; pts.push(new THREE.Vector3(-h + r * Math.cos(a), r * Math.sin(a), 0)); }
-        pts.push(pts[0].clone());
-        obj = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat);
-        const d = new THREE.Vector3(...f.direction!).normalize(), y = new THREE.Vector3().crossVectors(n, d);
+        const r = f.radius!, h = Math.max(0, f.length! / 2 - r), pts: THREE.Vector3[] = [];
+        for (let i = 0; i < 24; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 24; pts.push(new THREE.Vector3(h + r * Math.cos(a), r * Math.sin(a), 0)); }
+        for (let i = 0; i < 24; i++) { const a = Math.PI / 2 + (i * Math.PI) / 24; pts.push(new THREE.Vector3(-h + r * Math.cos(a), r * Math.sin(a), 0)); }
+        obj = this.curveStroke(pts, color, true);
+        const d = new THREE.Vector3(...(f.direction ?? [1, 0, 0])).normalize(), y = new THREE.Vector3().crossVectors(n, d);
         obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(d, y, n)); break;
       }
       case 'Linienzug': {
-        const P = (f.pts ?? []).map((p) => new THREE.Vector3(p[0] - c.x, p[1] - c.y, p[2] - c.z)), grp = new THREE.Group();
-        if (P.length === 2) grp.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(P[0], P[1]), 1, s / (selected ? 350 : 500), 6), new THREE.MeshBasicMaterial({ color, depthTest: !selected })));
-        else if (P.length > 2) grp.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P, false, 'centripetal', 0), Math.max(8, 4 * P.length), s / (selected ? 350 : 500), 6), new THREE.MeshBasicMaterial({ color, depthTest: !selected })));
-        for (const p of P) { const m = new THREE.Mesh(new THREE.SphereGeometry(s / (selected ? 250 : 350), 8, 6), new THREE.MeshBasicMaterial({ color, depthTest: !selected })); m.position.copy(p); grp.add(m); }
-        obj = grp; break;
+        const P = (f.pts ?? []).map((p) => new THREE.Vector3(p[0] - c.x, p[1] - c.y, p[2] - c.z));
+        obj = this.curveStroke(P, color, false);
+        break;
       }
       case 'Linie': {
-        const L = (f.length || s * 0.1) / 2, d = new THREE.Vector3(...f.direction!).normalize();
-        obj = new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(d.clone().multiplyScalar(-L), d.clone().multiplyScalar(L)), 1, s / (selected ? 350 : 500), 6),
-          new THREE.MeshBasicMaterial({ color, depthTest: !selected })); break;
+        const L = (f.length || s * 0.1) / 2, d = new THREE.Vector3(...(f.direction ?? f.normal)).normalize();
+        obj = this.curveStroke([d.clone().multiplyScalar(-L), d.clone().multiplyScalar(L)], color, false); break;
       }
       default: obj = new THREE.Mesh(new THREE.SphereGeometry(s / 150, 12, 8), new THREE.MeshBasicMaterial({ color })); break;
     }
