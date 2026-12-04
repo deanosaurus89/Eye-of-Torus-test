@@ -1,5 +1,5 @@
 // Scan-to-CAD color map. Distances are computed once; the color scale only remaps them.
-import { colorOf, colorStats, signedDistances, type Tri } from '../core/colormap';
+import { averageDistances, colorOf, colorStats, deviationHistogram, signedDistances, type OutColor, type Tri } from '../core/colormap';
 import type { Vec3 } from '../core/linalg';
 import { cad } from '../cadui';
 import { t as tt } from '../i18n';
@@ -10,6 +10,7 @@ interface ColorMapRec { id: number; name: string; visible: boolean; maxDist: num
 MW.colorMaps = [] as ColorMapRec[];
 MW.colorDist = new Map<number, Float32Array>();
 MW.nextColorMap = 1;
+MW.colorView = { mode: 'average' as 'average' | 'raw', radius: 2, fixed: 3, under: 'black' as OutColor, over: 'black' as OutColor, scaleOpen: false };
 
 function trisOfCad(): Tri[] {
   const out: Tri[] = [];
@@ -69,26 +70,63 @@ MW.createColorMap = async function createColorMap() {
   MW.status(tt('Color map: {0} points, mean {1} mm.', stats.n, stats.mean.toFixed(3)));
 };
 
+function shownDistances(map: ColorMapRec & { shown?: Float32Array; shownFor?: Float32Array; shownRadius?: number }): Float32Array | null {
+  const raw = map.dist ?? MW.colorDist.get(map.id);
+  if (!raw) return null;
+  if (MW.colorView.mode !== 'average') return raw;
+  if (map.shown && map.shownFor === raw && map.shownRadius === MW.colorView.radius) return map.shown;
+  const live = MW.meshArrays?.();
+  if (!live || live.positions.length / 3 !== raw.length) return raw;
+  const pts: Vec3[] = new Array(raw.length);
+  const p = live.positions;
+  for (let i = 0; i < raw.length; i++) pts[i] = [p[3 * i], p[3 * i + 1], p[3 * i + 2]];
+  map.shown = averageDistances(pts, raw, MW.colorView.radius);
+  map.shownFor = raw;
+  map.shownRadius = MW.colorView.radius;
+  return map.shown;
+}
+
+MW.recomputeColorMaps = async function recomputeColorMaps() {
+  const maps = MW.colorMaps as ColorMapRec[];
+  if (!maps.length || !MW.state.data || !cad.faces.some((f) => !f.dropped)) return;
+  for (const m of maps) {
+    const dist = meshDistances(m.maxDist);
+    m.dist = dist;
+    MW.colorDist.set(m.id, dist);
+  }
+};
+
 MW.applyColorMap = function applyColorMap() {
   const map = (MW.colorMaps as ColorMapRec[]).find((m) => m.visible);
   const bar = document.getElementById('cad-colorbar');
   if (!map) { bar?.remove(); return; }
-  const dist = map.dist ?? MW.colorDist.get(map.id);
+  const dist = shownDistances(map);
   const colors = MW.viewer?.colors as Float32Array | null;
   if (!dist || !colors || dist.length !== colors.length / 3) { bar?.remove(); return; }
+  const view = MW.colorView;
   for (let i = 0; i < dist.length; i++) {
-    const rgb = colorOf(dist[i], map.vmin, map.vmax, map.tol);
+    const rgb = colorOf(dist[i], map.vmin, map.vmax, map.tol, { fixed: view.fixed, under: view.under, over: view.over });
     if (!rgb) continue;
     colors[3 * i] = rgb[0]; colors[3 * i + 1] = rgb[1]; colors[3 * i + 2] = rgb[2];
   }
   const stats = colorStats(dist, map.tol);
+  const hist = deviationHistogram(dist, map.vmin, map.vmax, 12);
+  const peak = Math.max(1, ...hist.bins, hist.under, hist.over);
+  const bars = hist.bins.map((p) => `<i style="height:${Math.max(2, 28 * p / peak)}px" title="${p.toFixed(1)}%"></i>`).join('');
+  const box = (side: 'under' | 'over', pct: number) => {
+    const c = side === 'under' ? view.under : view.over;
+    const paint = c === 'hide' ? 'transparent' : c === 'yellow' ? '#f2d20a' : '#111';
+    return `<button type="button" class="cb-out" data-out="${side}" title="${tt('Out of range')} ${pct.toFixed(0)}%" style="background:${paint};${c === 'hide' ? 'opacity:.35' : ''}"></button>`;
+  };
   let el = bar;
   if (!el) { el = document.createElement('div'); el.id = 'cad-colorbar'; MW.viewer.el.appendChild(el); }
+  el.classList.toggle('open', !!view.scaleOpen);
   el.innerHTML = `<div class="cb-title">${MW.esc(map.name)}</div>
-    <div class="cb-bar"></div>
+    <div class="cb-scale">${box('under', hist.under)}<span class="cb-track"><span class="cb-bar"></span><span class="cb-hist">${bars}</span></span>${box('over', hist.over)}</div>
     <div class="cb-ticks"><span>${map.vmin.toFixed(2)}</span><span>±${map.tol.toFixed(2)}</span><span>${map.vmax.toFixed(2)} mm</span></div>
     <div class="cb-stats">${tt('Min')} ${stats.min.toFixed(3)} · ${tt('Max')} ${stats.max.toFixed(3)} · ${tt('Mean')} ${stats.mean.toFixed(3)} · σ ${stats.std.toFixed(3)} · ${stats.inside.toFixed(0)}% ${tt('in tol')}</div>
     <div class="cb-edit"><label>${tt('Min')}<input data-cm="vmin" value="${map.vmin}"></label><label>${tt('Max')}<input data-cm="vmax" value="${map.vmax}"></label><label>±<input data-cm="tol" value="${map.tol}"></label></div>`;
+  el.querySelector('.cb-title')?.addEventListener('click', () => { view.scaleOpen = !view.scaleOpen; MW.renderScene(); });
   el.querySelectorAll<HTMLInputElement>('[data-cm]').forEach((input) => input.addEventListener('change', () => {
     const k = input.dataset.cm as 'vmin' | 'vmax' | 'tol';
     const v = Number(input.value.replace(',', '.'));
@@ -96,25 +134,51 @@ MW.applyColorMap = function applyColorMap() {
     map[k] = k === 'tol' ? Math.max(0, v) : v;
     MW.renderScene();
   }));
+  el.querySelectorAll<HTMLButtonElement>('[data-out]').forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const k = b.dataset.out === 'over' ? 'over' : 'under';
+    const order: OutColor[] = ['black', 'yellow', 'hide'];
+    view[k] = order[(order.indexOf(view[k]) + 1) % order.length];
+    MW.renderScene();
+  }));
 };
 
 MW.colorMapTree = function colorMapTree(node: (html: string, cls: string, onClick?: (e: MouseEvent) => void, sel?: boolean) => HTMLElement) {
   const maps = MW.colorMaps as ColorMapRec[];
-  if (!maps.length) return;
-  node(`<span class="tw">▾</span>◑ ${tt('Color maps')} (${maps.length})`, 'indent1');
+  node(`<span class="tw">▾</span>◑ ${tt('Color maps')} (${maps.length})`, 'indent1 grp-cmap');
   for (const m of maps) {
-    const row = node(`${m.visible ? '● ' : ''}${MW.esc(m.name)} <button type="button" class="tlink" data-cmx="${m.id}">✕</button>`, 'indent2', () => { maps.forEach((o) => { o.visible = o.id === m.id ? !o.visible : false; }); MW.renderAll(); }, m.visible);
-    row.ondblclick = (e) => {
-      e.stopPropagation();
-      const name = prompt(tt('Name'), m.name);
-      if (!name?.trim()) return;
-      MW.checkpoint(tt('Rename color map'));
-      m.name = name.trim();
-      MW.renderAll();
-    };
-    row.querySelector<HTMLButtonElement>('[data-cmx]')!.onclick = (e) => { e.stopPropagation(); MW.checkpoint(tt('Delete color map')); MW.colorMaps = maps.filter((o) => o.id !== m.id); MW.colorDist.delete(m.id); MW.renderAll(); };
+    const row = node(`${m.visible ? '● ' : ''}${MW.esc(m.name)}`, 'indent2', () => { maps.forEach((o) => { o.visible = o.id === m.id; }); MW.renderAll(); }, m.visible);
     row.title = tt('Scan to CAD, max {0} mm', m.maxDist);
+    row.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openColorMapContext(e.clientX, e.clientY, m.id); };
   }
+};
+
+MW.openColorMapContext = function openColorMapContext(x: number, y: number, id: number) {
+  const maps = MW.colorMaps as ColorMapRec[];
+  const m = maps.find((o) => o.id === id);
+  if (!m) return;
+  MW.showMenu(x, y, [
+    [m.visible ? `○ ${tt('Deactivate')}` : `● ${tt('Activate')}`, () => { maps.forEach((o) => { o.visible = o.id === id ? !m.visible : false; }); MW.renderAll(); }],
+    [`ⓘ ${tt('Properties')}`, () => MW.showColorMapProps(id)],
+    null,
+    [`✕ ${tt('Delete')}`, () => { MW.checkpoint(tt('Delete color map')); MW.colorMaps = maps.filter((o) => o.id !== id); MW.colorDist.delete(id); MW.renderAll(); }],
+  ]);
+};
+
+MW.showColorMapProps = function showColorMapProps(id: number) {
+  const m = (MW.colorMaps as ColorMapRec[]).find((o) => o.id === id);
+  if (!m) return;
+  document.getElementById('cmap-props')?.remove();
+  const el = document.createElement('div'); el.id = 'cmap-props'; el.className = 'modal';
+  el.innerHTML = `<div class="od-box"><h3>${MW.esc(m.name)}</h3>
+    <div class="row"><label>${tt('Name')}<input id="cmp-name" value="${MW.esc(m.name)}"></label></div>
+    <div class="kv"><div>${tt('Max distance')}</div><div>${m.maxDist} mm</div><div>${tt('Active')}</div><div>${m.visible ? tt('yes') : tt('no')}</div></div>
+    <p class="note">${tt('Distances follow the active alignment and are recomputed when it changes.')}</p>
+    <div class="row"><button type="button" class="btn primary" data-ok>${tt('Close')}</button></div></div>`;
+  el.querySelector<HTMLInputElement>('#cmp-name')!.onchange = (e) => { const name = (e.target as HTMLInputElement).value.trim(); if (name) { MW.checkpoint(tt('Rename color map')); m.name = name; MW.renderAll(); } };
+  el.querySelector('[data-ok]')!.addEventListener('click', () => el.remove());
+  el.addEventListener('pointerdown', (ev) => { if (ev.target === el) el.remove(); });
+  document.body.appendChild(el);
 };
 
 function bytesToB64(buf: ArrayBufferLike): string {

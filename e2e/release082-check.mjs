@@ -31,6 +31,7 @@ function half(ang0) {
 try {
   await page.goto(BASE + '?nodemo');
   await page.waitForFunction(() => window.__app?.startFitMode);
+  await page.click('button.tab[data-tab="merkmale"]');
   const home = await page.locator('#btn-home-cmap').getAttribute('title');
   if (!/signed distance/i.test(home || '')) fail('Home color map tooltip ' + home);
   await page.setInputFiles('#cad-file', STEP);
@@ -43,7 +44,7 @@ try {
   await page.click('#unit-dlg [data-ok]');
   await page.waitForFunction(() => (window.__app.state.data?.triCount ?? 0) > 1000, null, { timeout: 180000 });
   await page.click('#btn-home-cmap');
-  await page.waitForFunction(() => /Color map/i.test(document.getElementById('tree')?.innerText || ''), null, { timeout: 90000 });
+  await page.waitForFunction(() => !!document.getElementById('cad-colorbar'), null, { timeout: 90000 });
 
   const shell = await page.evaluate((cloud) => {
     const A = window.__app;
@@ -97,9 +98,9 @@ try {
     return { ok: true, menu, before, after, support };
   });
   if (!made.ok) fail('need two planes ' + JSON.stringify(made));
-  if (!/Extract measured/i.test(made.menu)) fail('multi-select menu ' + made.menu);
-  if (!/Extract measured/i.test(made.after) || made.after === made.before) fail('extract was not one undo step ' + JSON.stringify({ before: made.before, after: made.after }));
-  if (!/Support plane/i.test(made.support) || !/Auto \(nearby points\)/i.test(made.support) || !/Ring/i.test(made.support) || !/Existing plane/i.test(made.support) || !/Re-extract|Extract measured/i.test(made.support)) {
+  if (!/Extract/i.test(made.menu)) fail('multi-select menu ' + made.menu);
+  if (!/Extract/i.test(made.after) || made.after === made.before) fail('extract was not one undo step ' + JSON.stringify({ before: made.before, after: made.after }));
+  if (!/Support plane/i.test(made.support) || !/Auto \(nearby points\)/i.test(made.support) || !/Ring/i.test(made.support) || !/Existing plane/i.test(made.support) || !/Extract/i.test(made.support)) {
     fail('support plane controls ' + made.support.slice(0, 400));
   }
   if (errors.length) fail(errors.join('\n'));

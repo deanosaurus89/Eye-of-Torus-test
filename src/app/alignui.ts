@@ -120,6 +120,7 @@ MW.activateAlign = async function activateAlign(id: number) {
   await moveBy(mul(target, invertRigid(MW.alignPose)));
   MW.alignPose = target.slice();
   MW.activeAlign = id;
+  await MW.recomputeColorMaps?.();
   MW.renderAll();
   MW.status(id === 0 ? tt('Original mesh. Measured features moved back with it.') : tt('Alignment “{0}” is active.', name));
 };
@@ -132,6 +133,7 @@ MW.deleteAlign = async function deleteAlign(id: number) {
     await moveBy(invertRigid(MW.alignPose));
     MW.alignPose = eye();
     MW.activeAlign = 0;
+    await MW.recomputeColorMaps?.();
   }
   MW.alignments = MW.alignments.filter((a: AlignRec) => a.id !== id);
   MW.renderAll();
@@ -145,6 +147,7 @@ async function storeAlign(name: string, delta: Mat4, kind: AlignRec['kind'], not
   await moveBy(delta);
   MW.alignPose = rec.matrix.slice();
   MW.activeAlign = rec.id;
+  await MW.recomputeColorMaps?.();
   MW.renderAll();
   MW.status(note);
 }
@@ -451,13 +454,37 @@ MW.runFeatFit = async function runFeatFit() {
 };
 
 MW.alignTree = function alignTree(node: (html: string, cls: string, onClick?: () => void, sel?: boolean) => HTMLElement) {
-  node(`<span class="tw">▾</span>▣ ${tt('Alignments')} <span class="beta">Beta</span>`, 'indent1');
-  node(`${MW.activeAlign === 0 ? '● ' : ''}${tt('Original')}`, 'indent2', () => { void MW.activateAlign(0); }, MW.activeAlign === 0);
+  node(`<span class="tw">▾</span>▣ ${tt('Alignments')} <span class="beta">Beta</span>`, 'indent1 grp-align');
+  const original = node(`${MW.activeAlign === 0 ? '● ' : ''}${tt('Original')}`, 'indent2', () => { void MW.activateAlign(0); }, MW.activeAlign === 0);
+  original.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openAlignContext(e.clientX, e.clientY, 0); };
   for (const a of MW.alignments as AlignRec[]) {
-    const row = node(`${MW.activeAlign === a.id ? '● ' : ''}${MW.esc(a.name)} <button type="button" class="tlink" data-del="${a.id}">✕</button>`, 'indent2', () => { void MW.activateAlign(a.id); }, MW.activeAlign === a.id);
+    const row = node(`${MW.activeAlign === a.id ? '● ' : ''}${MW.esc(a.name)}`, 'indent2', () => { void MW.activateAlign(a.id); }, MW.activeAlign === a.id);
     row.title = a.note;
-    row.querySelector<HTMLButtonElement>('[data-del]')!.onclick = (e) => { e.stopPropagation(); void MW.deleteAlign(a.id); };
+    row.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openAlignContext(e.clientX, e.clientY, a.id); };
   }
+};
+
+MW.openAlignContext = function openAlignContext(x: number, y: number, id: number) {
+  const rec = (MW.alignments as AlignRec[]).find((a) => a.id === id);
+  const active = MW.activeAlign === id;
+  const items: ([string, () => void] | null)[] = [[active ? `○ ${tt('Deactivate')}` : `● ${tt('Activate')}`, () => { void MW.activateAlign(active ? 0 : id); }]];
+  items.push([`ⓘ ${tt('Properties')}`, () => MW.showAlignProps(id)]);
+  if (rec) items.push(null, [`✕ ${tt('Delete')}`, () => { void MW.deleteAlign(id); }]);
+  MW.showMenu(x, y, items);
+};
+
+MW.showAlignProps = function showAlignProps(id: number) {
+  const rec = id === 0 ? null : (MW.alignments as AlignRec[]).find((a) => a.id === id);
+  document.getElementById('align-props')?.remove();
+  const el = document.createElement('div'); el.id = 'align-props'; el.className = 'modal';
+  el.innerHTML = `<div class="od-box"><h3>${MW.esc(rec?.name ?? tt('Original'))}</h3>
+    <div class="kv"><div>${tt('Active')}</div><div>${MW.activeAlign === id ? tt('yes') : tt('no')}</div>
+    <div>${tt('Kind')}</div><div>${MW.esc(rec?.kind ?? 'original')}</div></div>
+    <p class="note">${MW.esc(rec?.note ?? tt('The scan is in the coordinates it was imported in. Measured features follow this pose.'))}</p>
+    <div class="row"><button type="button" class="btn primary" data-ok>${tt('Close')}</button></div></div>`;
+  el.querySelector('[data-ok]')!.addEventListener('click', () => el.remove());
+  el.addEventListener('pointerdown', (e) => { if (e.target === el) el.remove(); });
+  document.body.appendChild(el);
 };
 
 function featOptions(pred: (f: any) => boolean, selected: number) {

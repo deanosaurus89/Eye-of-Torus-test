@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.83', date: '2026-12-04', items: [
+    'The tree order is Reference, Data, Alignments, Color maps, Features, then Coordinate Systems. Alignments and color maps use a right-click menu (Activate, Deactivate, Delete, Properties). A color map is recomputed when the active alignment changes.',
+    'Color map lives on the Start ribbon, with neighbourhood average as the default display and a radius you can also set in Home › Options. The scale sits at the top of the view. Min and Max appear when you click it. Out-of-range values have their own end boxes.',
+    'Curve features have one Extract action. The support plane is always searched around the nominal, and the points are projected onto it before the fit.',
+  ] },
   { version: '2026.0.82', date: '2026-12-03', items: [
     'Right-click a multi-selection in the tree to extract measured geometry for every selected nominal. One undo step, with a count of done, failed and skipped.',
     'Home has Color map. It compares the aligned scan to the CAD model and says so when the scan or the CAD model is missing.',

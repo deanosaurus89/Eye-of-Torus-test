@@ -114,15 +114,15 @@ MW.openTreeMenu = function openTreeMenu(x: number, y: number, target: TreeTarget
   }
   const selectedNominals = MW.state.features.filter((g) => MW.state.sel.includes(g.id) && g.soll?.fit);
   const inSelection = !!f && MW.state.sel.includes(f.id);
-  if (inSelection && MW.state.sel.length > 1 && selectedNominals.length) items.push([`⤓ ${tt('Extract measured')}`, () => { void MW.extractSelectedMeasured(); }]);
-  else if ((target === 'nominal' || target === 'feature') && f?.soll?.fit) items.push([`⤓ ${tt('Extract measured')}`, () => { void MW.extractActualFromNominal(f); }]);
+  if (inSelection && MW.state.sel.length > 1 && selectedNominals.length) items.push([`⤓ ${tt('Extract')}`, () => { void MW.extractSelectedMeasured(); }]);
+  else if ((target === 'nominal' || target === 'feature') && f?.soll?.fit) items.push([`⤓ ${tt('Extract')}`, () => { void MW.extractActualFromNominal(f); }]);
   if (target === 'feature' && f) {
     items.splice(3, 0, [`🎨 ${tt('Color …')}`, () => { setPaneOpen('dialog', true); MW.togglePanel('dialog', true); setTimeout(() => MW.$<HTMLInputElement>('#d-color')?.click(), 30); }]);
     if (f.measured) items.push([`ⓘ ${tt('Measured – read-only info …')}`, () => MW.showProperties(f)]);
     if (f.indices?.length && f.type !== 'Abstand') { const on = MW.state.usedPts.has(f.id); items.push([`⁘ ${on ? tt('Hide used points') : tt('Show used points')}`, () => { if (on) MW.state.usedPts.delete(f.id); else MW.state.usedPts.add(f.id); MW.renderAll(); }]);
       if (MW.auxDisplayIndices(f)?.length || f.aux) { const onA = MW.state.usedAux.has(f.id); items.push([`▱ ${onA ? tt('Hide aux-plane points') : tt('Show aux-plane points')}`, () => { if (onA) MW.state.usedAux.delete(f.id); else MW.state.usedAux.add(f.id); MW.renderAll(); }]); } }
     for (const it of MW.analyzeItems(f)) items.push(it as [string, () => void]);
-    if (!f.cons && REEX_TYPES.includes(f.type) && f.measured) items.push([`🔁 ${tt('Re-extract …')}`, () => { setPaneOpen('dialog', true); MW.togglePanel('dialog', true); MW.renderDialog(); setTimeout(() => { const el = document.querySelector<HTMLDetailsElement>('details.reex'); if (el) { el.open = true; el.scrollIntoView({ block: 'nearest' }); } }, 50); }]);
+    if (!f.cons && REEX_TYPES.includes(f.type) && f.measured && !['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.type)) items.push([`🔁 ${tt('Re-extract …')}`, () => { setPaneOpen('dialog', true); MW.togglePanel('dialog', true); MW.renderDialog(); setTimeout(() => { const el = document.querySelector<HTMLDetailsElement>('details.reex'); if (el) { el.open = true; el.scrollIntoView({ block: 'nearest' }); } }, 50); }]);
     items.push([MW.state.hidden.has(f.id) ? `👁 ${tt('Show geometry')}` : `👁 ${tt('Hide geometry')}`, () => { MW.state.hidden.has(f.id) ? MW.state.hidden.delete(f.id) : MW.state.hidden.add(f.id); MW.renderAll(); }]);
     items.push([MW.state.hiddenLabels.has(f.id) ? `🏷 ${tt('Show annotation')}` : `🏷 ${tt('Hide annotation')}`, () => { MW.state.hiddenLabels.has(f.id) ? MW.state.hiddenLabels.delete(f.id) : MW.state.hiddenLabels.add(f.id); MW.renderAll(); }]);
     if (datumKind(f.type)) {

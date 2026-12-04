@@ -103,6 +103,7 @@ MW.openOptions = function openOptions() {
     ${MW.interiorHtml()}
     <h4>${tt('Extraction')}</h4>
     <div class="row" title="${tt('Default search distance for extraction and re-extraction: points within ± this distance of the fitted geometry are collected. Applies to new extractions; per feature it can still be changed in the extraction parameters.')}"><label>${tt('Search distance [mm]')}</label> <input type="number" id="od-sdist" min="0.01" max="20" step="0.1" value="${REEX_DEFAULT.maxDist}" style="width:5em"></div>
+    <div class="row" title="${tt('Default radius of the colour-map neighbourhood average.')}"><label>${tt('Color map radius [mm]')}</label> <input type="number" id="od-cm-radius" min="0.1" max="50" step="0.1" value="${MW.colorView?.radius ?? 2}" style="width:5em"></div>
     <h4>${tt('Tolerances')}</h4>
     <div class="row" title="${tt('On: new controls get their tolerance from the project general tolerance (ISO 2768-1/-2) or an ISO 286 fit code (e.g. H7); the source is shown and reported. Off (default): tolerances are entered by hand as before 0.24. Values already in a project are kept either way.')}"><label><input type="checkbox" id="od-tol" ${MW.prefs.tolTables ? 'checked' : ''}> ${tt('Use general tolerance tables (ISO 2768 / ISO 286)')}</label></div>
     <div class="row"><button class="btn primary" data-ok>${tt('Close')}</button></div></div>`;
@@ -119,6 +120,7 @@ MW.openOptions = function openOptions() {
   el.querySelector<HTMLInputElement>('#od-cad-on')!.onchange = (e) => MW.setCadTrans((e.target as HTMLInputElement).checked);
   MW.bindInterior(el);
   el.querySelector<HTMLInputElement>('#od-sdist')!.onchange = (e) => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v) && v > 0) { setSearchDistDefault(Math.min(20, Math.max(0.01, v))); MW.saveViewPrefs(); } };
+  el.querySelector<HTMLInputElement>('#od-cm-radius')!.onchange = (e) => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v) && v > 0) { MW.colorView.radius = Math.min(50, Math.max(0.1, v)); const field = document.querySelector<HTMLInputElement>('#cm-radius'); if (field) field.value = String(MW.colorView.radius); MW.saveViewPrefs(); MW.renderScene(); } };
   el.querySelector<HTMLInputElement>('#od-fb')!.onchange = (e) => { try { localStorage.setItem('mw3d-fb-layout', (e.target as HTMLInputElement).checked ? 'classic' : 'compact'); } catch { /* */ } MW.renderAll(); };
   el.querySelector<HTMLInputElement>('#od-tol')!.onchange = (e) => { MW.prefs.tolTables = (e.target as HTMLInputElement).checked; MW.saveViewPrefs(); MW.syncPrefsUI(); MW.renderAll(); };
   el.querySelector<HTMLButtonElement>('[data-ok]')!.onclick = () => el.remove();
@@ -131,7 +133,7 @@ MW.applyColorMode = function applyColorMode() {
   MW.state.features.forEach((f, i) => { if (!f.colorSet) f.color = MW.state.colorMode === 'uniform' ? MW.state.uniformColor : MW.PALETTE[i % MW.PALETTE.length]; });
 }
 
-MW.saveViewPrefs = function saveViewPrefs() { try { localStorage.setItem(MW.PREF_KEY, JSON.stringify({ colorMode: MW.state.colorMode, uniformColor: MW.state.uniformColor, annot: MW.state.annot, tolTables: MW.prefs.tolTables, dec: getDec(), dataTrans: MW.viewTrans.on, transAmt: MW.viewTrans.amt, cadTrans: MW.cadTrans.on, cadAmt: MW.cadTrans.amt, searchDist: REEX_DEFAULT.maxDist })); } catch { /* */ } }
+MW.saveViewPrefs = function saveViewPrefs() { try { localStorage.setItem(MW.PREF_KEY, JSON.stringify({ colorMode: MW.state.colorMode, uniformColor: MW.state.uniformColor, annot: MW.state.annot, tolTables: MW.prefs.tolTables, dec: getDec(), dataTrans: MW.viewTrans.on, transAmt: MW.viewTrans.amt, cadTrans: MW.cadTrans.on, cadAmt: MW.cadTrans.amt, searchDist: REEX_DEFAULT.maxDist, colorRadius: MW.colorView?.radius ?? 2 })); } catch { /* */ } }
 
 /** Options ▸ Decimal places / View ▸ Decimals: display only (fmt), internal values untouched */
 MW.setDecimals = function setDecimals(n: number) { setDec(n); MW.saveViewPrefs(); MW.syncPrefsUI(); MW.renderAll(); if (MW.state.openReport != null) MW.renderReport(); }

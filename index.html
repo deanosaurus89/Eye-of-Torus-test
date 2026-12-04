@@ -30,7 +30,6 @@
         <button class="big" id="btn-new" data-act="new" title="Start a new, empty project (asks before discarding unsaved changes)"><span class="ico">📄</span>New project</button>
         <label class="big" title="Import a measured mesh (STL, including a Scaniverse point STL, PLY, OBJ, XYZ, TXT, CSV) or a CAD reference (IGES, STEP). CAD files are added under Reference, not as the measured mesh."><span class="ico">⤓</span>Import<input type="file" id="file" accept=".stl,.ply,.obj,.xyz,.txt,.csv,.asc,.gz,.stp,.step,.igs,.iges,.STL,.PLY,.OBJ,.XYZ,.TXT,.CSV,.ASC,.GZ,.STP,.STEP,.IGS,.IGES,model/stl,model/obj,model/ply,model/iges,model/step,application/sla,application/step,application/iges,application/octet-stream,text/plain,text/csv" hidden /></label>
         <button class="big" id="btn-sample" title="Load a demo part (sample data)"><span class="ico">▣</span>Load sample</button>
-        <button class="big" id="btn-home-cmap" title="Compare the aligned scan to the CAD model. Each scan point is colored by its signed distance: blue inside, green within tolerance, red outside."><span class="ico">◑</span>Color map</button>
       </div><div class="glabel">Data</div></div>
       <div class="group"><div class="btns">
         <button class="big" id="btn-save" title="Save project as .mw3d"><span class="ico">💾</span>Save project</button>
@@ -53,6 +52,11 @@
       <div class="group rb-grid"><div class="btns" id="feat-type-btns"></div><div class="glabel">Features</div></div>
       <div class="rsec" data-phone title="Coordinate Systems"><span>Coordinate Systems</span></div>
       <div class="group"><div class="btns">
+        <div class="rb-col sep" id="cm-ribbon">
+          <button class="rb-s" id="btn-home-cmap" title="Compare the aligned scan to the CAD model. Each scan point is colored by its signed distance: blue inside, green within tolerance, red outside."><span class="ico">◑</span><span>Color map</span></button>
+          <label class="cm-lab" title="Neighbourhood average hides the patchwork of single vertices. Raw shows each point."><select id="cm-mode" title="Display mode. Neighbourhood average is the default."><option value="average">Average</option><option value="raw">Raw</option></select></label>
+          <label class="cm-lab" title="Radius of the neighbourhood average, in millimetres, and the fixed ± limit. Points outside that limit use the end boxes.">r <input id="cm-radius" value="2" title="Neighbourhood radius, mm"> ±<input id="cm-fixed" value="3" title="Fixed colour-scale limit, mm"></label>
+        </div>
         <button class="big" id="btn-cs-new" title="New coordinate system from features (primary – secondary – origin)"><span class="ico" id="ico-cs"></span>New 3-2-1</button>
         <div class="rb-col"><button class="rb-s" id="btn-cs-activate" title="Make the selected coordinate system active (select “Global (WCS)” in the tree to return to the global system)"><span class="ico">●</span><span>Activate</span></button><div class="rb-ghost"></div><div class="rb-ghost"></div></div>
       </div><div class="glabel">Coordinate Systems</div></div>

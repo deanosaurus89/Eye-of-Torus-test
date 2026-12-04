@@ -56,7 +56,7 @@ import { constructionIsNominal } from '../core/construct';
 
 import { NurbsParams } from '../core/nurbs';
 
-import { nominalOnCad, nominalReexParams, refitMeasuredCurve } from '../core/cadnominal';
+import { nominalOnCad, nominalReexParams, pointsNearNominal, refitMeasuredCurve } from '../core/cadnominal';
 
 import type { FitMode, ConMode, FeatureView, Preview, V3 } from './types';
 import { MW } from './mw';
@@ -483,8 +483,10 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     const r = await MW.busy(MW.engine.call<any>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: curve && opt.planeMode !== 'plane' ? null : aux }));
     const g = MW.viewer.model.geometry;
     const pos = g.getAttribute('position').array as ArrayLike<number>;
-    const pts: import('../core/linalg').Vec3[] = [];
-    for (const i of r.indices) pts.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
+    const gathered: import('../core/linalg').Vec3[] = [];
+    for (const i of r.indices) gathered.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
+    const band = curve && opt.planeMode === 'ring' ? Math.max(opt.maxDist, MW.state.opts.ring?.width ?? 2) : opt.maxDist;
+    const pts = curve ? pointsNearNominal(fit, gathered, band) : gathered;
     let measured = { ...r.fit, residuals: undefined, type: fit.type };
     if (curve && pts.length >= 3) {
       try {
@@ -493,7 +495,7 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
         if (plane) f.aux = { plane, pointCount: pts.length, source: opt.planeMode === 'plane' ? tt('Existing plane') : opt.planeMode === 'ring' ? tt('Ring') : tt('Auto (nearby points)') };
       } catch { /* keep the extraction fit when the support plane cannot be determined */ }
     } else if (f.soll!.aux) f.aux = { plane: f.soll!.aux.plane, pointCount: 0, source: tt('From CAD') };
-    if (!quiet) MW.checkpoint(tt('Extract measured {0}', f.name));
+    if (!quiet) MW.checkpoint(tt('Extract {0}', f.name));
     f.measured = measured; f.indices = r.indices; f.src = r.indices; f.pointCount = r.indices.length;
     f.method = 'aus Soll' as FeatureView['method']; (f as any).ist.source = 'extracted';
     if (fit.type !== 'Linienzug') f.type = f.measured!.type;
@@ -505,7 +507,7 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     return true;
   } catch (e: any) {
     const m = String(e?.message ?? e);
-    if (!silent) MW.toast(m.includes('Too few') ? tt('Too few scan points within the max distance and max angle. Increase them, or check the alignment.') : tt('Extract measured failed: {0}', m));
+    if (!silent) MW.toast(m.includes('Too few') ? tt('Too few scan points within the max distance and max angle. Increase them, or check the alignment.') : tt('Extract failed: {0}', m));
     return false;
   }
 };
@@ -514,11 +516,11 @@ MW.extractSelectedMeasured = async function extractSelectedMeasured() {
   const eligible = MW.state.features.filter((f) => MW.state.sel.includes(f.id) && f.soll?.fit);
   const skipped = MW.state.sel.filter((id) => !eligible.some((f) => f.id === id)).length;
   if (!eligible.length) { MW.toast(tt('Select at least one nominal feature.')); return; }
-  MW.checkpoint(tt('Extract measured'));
+  MW.checkpoint(tt('Extract'));
   let ok = 0, failed = 0;
   for (const f of eligible) { if (await MW.extractActualFromNominal(f, true, true)) ok++; else failed++; }
-  MW.status(tt('Extract measured: {0} done, {1} failed, {2} skipped.', ok, failed, skipped));
-  MW.toast(tt('Extract measured: {0} done, {1} failed, {2} skipped.', ok, failed, skipped));
+  MW.status(tt('Extract: {0} done, {1} failed, {2} skipped.', ok, failed, skipped));
+  MW.toast(tt('Extract: {0} done, {1} failed, {2} skipped.', ok, failed, skipped));
   MW.renderAll();
 };
 

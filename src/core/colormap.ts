@@ -112,9 +112,20 @@ export function signedDistances(points: Vec3[], tris: Tri[], maxDist: number): F
   return out;
 }
 
-/** Blue under −tol, green inside ±tol, red above +tol. Null means leave the vertex unmapped. */
-export function colorOf(d: number, vmin: number, vmax: number, tol: number): [number, number, number] | null {
+export type OutColor = 'black' | 'yellow' | 'hide';
+
+function outRgb(c: OutColor | undefined): [number, number, number] | null {
+  if (c === 'hide') return null;
+  if (c === 'yellow') return [0.95, 0.82, 0.08];
+  return [0.08, 0.08, 0.08];
+}
+
+/** Blue under −tol, green inside ±tol, red above +tol. Beyond `fixed`, the end box colour, or null when that box is hidden. */
+export function colorOf(d: number, vmin: number, vmax: number, tol: number, opt?: { fixed?: number; under?: OutColor; over?: OutColor }): [number, number, number] | null {
   if (!Number.isFinite(d)) return null;
+  const fixed = opt?.fixed;
+  if (fixed != null && fixed > 0 && d < -fixed) return outRgb(opt?.under ?? 'black');
+  if (fixed != null && fixed > 0 && d > fixed) return outRgb(opt?.over ?? 'black');
   if (Math.abs(d) <= tol) {
     const t = Math.abs(d) / Math.max(tol, 1e-9);
     return [0.2 + 0.45 * t, 0.62, 0.28];
@@ -125,6 +136,54 @@ export function colorOf(d: number, vmin: number, vmax: number, tol: number): [nu
   }
   const t = Math.min(1, (-d - tol) / Math.max(-vmin - tol, 1e-6));
   return [0.12, 0.28 * (1 - t), 0.75 + 0.2 * t];
+}
+
+/** Share of finite samples in each bin, plus the two out-of-range ends. */
+export function deviationHistogram(dist: ArrayLike<number>, vmin: number, vmax: number, bins = 8): { bins: number[]; under: number; over: number; n: number } {
+  const nBin = Math.max(2, bins);
+  const counts = new Array<number>(nBin).fill(0);
+  let n = 0, under = 0, over = 0;
+  const span = Math.max(vmax - vmin, 1e-9);
+  for (let i = 0; i < dist.length; i++) {
+    const d = dist[i];
+    if (!Number.isFinite(d)) continue;
+    n++;
+    if (d < vmin) under++;
+    else if (d > vmax) over++;
+    else counts[Math.min(nBin - 1, Math.floor(((d - vmin) / span) * nBin))]++;
+  }
+  const share = (k: number) => n ? 100 * k / n : 0;
+  return { bins: counts.map(share), under: share(under), over: share(over), n };
+}
+
+/** Replace each distance with the mean of the neighbourhood cells around it. One pass, so a large scan stays responsive and single-vertex spikes stop looking like a patchwork. */
+export function averageDistances(points: Vec3[], dist: Float32Array, radius: number): Float32Array {
+  const out = new Float32Array(dist.length);
+  out.set(dist);
+  if (!(radius > 0) || points.length !== dist.length) return out;
+  const cell = Math.max(radius, 0.25);
+  const key = (x: number, y: number, z: number) => `${x}|${y}|${z}`;
+  const acc = new Map<string, { sum: number; n: number }>();
+  const ix = new Int32Array(points.length), iy = new Int32Array(points.length), iz = new Int32Array(points.length);
+  for (let i = 0; i < points.length; i++) {
+    if (!Number.isFinite(dist[i])) continue;
+    const p = points[i];
+    const x = Math.floor(p[0] / cell), y = Math.floor(p[1] / cell), z = Math.floor(p[2] / cell);
+    ix[i] = x; iy[i] = y; iz[i] = z;
+    const k = key(x, y, z);
+    const a = acc.get(k);
+    if (a) { a.sum += dist[i]; a.n++; } else acc.set(k, { sum: dist[i], n: 1 });
+  }
+  for (let i = 0; i < points.length; i++) {
+    if (!Number.isFinite(dist[i])) continue;
+    let sum = 0, n = 0;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const a = acc.get(key(ix[i] + dx, iy[i] + dy, iz[i] + dz));
+      if (a) { sum += a.sum; n += a.n; }
+    }
+    if (n) out[i] = sum / n;
+  }
+  return out;
 }
 
 export function colorStats(dist: ArrayLike<number>, tol: number): { min: number; max: number; mean: number; std: number; inside: number; n: number } {

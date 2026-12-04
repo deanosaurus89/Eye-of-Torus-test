@@ -107,7 +107,7 @@ try {
     if (f) A.state.sel = [f.id];
     A.renderAll();
     const dlg = document.getElementById('dialog')?.innerText || '';
-    return { ok: !!f, dlg: dlg.includes('Extract measured') && dlg.includes('Max distance') && dlg.includes('Max angle'), text: dlg.slice(0, 280) };
+    return { ok: !!f, dlg: dlg.includes('Extraction') && dlg.includes('Extract') && dlg.includes('Max distance') && dlg.includes('Max angle'), text: dlg.slice(0, 280) };
   });
   if (!extracted.ok || !extracted.dlg) fail('extract measured dialog ' + JSON.stringify(extracted));
 

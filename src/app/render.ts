@@ -177,8 +177,6 @@ MW.renderTree = function renderTree() {
         MW.eyeBtn(MW.state.modelVisible, () => { MW.state.modelVisible = !MW.state.modelVisible; MW.renderTree(); MW.renderScene(); }));
       mn.ondblclick = () => MW.centerOn(null); MW.attachContext(mn, null);
     }
-    MW.alignTree(node);
-    MW.colorMapTree?.(node);
   };
   const refGroup = () => {
     const sub = cad.faces.length ? '' : ` <span class="sub">(${tt('empty')})</span>`;
@@ -193,8 +191,10 @@ MW.renderTree = function renderTree() {
     if (cad.faces.length) n.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openTreeMenu(e.clientX, e.clientY, 'reference', null); };
     cadTree(node, q);
   };
-  if (MW.treePins.has('data')) dataGroup(); if (MW.treePins.has('ref')) refGroup();
-  if (!MW.treePins.has('data')) dataGroup(); if (!MW.treePins.has('ref')) refGroup();
+  refGroup();
+  dataGroup();
+  MW.alignTree(node);
+  MW.colorMapTree?.(node);
   const anyVis = feats.some((f) => !MW.state.hidden.has(f.id));
   const featHead = node(`<span class="tw">▾</span>${ICON.folder}${tt(TREE_GROUPS[2].name)} (${feats.length})`, 'indent1 grp-feat', undefined, false, undefined, MW.eyeBtn(feats.length ? anyVis : true, () => {
     if (!feats.length) return; if (anyVis) feats.forEach((f) => MW.state.hidden.add(f.id)); else MW.state.hidden.clear(); MW.renderAll(); }));
@@ -465,12 +465,14 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
     ${f.type === 'Winkel' ? `<div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Orbiting and dragging do not move the vertex or the plane.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(f.ang ?? {})}</div><p class="note">${tt('Only one angle check feature is ticked. Switching it here or in Control Properties switches the arc, the value and the label. Dragging the number changes only where it sits.')}</p>` : ''}
     ${MW.creationHtml(f)}
     ${f.soll?.fit ? `<div class="note" data-soll="1"><b>${tt('nominal')}</b> · ${typeName(f.soll.fit.type)} · ${featureClassWord(f.soll.fit.type)} · ${f.soll.source === 'constructed' ? tt('Construction') : tt('From CAD')}${f.soll.faceId != null ? ` · ${tt('CAD face')} ${f.soll.faceId + 1}` : ''}${f.soll.faceIds && f.soll.faceIds.length > 1 ? ` · ${f.soll.faceIds.length} ${tt('faces')}` : ''}</div>
+      <h4>${tt('Extraction')}</h4>
       <div class="row"><label>${tt('Max distance')}<input id="ex-dist" value="${MW.measuredExtractOpts(f).maxDist}" style="width:4.5em"> mm</label>
         <label>${tt('Max angle')}<input id="ex-ang" value="${MW.measuredExtractOpts(f).maxAngleDeg}" style="width:4em">°</label>
         <label>${tt('Margin')}<input id="ex-mar" value="${MW.measuredExtractOpts(f).margin}" style="width:4em"> mm</label></div>
       ${['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.soll.fit.type) ? `<div class="row"><label>${tt('Support plane')}<select id="ex-plane">${['auto', 'ring', 'plane'].map((m) => `<option value="${m}" ${MW.measuredExtractOpts(f).planeMode === m ? 'selected' : ''}>${m === 'auto' ? tt('Auto (nearby points)') : m === 'ring' ? tt('Ring') : tt('Existing plane')}</option>`).join('')}</select></label>
-        <label>${tt('Plane')}<select id="ex-plane-id" ${MW.measuredExtractOpts(f).planeMode === 'plane' ? '' : 'disabled'}>${MW.state.features.filter((g) => g.type === 'Ebene' || g.soll?.fit?.type === 'Ebene' || g.measured?.type === 'Ebene').map((g) => `<option value="${g.id}" ${g.id === MW.measuredExtractOpts(f).planeId ? 'selected' : ''}>${esc(g.name)}</option>`).join('') || `<option value="0">${tt('No plane yet')}</option>`}</select></label></div>` : ''}
-      <div class="row"><button class="btn primary" id="d-from-soll" ${MW.state.data ? '' : 'disabled'} title="${tt('Fit a measured feature from scan points near this nominal. The scan should already be aligned to the CAD model.')}">${f.measured ? tt('Re-extract') : tt('Extract measured')}</button></div>
+        <label>${tt('Plane')}<select id="ex-plane-id" ${MW.measuredExtractOpts(f).planeMode === 'plane' ? '' : 'disabled'}>${MW.state.features.filter((g) => g.type === 'Ebene' || g.soll?.fit?.type === 'Ebene' || g.measured?.type === 'Ebene').map((g) => `<option value="${g.id}" ${g.id === MW.measuredExtractOpts(f).planeId ? 'selected' : ''}>${esc(g.name)}</option>`).join('') || `<option value="0">${tt('No plane yet')}</option>`}</select></label></div>
+        <p class="note">${tt('The support plane is searched around the nominal. Points are projected onto it before the fit.')}</p>` : ''}
+      <div class="row"><button class="btn primary" id="d-from-soll" ${MW.state.data ? '' : 'disabled'} title="${tt('Search scan points around the nominal and fit the measured feature. Repeat it after changing these settings.')}">${tt('Extract')}</button></div>
       ${MW.state.data ? '' : `<p class="note">${tt('Load a polygon scan and align it to the CAD model, then extract the measured feature.')}</p>`}` : ''}
     <div class="row"><label>${tt('Color')}</label><input type="color" id="d-color" value="${MW.hex(f.color)}"><span class="note">${MW.state.colorMode === 'uniform' ? tt('(uniform color mode – see View › Options)') : ''}</span></div>
     <div class="row chk"><label><input type="checkbox" id="d-vis" ${MW.state.hidden.has(f.id) ? '' : 'checked'}> ${tt('Geometry visible')}</label><label><input type="checkbox" id="d-lab" ${MW.state.hiddenLabels.has(f.id) ? '' : 'checked'}> ${tt('Annotation visible')}</label>${f.indices?.length && f.type !== 'Abstand' ? `<label title="${tt('Show the points used in the fit, in the feature colour')}"><input type="checkbox" id="d-pts" ${MW.state.colorPts || MW.state.usedPts.has(f.id) ? 'checked' : ''}> ${tt('Used points')}</label>` : ''}${MW.auxDisplayIndices(f)?.length ? `<label title="${tt('Show the points of the auxiliary plane, in blue. An assigned plane shows that plane’s own points.')}"><input type="checkbox" id="d-auxpts" ${MW.state.colorAux || MW.state.usedAux.has(f.id) ? 'checked' : ''}> ${tt('Aux-plane points')}</label>` : ''}</div>

@@ -4,7 +4,7 @@
 // model must already share one coordinate system — this module does not align them.
 import type { CadAnalytic, CadCurve } from '../cad/analytic';
 import { fitOnAssignedPlane } from './aux';
-import { FitResult, GeomType, autoFit, canonical, fitPlane, fitType } from './fit';
+import { FitResult, GeomType, autoFit, canonical, fitPlane, fitType, signedDistance } from './fit';
 import { Vec3, add, basis, dot, norm, scale, sub, unit } from './linalg';
 import { ReexParams, ReexResult, normReex, reextract } from './reextract';
 
@@ -337,6 +337,21 @@ export function nominalReexParams(fit: FitResult, maxDist = 1): ReexParams {
  * Ist from a CAD nominal: same search region + fit as re-extract, seeded by the nominal
  * (and optional CAD face samples). Throws a clear error when the scan has nothing near the nominal.
  */
+/** Distance from a point to the nominal curve, including height. A circle's in-plane residual ignores a measured feature that has moved along its axis. */
+export function distanceToNominal(nominal: FitResult, p: Vec3): number {
+  const curve = nominal.type === 'Kreis' || nominal.type === 'Langloch' || nominal.type === 'Linie' || nominal.type === 'Linienzug';
+  const radial = Math.abs(signedDistance(nominal, p));
+  if (!curve) return radial;
+  const n = unit(nominal.normal?.length === 3 ? nominal.normal : [0, 0, 1]);
+  const axial = Math.abs(dot(sub(p, nominal.center), n));
+  return Math.hypot(axial, radial);
+}
+
+/** Points the extraction may use: near the nominal, never near a measured feature that has since moved. */
+export function pointsNearNominal(nominal: FitResult, pts: Vec3[], maxDist: number): Vec3[] {
+  return pts.filter((p) => distanceToNominal(nominal, p) <= maxDist);
+}
+
 /** Refit a curve onto a support plane. A null plane means "fit the plane from these points". */
 export function refitMeasuredCurve(nominal: FitResult, pts: Vec3[], plane: FitResult | null): FitResult {
   if (pts.length < 3) return nominal;

@@ -98,7 +98,7 @@ import { CONSTRUCTIONS, CON_OUTS } from '../core/construct';
 import { CSys, Axis } from '../core/csys';
 
 
-import { creationSide, nominalAtPointer, nominalFromCad, nominalOnCad, nearerTarget } from '../core/cadnominal';
+import { creationSide, nominalAtPointer, nominalFromCad, nominalOnCad, nearerTarget, pointsNearNominal } from '../core/cadnominal';
 
 import type { DimComp, FitParamsUI, FeatureView, Preview, PeTool, AnKind, CsField } from './types';
 import { MW } from './mw';
@@ -159,7 +159,7 @@ document.addEventListener('click', (e) => { const b = (e.target as HTMLElement)?
 
 installNumFields();
 
-assignMwApp({ expandShell: (id: number, fit: any, half?: boolean) => { if (half != null) MW.shellHalf = half; return MW.expandShell(id, fit); }, openTreeMenu: (x: number, y: number, target: any, id: number | null) => MW.openTreeMenu(x, y, target, id), extractSelectedMeasured: () => MW.extractSelectedMeasured() });
+assignMwApp({ expandShell: (id: number, fit: any, half?: boolean) => { if (half != null) MW.shellHalf = half; return MW.expandShell(id, fit); }, openTreeMenu: (x: number, y: number, target: any, id: number | null) => MW.openTreeMenu(x, y, target, id), extractSelectedMeasured: () => MW.extractSelectedMeasured(), pointsNearNominal: (fit: any, pts: any, d: number) => pointsNearNominal(fit, pts, d), recomputeColorMaps: () => MW.recomputeColorMaps?.(), colorMaps: () => MW.colorMaps, alignPoseCopy: () => MW.alignPose.slice(), pushAlign: (matrix: number[]) => { const id = MW.nextAlign++; MW.alignments.push({ id, name: 'Shift', matrix, kind: 'pca', note: 'test' }); return id; } });
 assignMwApp({ state: MW.state, viewer: MW.viewer, engine: MW.engine, refitFeature: (...a: any[]) => (MW.refitFeature as any)(...a), applyEditedMesh: (...a: any[]) => (MW.applyEditedMesh as any)(...a), startFitMode: (t: any, side?: any) => MW.startFitMode(t, side), previewFromCad: (c: any, touch?: any) => MW.previewFromCad(c, touch), confirmNominal: () => MW.confirmNominal(), startAnchor: (t: any, src?: any) => MW.startAnchor(t, src), anchorPick: (h: any) => MW.anchorPick(h), anchorPickCad: (h: any) => MW.anchorPickCad(h), anchorCommit: () => MW.anchorCommit(), togglePanel: (p: any, on?: any) => MW.togglePanel(p, on), alignFromPairs: (pairs: any) => MW.alignFromPairs(pairs), activateAlign: (id: number) => MW.activateAlign(id), deleteAlign: (id: number) => MW.deleteAlign(id), beginAlign: (k: any) => MW.beginAlign(k) });
 
 MW.PE_NAME = { curveopts: 'Curve network options', curve: 'Draw curve', reduce: 'Triangle reduction', subdiv: 'Triangle subdivision', smooth: 'Smoothing', erase: 'Magic eraser' };
@@ -844,6 +844,9 @@ MW.$('#btn-an-ctrl').onclick = () => { const v = (MW.$('#an-ctrl') as HTMLSelect
 document.querySelector('#btn-an-off')?.addEventListener('click', MW.analyzeOff);
 document.querySelector('#btn-cad-cmap')?.addEventListener('click', () => { void MW.createColorMap?.(); });
 document.querySelector('#btn-home-cmap')?.addEventListener('click', () => { void MW.createColorMap?.(); });
+document.querySelector<HTMLSelectElement>('#cm-mode')?.addEventListener('change', (e) => { MW.colorView.mode = (e.target as HTMLSelectElement).value === 'raw' ? 'raw' : 'average'; MW.renderScene(); });
+document.querySelector<HTMLInputElement>('#cm-radius')?.addEventListener('change', (e) => { const v = Number((e.target as HTMLInputElement).value); if (v > 0) { MW.colorView.radius = v; MW.saveViewPrefs?.(); MW.renderScene(); } });
+document.querySelector<HTMLInputElement>('#cm-fixed')?.addEventListener('change', (e) => { const v = Number((e.target as HTMLInputElement).value); if (v > 0) { MW.colorView.fixed = v; MW.renderScene(); } });
 
 document.querySelector('#btn-an-whisk')?.addEventListener('click', () => { MW.state.an.whisk = !MW.state.an.whisk; MW.renderAll(); });
 
@@ -1114,7 +1117,7 @@ MW.$('#btn-annot-grid').onclick = () => MW.setAnnotLayout('grid');
 
 MW.PREF_KEY = 'mw-view-prefs';
 
-try { const pr = JSON.parse(localStorage.getItem(MW.PREF_KEY) ?? 'null'); if (pr) { if (pr.searchDist > 0) setSearchDistDefault(pr.searchDist); MW.state.colorMode = pr.colorMode ?? MW.state.colorMode; MW.state.uniformColor = pr.uniformColor ?? MW.state.uniformColor; MW.state.annot = { ...MW.state.annot, ...pr.annot }; MW.prefs.tolTables = !!pr.tolTables; if (pr.dec != null) setDec(+pr.dec); MW.viewTrans.on = !!pr.dataTrans; if (pr.transAmt != null && isFinite(+pr.transAmt)) MW.viewTrans.amt = Math.min(95, Math.max(5, +pr.transAmt)); if (pr.cadTrans != null) MW.cadTrans.on = !!pr.cadTrans; if (pr.cadAmt != null && isFinite(+pr.cadAmt)) MW.cadTrans.amt = Math.min(95, Math.max(5, +pr.cadAmt)); } } catch { /* */ }
+try { const pr = JSON.parse(localStorage.getItem(MW.PREF_KEY) ?? 'null'); if (pr) { if (pr.searchDist > 0) setSearchDistDefault(pr.searchDist); MW.state.colorMode = pr.colorMode ?? MW.state.colorMode; MW.state.uniformColor = pr.uniformColor ?? MW.state.uniformColor; MW.state.annot = { ...MW.state.annot, ...pr.annot }; MW.prefs.tolTables = !!pr.tolTables; if (pr.dec != null) setDec(+pr.dec); MW.viewTrans.on = !!pr.dataTrans; if (pr.transAmt != null && isFinite(+pr.transAmt)) MW.viewTrans.amt = Math.min(95, Math.max(5, +pr.transAmt)); if (pr.cadTrans != null) MW.cadTrans.on = !!pr.cadTrans; if (pr.cadAmt != null && isFinite(+pr.cadAmt)) MW.cadTrans.amt = Math.min(95, Math.max(5, +pr.cadAmt)); if (pr.colorRadius > 0 && MW.colorView) { MW.colorView.radius = Math.min(50, +pr.colorRadius); const rad = document.querySelector<HTMLInputElement>('#cm-radius'); if (rad) rad.value = String(MW.colorView.radius); } } } catch { /* */ }
 
 if (MW.state.annot.layout !== 'spread' && MW.state.annot.layout !== 'grid') MW.state.annot.layout = 'auto';
 

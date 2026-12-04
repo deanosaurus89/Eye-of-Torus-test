@@ -39,6 +39,7 @@ export function fitRibbon() {
     .sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width);
   for (const g of cand) { if (!over()) break; g.classList.add('compact'); }
   for (const g of cand) { if (!over()) break; g.classList.add('compact3'); } // narrow windows (≈1024 px): three small rows
+  for (const g of groups) { if (!over()) break; if (g.classList.contains('rb-grid')) g.classList.add('compact'); }
 }
 let fitT = 0;
 export function installFitRibbon() {
