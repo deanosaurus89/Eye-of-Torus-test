@@ -1,5 +1,5 @@
 // Scan-to-CAD color map. Distances are computed once; the color scale only remaps them.
-import { averageDistances, colorOf, colorStats, deviationHistogram, signedDistances, type OutColor, type Tri } from '../core/colormap';
+import { averageDistances, colorOf, colorStats, deviationHistogram, distributionCurve, prepareDistanceQuery, writeSignedDistances, type OutColor, type Tri } from '../core/colormap';
 import type { Vec3 } from '../core/linalg';
 import { cad } from '../cadui';
 import { t as tt } from '../i18n';
@@ -10,7 +10,7 @@ interface ColorMapRec { id: number; name: string; visible: boolean; maxDist: num
 MW.colorMaps = [] as ColorMapRec[];
 MW.colorDist = new Map<number, Float32Array>();
 MW.nextColorMap = 1;
-MW.colorView = { mode: 'average' as 'average' | 'raw', radius: 2, fixed: 3, under: 'black' as OutColor, over: 'black' as OutColor, scaleOpen: false };
+MW.colorView = { mode: 'average' as 'average' | 'raw', radius: 2, under: '#141414' as OutColor, over: '#141414' as OutColor, scaleOpen: false, legendOpen: true, symmetric: true, steps: 0 };
 
 function trisOfCad(): Tri[] {
   const out: Tri[] = [];
@@ -32,20 +32,20 @@ function trisOfCad(): Tri[] {
   return out;
 }
 
-function meshDistances(maxDist: number): Float32Array {
+async function meshDistances(maxDist: number): Promise<Float32Array> {
   const live = MW.meshArrays();
   const n = live.positions.length / 3;
-  const step = Math.max(1, Math.ceil(n / 40000));
-  const samples: Vec3[] = [];
-  for (let i = 0; i < n; i += step) samples.push([live.positions[3 * i], live.positions[3 * i + 1], live.positions[3 * i + 2]]);
-  const sparse = signedDistances(samples, trisOfCad(), maxDist);
+  const pts: Vec3[] = new Array(n);
+  const p = live.positions;
+  for (let i = 0; i < n; i++) pts[i] = [p[3 * i], p[3 * i + 1], p[3 * i + 2]];
+  const query = prepareDistanceQuery(trisOfCad(), maxDist);
   const full = new Float32Array(n);
   full.fill(Number.NaN);
-  for (let k = 0; k < sparse.length; k++) {
-    const d = sparse[k];
-    if (!Number.isFinite(d)) continue;
-    const end = Math.min(n, (k + 1) * step);
-    for (let i = k * step; i < end; i++) full[i] = d;
+  const chunk = 12000;
+  for (let i = 0; i < n; i += chunk) {
+    writeSignedDistances(pts, query, full, i, Math.min(n, i + chunk));
+    MW.status(tt('Color map… {0}%', Math.round(100 * Math.min(n, i + chunk) / Math.max(n, 1))));
+    await new Promise((r) => setTimeout(r, 0));
   }
   return full;
 }
@@ -59,7 +59,7 @@ MW.createColorMap = async function createColorMap() {
   const maxDist = 3;
   MW.status(tt('Color map…'));
   await new Promise((r) => setTimeout(r, 0));
-  const dist = meshDistances(maxDist);
+  const dist = await meshDistances(maxDist);
   const stats = colorStats(dist, 0.1);
   const rec: ColorMapRec = { id: MW.nextColorMap++, name: tt('Color map {0}', MW.colorMaps.length + 1), visible: true, maxDist, tol: 0.1, vmin: Math.min(-1, stats.min), vmax: Math.max(1, stats.max), dist };
   MW.checkpoint(tt('Color map {0}', rec.name));
@@ -90,7 +90,7 @@ MW.recomputeColorMaps = async function recomputeColorMaps() {
   const maps = MW.colorMaps as ColorMapRec[];
   if (!maps.length || !MW.state.data || !cad.faces.some((f) => !f.dropped)) return;
   for (const m of maps) {
-    const dist = meshDistances(m.maxDist);
+    const dist = await meshDistances(m.maxDist);
     m.dist = dist;
     MW.colorDist.set(m.id, dist);
   }
@@ -104,42 +104,64 @@ MW.applyColorMap = function applyColorMap() {
   const colors = MW.viewer?.colors as Float32Array | null;
   if (!dist || !colors || dist.length !== colors.length / 3) { bar?.remove(); return; }
   const view = MW.colorView;
+  const paint = { under: view.under, over: view.over, steps: view.steps, ends: 'limits' as const };
   for (let i = 0; i < dist.length; i++) {
-    const rgb = colorOf(dist[i], map.vmin, map.vmax, map.tol, { fixed: view.fixed, under: view.under, over: view.over });
+    const rgb = colorOf(dist[i], map.vmin, map.vmax, map.tol, paint);
     if (!rgb) continue;
     colors[3 * i] = rgb[0]; colors[3 * i + 1] = rgb[1]; colors[3 * i + 2] = rgb[2];
   }
   const stats = colorStats(dist, map.tol);
-  const hist = deviationHistogram(dist, map.vmin, map.vmax, 12);
-  const peak = Math.max(1, ...hist.bins, hist.under, hist.over);
-  const bars = hist.bins.map((p) => `<i style="height:${Math.max(2, 28 * p / peak)}px" title="${p.toFixed(1)}%"></i>`).join('');
-  const box = (side: 'under' | 'over', pct: number) => {
+  const hist = deviationHistogram(dist, map.vmin, map.vmax, Math.max(8, view.steps || 12));
+  const curve = distributionCurve(hist.bins);
+  const peak = Math.max(1, ...hist.bins, ...curve);
+  const bars = hist.bins.map((p) => `<i style="height:${Math.max(1, 18 * p / peak)}px" title="${p.toFixed(1)}%"></i>`).join('');
+  const pts = curve.map((p, i) => `${i + 0.5},${(100 - 100 * p / peak).toFixed(2)}`).join(' ');
+  const hex = (c: string) => c === 'yellow' ? '#f2d114' : c === 'hide' || c === 'black' || !/^#[0-9a-f]{6}$/i.test(c) ? '#141414' : c;
+  const end = (side: 'under' | 'over', pct: number) => {
     const c = side === 'under' ? view.under : view.over;
-    const paint = c === 'hide' ? 'transparent' : c === 'yellow' ? '#f2d20a' : '#111';
-    return `<button type="button" class="cb-out" data-out="${side}" title="${tt('Out of range')} ${pct.toFixed(0)}%" style="background:${paint};${c === 'hide' ? 'opacity:.35' : ''}"></button>`;
+    const label = side === 'under' ? tt('Below min') : tt('Above max');
+    return `<span class="cb-end" title="${label} ${pct.toFixed(0)}%"><input type="color" class="cb-out" data-out="${side}" value="${hex(c)}" title="${label}"><button type="button" data-hide="${side}" class="${c === 'hide' ? 'on' : ''}" title="${tt('Hidden: do not draw points on this side')}">${tt('Hidden')}</button></span>`;
   };
   let el = bar;
   if (!el) { el = document.createElement('div'); el.id = 'cad-colorbar'; MW.viewer.el.appendChild(el); }
   el.classList.toggle('open', !!view.scaleOpen);
-  el.innerHTML = `<div class="cb-title">${MW.esc(map.name)}</div>
-    <div class="cb-scale">${box('under', hist.under)}<span class="cb-track"><span class="cb-bar"></span><span class="cb-hist">${bars}</span></span>${box('over', hist.over)}</div>
-    <div class="cb-ticks"><span>${map.vmin.toFixed(2)}</span><span>±${map.tol.toFixed(2)}</span><span>${map.vmax.toFixed(2)} mm</span></div>
+  el.classList.toggle('collapsed', !view.legendOpen);
+  const span = Math.max(Math.abs(map.vmin), Math.abs(map.vmax));
+  el.innerHTML = `<button type="button" class="cb-tab" title="${tt('Show the color scale')}">${tt('Color map')}</button>
+    <div class="cb-body"><div class="cb-title"><span>${MW.esc(map.name)}</span><button type="button" class="cb-fold" title="${tt('Hide the color scale')}">▾</button></div>
+    <div class="cb-scale">${end('under', hist.under)}<span class="cb-track"><span class="cb-bar"></span><span class="cb-hist">${bars}</span><svg class="cb-curve" viewBox="0 0 ${hist.bins.length} 100" preserveAspectRatio="none"><polyline points="${pts}"></polyline></svg></span>${end('over', hist.over)}</div>
+    <div class="cb-ticks"><span>${map.vmin.toFixed(2)}</span><span>${tt('Tolerance band ±')} ${map.tol.toFixed(2)}</span><span>${map.vmax.toFixed(2)} mm</span></div>
     <div class="cb-stats">${tt('Min')} ${stats.min.toFixed(3)} · ${tt('Max')} ${stats.max.toFixed(3)} · ${tt('Mean')} ${stats.mean.toFixed(3)} · σ ${stats.std.toFixed(3)} · ${stats.inside.toFixed(0)}% ${tt('in tol')}</div>
-    <div class="cb-edit"><label>${tt('Min')}<input data-cm="vmin" value="${map.vmin}"></label><label>${tt('Max')}<input data-cm="vmax" value="${map.vmax}"></label><label>±<input data-cm="tol" value="${map.tol}"></label></div>`;
-  el.querySelector('.cb-title')?.addEventListener('click', () => { view.scaleOpen = !view.scaleOpen; MW.renderScene(); });
-  el.querySelectorAll<HTMLInputElement>('[data-cm]').forEach((input) => input.addEventListener('change', () => {
-    const k = input.dataset.cm as 'vmin' | 'vmax' | 'tol';
+    <div class="cb-edit">
+      <label title="${tt('One ± value sets both limits.')}"><input type="checkbox" data-sym ${view.symmetric ? 'checked' : ''}> ${tt('Symmetric')}</label>
+      <label title="${tt('Half-width of the color scale when Symmetric is on.')}">±<input data-cm="span" value="${span}"></label>
+      <label>${tt('Min')}<input data-cm="vmin" value="${map.vmin}"></label>
+      <label>${tt('Max')}<input data-cm="vmax" value="${map.vmax}"></label>
+      <label title="${tt('Green band around zero. Points inside it are in tolerance. This is not the colour step and not the neighbourhood radius.')}">${tt('Tolerance band ±')}<input data-cm="tol" value="${map.tol}"></label>
+      <label title="${tt('How many color steps sit between the limits. 0 keeps a smooth ramp.')}">${tt('Color steps')}<input data-cm="steps" value="${view.steps || 0}"></label>
+    </div></div>`;
+  const redraw = () => MW.renderScene();
+  el.querySelector('.cb-title')?.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('.cb-fold')) return; view.scaleOpen = !view.scaleOpen; redraw(); });
+  el.querySelector('.cb-fold')?.addEventListener('click', (e) => { e.stopPropagation(); view.legendOpen = false; redraw(); });
+  el.querySelector('.cb-tab')?.addEventListener('click', () => { view.legendOpen = true; redraw(); });
+  el.querySelector<HTMLInputElement>('[data-sym]')!.onchange = (e) => { view.symmetric = (e.target as HTMLInputElement).checked; if (view.symmetric) { const a = Math.max(Math.abs(map.vmin), Math.abs(map.vmax), 0.01); map.vmin = -a; map.vmax = a; } redraw(); };
+  const applyField = (input: HTMLInputElement) => {
+    const k = input.dataset.cm;
     const v = Number(input.value.replace(',', '.'));
     if (!Number.isFinite(v)) return;
-    map[k] = k === 'tol' ? Math.max(0, v) : v;
-    MW.renderScene();
-  }));
-  el.querySelectorAll<HTMLButtonElement>('[data-out]').forEach((b) => b.addEventListener('click', (e) => {
+    if (k === 'span') { const a = Math.abs(v); map.vmin = -a; map.vmax = a; view.symmetric = true; }
+    else if (k === 'tol') map.tol = Math.max(0, v);
+    else if (k === 'steps') view.steps = Math.max(0, Math.round(v));
+    else if (k === 'vmin' || k === 'vmax') { map[k] = v; view.symmetric = Math.abs(map.vmin + map.vmax) < 1e-6; }
+    redraw();
+  };
+  el.querySelectorAll<HTMLInputElement>('[data-cm]').forEach((input) => input.addEventListener('change', () => applyField(input)));
+  el.querySelectorAll<HTMLInputElement>('[data-out]').forEach((input) => input.addEventListener('change', () => { view[input.dataset.out === 'over' ? 'over' : 'under'] = input.value; redraw(); }));
+  el.querySelectorAll<HTMLButtonElement>('[data-hide]').forEach((b) => b.addEventListener('click', (e) => {
     e.stopPropagation();
-    const k = b.dataset.out === 'over' ? 'over' : 'under';
-    const order: OutColor[] = ['black', 'yellow', 'hide'];
-    view[k] = order[(order.indexOf(view[k]) + 1) % order.length];
-    MW.renderScene();
+    const k = b.dataset.hide === 'over' ? 'over' : 'under';
+    view[k] = view[k] === 'hide' ? '#141414' : 'hide';
+    redraw();
   }));
 };
 

@@ -39,11 +39,17 @@ function closestOnTri(p: Vec3, t: Tri): { q: Vec3; n: Vec3; d2: number } {
   return { q, n: nn, d2: dot(w, w) };
 }
 
-/** Signed distance of each point to the nearest triangle. NaN when farther than maxDist. */
-export function signedDistances(points: Vec3[], tris: Tri[], maxDist: number): Float32Array {
-  const out = new Float32Array(points.length);
-  out.fill(Number.NaN);
-  if (!tris.length || !points.length) return out;
+export interface DistanceQuery {
+  tris: Tri[];
+  cell: number;
+  maxDist: number;
+  grid: Map<string, number[]>;
+  broad: number[];
+  boxes: { mn: Vec3; mx: Vec3 }[];
+}
+
+/** Triangle index used by a per-vertex distance. The grid only finds candidate triangles. */
+export function prepareDistanceQuery(tris: Tri[], maxDist: number): DistanceQuery {
   const cell = Math.max(maxDist, 0.5);
   const key = (x: number, y: number, z: number) => `${x}|${y}|${z}`;
   const grid = new Map<string, number[]>();
@@ -51,20 +57,14 @@ export function signedDistances(points: Vec3[], tris: Tri[], maxDist: number): F
     const k = key(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
     const a = grid.get(k); if (a) a.push(i); else grid.set(k, [i]);
   };
-  const span = (t: Tri, k: number) => [t.a[k], t.b[k], t.c[k]];
-  const box = (t: Tri) => {
-    const xs = span(t, 0), ys = span(t, 1), zs = span(t, 2);
-    return {
-      mn: [Math.min(...xs), Math.min(...ys), Math.min(...zs)] as Vec3,
-      mx: [Math.max(...xs), Math.max(...ys), Math.max(...zs)] as Vec3,
-    };
-  };
-  // A planar CAD face can be one large triangle. Index its whole box, and keep a short list
-  // of the few that are too big for the grid so a point in the middle is still measured.
+  const boxes = tris.map((t) => {
+    const xs = [t.a[0], t.b[0], t.c[0]], ys = [t.a[1], t.b[1], t.c[1]], zs = [t.a[2], t.b[2], t.c[2]];
+    return { mn: [Math.min(...xs), Math.min(...ys), Math.min(...zs)] as Vec3, mx: [Math.max(...xs), Math.max(...ys), Math.max(...zs)] as Vec3 };
+  });
   const broad: number[] = [];
   tris.forEach((t, i) => {
     put(t.a, i); put(t.b, i); put(t.c, i);
-    const b = box(t);
+    const b = boxes[i];
     const x0 = Math.floor(b.mn[0] / cell), x1 = Math.floor(b.mx[0] / cell);
     const y0 = Math.floor(b.mn[1] / cell), y1 = Math.floor(b.mx[1] / cell);
     const z0 = Math.floor(b.mn[2] / cell), z1 = Math.floor(b.mx[2] / cell);
@@ -72,69 +72,100 @@ export function signedDistances(points: Vec3[], tris: Tri[], maxDist: number): F
     if (cells > 4096) { broad.push(i); return; }
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) put([x * cell, y * cell, z * cell], i);
   });
-  const nearBox = (p: Vec3, t: Tri) => {
-    const b = box(t);
-    let gap = 0;
-    for (let k = 0; k < 3; k++) {
-      if (p[k] < b.mn[k]) gap = Math.max(gap, b.mn[k] - p[k]);
-      else if (p[k] > b.mx[k]) gap = Math.max(gap, p[k] - b.mx[k]);
-    }
-    return gap <= maxDist;
-  };
+  return { tris, cell, maxDist, grid, broad, boxes };
+}
+
+/** Write signed distances for points [from, to). Each point gets its own value. */
+export function writeSignedDistances(points: Vec3[], q: DistanceQuery, out: Float32Array, from = 0, to = points.length) {
+  if (!q.tris.length) return;
+  const { tris, cell, grid, broad, boxes, maxDist } = q;
+  const key = (x: number, y: number, z: number) => `${x}|${y}|${z}`;
   const max2 = maxDist * maxDist;
-  for (let i = 0; i < points.length; i++) {
+  const stamp = new Int32Array(tris.length);
+  let mark = 1;
+  const end = Math.min(to, points.length);
+  for (let i = from; i < end; i++) {
     const p = points[i];
     const ix = Math.floor(p[0] / cell), iy = Math.floor(p[1] / cell), iz = Math.floor(p[2] / cell);
-    let best = max2, nrm: Vec3 = [0, 0, 1], q: Vec3 = p, found = false;
-    const seen = new Set<number>();
-    for (const ti of broad) {
-      if (seen.has(ti) || !nearBox(p, tris[ti])) continue;
-      seen.add(ti);
+    let best = max2, nrm: Vec3 = [0, 0, 1], hitQ: Vec3 = p, found = false;
+    if (++mark === 0x7fffffff) { stamp.fill(0); mark = 1; }
+    const take = (ti: number) => {
+      if (stamp[ti] === mark) return;
+      stamp[ti] = mark;
       const hit = closestOnTri(p, tris[ti]);
-      if (hit.d2 < best) { best = hit.d2; nrm = hit.n; q = hit.q; found = true; }
+      if (hit.d2 < best) { best = hit.d2; nrm = hit.n; hitQ = hit.q; found = true; }
+    };
+    for (const ti of broad) {
+      const b = boxes[ti];
+      let gap = 0;
+      for (let k = 0; k < 3; k++) {
+        if (p[k] < b.mn[k]) gap = Math.max(gap, b.mn[k] - p[k]);
+        else if (p[k] > b.mx[k]) gap = Math.max(gap, p[k] - b.mx[k]);
+      }
+      if (gap <= maxDist) take(ti);
     }
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
       const bucket = grid.get(key(ix + dx, iy + dy, iz + dz));
       if (!bucket) continue;
-      for (const ti of bucket) {
-        if (seen.has(ti)) continue;
-        seen.add(ti);
-        const hit = closestOnTri(p, tris[ti]);
-        if (hit.d2 < best) { best = hit.d2; nrm = hit.n; q = hit.q; found = true; }
-      }
+      for (const ti of bucket) take(ti);
     }
     if (found && best <= max2 + 1e-8) {
-      const w = sub(p, q);
-      const sign = dot(w, nrm) >= 0 ? 1 : -1;
-      out[i] = sign * Math.sqrt(Math.max(0, best));
+      const w = sub(p, hitQ);
+      out[i] = (dot(w, nrm) >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, best));
     }
   }
+}
+
+/** Signed distance of each point to the nearest triangle. NaN when farther than maxDist. */
+export function signedDistances(points: Vec3[], tris: Tri[], maxDist: number): Float32Array {
+  const out = new Float32Array(points.length);
+  out.fill(Number.NaN);
+  if (!tris.length || !points.length) return out;
+  writeSignedDistances(points, prepareDistanceQuery(tris, maxDist), out);
   return out;
 }
 
-export type OutColor = 'black' | 'yellow' | 'hide';
+/** A named end colour, `hide`, or any `#rrggbb` from the colour picker. */
+export type OutColor = 'black' | 'yellow' | 'hide' | (string & {});
 
-function outRgb(c: OutColor | undefined): [number, number, number] | null {
+export function outRgb(c: OutColor | undefined): [number, number, number] | null {
   if (c === 'hide') return null;
   if (c === 'yellow') return [0.95, 0.82, 0.08];
+  const hex = typeof c === 'string' && /^#([0-9a-f]{6})$/i.exec(c);
+  if (hex) {
+    const n = parseInt(hex[1], 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
   return [0.08, 0.08, 0.08];
 }
 
-/** Blue under −tol, green inside ±tol, red above +tol. Beyond `fixed`, the end box colour, or null when that box is hidden. */
-export function colorOf(d: number, vmin: number, vmax: number, tol: number, opt?: { fixed?: number; under?: OutColor; over?: OutColor }): [number, number, number] | null {
+function stepped(t: number, steps?: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  if (!steps || steps < 2) return u;
+  const i = Math.min(steps - 1, Math.floor(u * steps));
+  return (i + 0.5) / steps;
+}
+
+/** Blue under −tol, green inside ±tol, red above +tol. Outside the limits, the end colour, or null when that end is hidden. */
+export function colorOf(d: number, vmin: number, vmax: number, tol: number, opt?: { fixed?: number; under?: OutColor; over?: OutColor; steps?: number; ends?: 'limits' }): [number, number, number] | null {
   if (!Number.isFinite(d)) return null;
-  const fixed = opt?.fixed;
-  if (fixed != null && fixed > 0 && d < -fixed) return outRgb(opt?.under ?? 'black');
-  if (fixed != null && fixed > 0 && d > fixed) return outRgb(opt?.over ?? 'black');
+  if (opt?.ends === 'limits') {
+    if (d < vmin) return outRgb(opt.under ?? 'black');
+    if (d > vmax) return outRgb(opt.over ?? 'black');
+  } else {
+    const fixed = opt?.fixed;
+    if (fixed != null && fixed > 0 && d < -fixed) return outRgb(opt?.under ?? 'black');
+    if (fixed != null && fixed > 0 && d > fixed) return outRgb(opt?.over ?? 'black');
+  }
   if (Math.abs(d) <= tol) {
     const t = Math.abs(d) / Math.max(tol, 1e-9);
     return [0.2 + 0.45 * t, 0.62, 0.28];
   }
   if (d > 0) {
-    const t = Math.min(1, (d - tol) / Math.max(vmax - tol, 1e-6));
+    const t = stepped((d - tol) / Math.max(vmax - tol, 1e-6), opt?.steps);
     return [0.75 + 0.2 * t, 0.28 * (1 - t), 0.12];
   }
-  const t = Math.min(1, (-d - tol) / Math.max(-vmin - tol, 1e-6));
+  const t = stepped((-d - tol) / Math.max(-vmin - tol, 1e-6), opt?.steps);
   return [0.12, 0.28 * (1 - t), 0.75 + 0.2 * t];
 }
 
@@ -156,32 +187,59 @@ export function deviationHistogram(dist: ArrayLike<number>, vmin: number, vmax: 
   return { bins: counts.map(share), under: share(under), over: share(over), n };
 }
 
-/** Replace each distance with the mean of the neighbourhood cells around it. One pass, so a large scan stays responsive and single-vertex spikes stop looking like a patchwork. */
+/** Gaussian curve through the bin shares, so the legend is not only hard bars. */
+export function distributionCurve(bins: number[]): number[] {
+  const w = [0.06, 0.24, 0.4, 0.24, 0.06];
+  return bins.map((_, i) => {
+    let acc = 0, wt = 0;
+    for (let k = -2; k <= 2; k++) {
+      const v = bins[i + k];
+      if (v == null) continue;
+      acc += w[k + 2] * v; wt += w[k + 2];
+    }
+    return wt ? acc / wt : 0;
+  });
+}
+
+/**
+ * Per-vertex Gaussian smooth. The grid only finds neighbours; the weight is the
+ * Euclidean distance from this vertex, so two vertices in one cell do not share a colour.
+ */
 export function averageDistances(points: Vec3[], dist: Float32Array, radius: number): Float32Array {
   const out = new Float32Array(dist.length);
   out.set(dist);
   if (!(radius > 0) || points.length !== dist.length) return out;
-  const cell = Math.max(radius, 0.25);
+  const cell = Math.max(radius / 2, 0.2);
   const key = (x: number, y: number, z: number) => `${x}|${y}|${z}`;
-  const acc = new Map<string, { sum: number; n: number }>();
-  const ix = new Int32Array(points.length), iy = new Int32Array(points.length), iz = new Int32Array(points.length);
+  const grid = new Map<string, number[]>();
   for (let i = 0; i < points.length; i++) {
     if (!Number.isFinite(dist[i])) continue;
     const p = points[i];
-    const x = Math.floor(p[0] / cell), y = Math.floor(p[1] / cell), z = Math.floor(p[2] / cell);
-    ix[i] = x; iy[i] = y; iz[i] = z;
-    const k = key(x, y, z);
-    const a = acc.get(k);
-    if (a) { a.sum += dist[i]; a.n++; } else acc.set(k, { sum: dist[i], n: 1 });
+    const k = key(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
+    const a = grid.get(k); if (a) a.push(i); else grid.set(k, [i]);
   }
+  const sigma2 = 2 * (radius / 2) * (radius / 2);
+  const r2 = radius * radius;
   for (let i = 0; i < points.length; i++) {
     if (!Number.isFinite(dist[i])) continue;
-    let sum = 0, n = 0;
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
-      const a = acc.get(key(ix[i] + dx, iy[i] + dy, iz[i] + dz));
-      if (a) { sum += a.sum; n += a.n; }
+    const p = points[i];
+    const ix = Math.floor(p[0] / cell), iy = Math.floor(p[1] / cell), iz = Math.floor(p[2] / cell);
+    let sum = dist[i], wsum = 1;
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) {
+      const bucket = grid.get(key(ix + dx, iy + dy, iz + dz));
+      if (!bucket) continue;
+      const stride = Math.max(1, Math.ceil(bucket.length / 8));
+      for (let j = 0; j < bucket.length; j += stride) {
+        const id = bucket[j];
+        if (id === i) continue;
+        const q = points[id];
+        const dd = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+        if (dd > r2) continue;
+        const w = Math.exp(-dd / sigma2);
+        sum += w * dist[id]; wsum += w;
+      }
     }
-    if (n) out[i] = sum / n;
+    if (wsum) out[i] = sum / wsum;
   }
   return out;
 }

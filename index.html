@@ -20,7 +20,6 @@
     <button class="tab" data-tab="analyze">Analyze</button>
     <button class="tab" data-tab="re" title="Reverse Engineering"><span class="t-long">Reverse Engineering</span><span class="t-short">RE</span></button>
     <button class="tab" data-tab="nuetz">Tools</button>
-    <button class="tab" data-tab="align" title="Alignment (Beta): move the measured mesh onto the CAD model">Alignment <span class="beta">Beta</span></button>
     <button class="tab" data-tab="ansicht">View</button>
     <button class="tab" data-tab="hilfe">Help</button>
   </nav>
@@ -52,14 +51,20 @@
       <div class="group rb-grid"><div class="btns" id="feat-type-btns"></div><div class="glabel">Features</div></div>
       <div class="rsec" data-phone title="Coordinate Systems"><span>Coordinate Systems</span></div>
       <div class="group"><div class="btns">
-        <div class="rb-col sep" id="cm-ribbon">
-          <button class="rb-s" id="btn-home-cmap" title="Compare the aligned scan to the CAD model. Each scan point is colored by its signed distance: blue inside, green within tolerance, red outside."><span class="ico">◑</span><span>Color map</span></button>
-          <label class="cm-lab" title="Neighbourhood average hides the patchwork of single vertices. Raw shows each point."><select id="cm-mode" title="Display mode. Neighbourhood average is the default."><option value="average">Average</option><option value="raw">Raw</option></select></label>
-          <label class="cm-lab" title="Radius of the neighbourhood average, in millimetres, and the fixed ± limit. Points outside that limit use the end boxes.">r <input id="cm-radius" value="2" title="Neighbourhood radius, mm"> ±<input id="cm-fixed" value="3" title="Fixed colour-scale limit, mm"></label>
-        </div>
         <button class="big" id="btn-cs-new" title="New coordinate system from features (primary – secondary – origin)"><span class="ico" id="ico-cs"></span>New 3-2-1</button>
         <div class="rb-col"><button class="rb-s" id="btn-cs-activate" title="Make the selected coordinate system active (select “Global (WCS)” in the tree to return to the global system)"><span class="ico">●</span><span>Activate</span></button><div class="rb-ghost"></div><div class="rb-ghost"></div></div>
       </div><div class="glabel">Coordinate Systems</div></div>
+      <div class="rsec" data-phone title="Color map"><span>Color map</span></div>
+      <div class="group" id="start-cmap"><div class="btns">
+        <button class="big" id="btn-home-cmap" title="Compare the aligned scan to the CAD model. Each scan point is colored by its signed distance: blue inside, green within tolerance, red outside."><span class="ico">◑</span>Color map</button>
+        <label class="cm-lab" title="Neighbourhood average is a Gaussian smooth of each vertex. Raw shows the unsmoothed distance.">Display <select id="cm-mode" title="Display mode. Neighbourhood average is the default."><option value="average">Average</option><option value="raw">Raw</option></select></label>
+        <label class="cm-lab" title="Radius of the Gaussian neighbourhood, in millimetres. Also set under Home, then Options.">Radius <input id="cm-radius" value="2" title="Neighbourhood radius, mm"> mm</label>
+      </div><div class="glabel">Color map</div></div>
+      <div class="rsec" data-phone title="Alignment"><span>Alignment</span></div>
+      <div class="group" id="start-align"><div class="btns">
+        <button class="big" id="btn-align-open" title="Open Alignment: pre-align the scan to the CAD model, then best-fit. N-point uses two views."><span class="ico">⌖</span>Alignment</button>
+        <button class="big" id="btn-align-orig" title="Show the mesh as imported. The identity alignment. Measured features move back with the mesh."><span class="ico">↺</span>Original</button>
+      </div><div class="glabel">Alignment <span class="beta">Beta</span></div></div>
       <div class="rsec" data-phone title="Mesh editing"><span>Mesh editing</span></div>
       <div class="group"><div class="btns">
         <div class="rb-col">
@@ -156,14 +161,6 @@
         <button class="big" id="btn-whatsnew" title="Changes per version"><span class="ico">★</span>What's new</button>
       </div><div class="glabel">Help</div></div>
       <div class="group"><div class="btns"><div class="ver-box" id="ver-box"></div></div><div class="glabel">Version</div></div>
-    </div>
-    <div class="panel hidden" data-tab="align">
-      <div class="rsec" data-phone title="Alignment"><span>Alignment</span></div>
-      <div class="group"><div class="btns">
-        <button class="big" id="btn-align-open" title="Open Alignment: pre-align the scan to the CAD model, then best-fit. N-point uses two views."><span class="ico">⌖</span>Alignment</button>
-        <button class="big" id="btn-align-orig" title="Show the mesh as imported. The identity alignment. Measured features move back with the mesh."><span class="ico">↺</span>Original</button>
-      </div><div class="glabel">Alignment <span class="beta">Beta</span></div></div>
-      <p class="note" style="max-width:28em;padding:6px 8px">Beta. Alignment opens one dialog: pre-align with N-point (two views) or Auto, then best-fit. Measured features move with the scan. Original puts the scan back.</p>
     </div>
     <div class="panel hidden" data-tab="ansicht">
       <div class="rsec" data-phone title="Views"><span>Views</span></div>

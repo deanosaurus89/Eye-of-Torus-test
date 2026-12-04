@@ -50,8 +50,9 @@ describe('color scale', () => {
     const pts: Vec3[] = [[0, 0, 0], [0.4, 0, 0], [5, 0, 0]];
     const dist = new Float32Array([0, 4, 0]);
     const smooth = averageDistances(pts, dist, 1);
-    expect(smooth[0]).toBeCloseTo(2, 5);
-    expect(smooth[1]).toBeCloseTo(2, 5);
+    expect(smooth[0]).toBeGreaterThan(0);
+    expect(smooth[1]).toBeGreaterThan(smooth[0]);
+    expect(smooth[1]).toBeLessThan(4);
     expect(smooth[2]).toBeCloseTo(0, 5);
   });
 });

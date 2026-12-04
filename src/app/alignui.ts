@@ -39,6 +39,7 @@ interface AlignMode {
 
 MW.alignments = [] as AlignRec[];
 MW.activeAlign = 0;
+MW.alignSel = 0;
 MW.alignPose = eye();
 MW.nextAlign = 1;
 MW.alignMode = null as AlignMode | null;
@@ -52,6 +53,7 @@ MW.resetAlign = function resetAlign() {
   splitClose();
   MW.alignments = [];
   MW.activeAlign = 0;
+  MW.alignSel = 0;
   MW.alignPose = eye();
   MW.nextAlign = 1;
   MW.alignMode = null;
@@ -453,12 +455,23 @@ MW.runFeatFit = async function runFeatFit() {
   await storeAlign(tt('Feature fit {0}', MW.nextAlign), r.matrix, 'features', tt('Feature fit. {0}', lines));
 };
 
+function alignIcon(kind: string): string {
+  if (kind === 'points') return '⌖';
+  if (kind === 'icp') return '◎';
+  if (kind === 'frame') return '⊞';
+  if (kind === 'features') return '⬡';
+  if (kind === 'pca') return '✧';
+  return '↺';
+}
+
 MW.alignTree = function alignTree(node: (html: string, cls: string, onClick?: () => void, sel?: boolean) => HTMLElement) {
   node(`<span class="tw">▾</span>▣ ${tt('Alignments')} <span class="beta">Beta</span>`, 'indent1 grp-align');
-  const original = node(`${MW.activeAlign === 0 ? '● ' : ''}${tt('Original')}`, 'indent2', () => { void MW.activateAlign(0); }, MW.activeAlign === 0);
+  const pick = (id: number) => { MW.alignSel = id; MW.renderTree(); };
+  const original = node(`${alignIcon('original')} ${MW.activeAlign === 0 ? '● ' : ''}${tt('Original')}`, 'indent2', () => pick(0), MW.alignSel === 0);
+  original.title = tt('Original');
   original.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openAlignContext(e.clientX, e.clientY, 0); };
   for (const a of MW.alignments as AlignRec[]) {
-    const row = node(`${MW.activeAlign === a.id ? '● ' : ''}${MW.esc(a.name)}`, 'indent2', () => { void MW.activateAlign(a.id); }, MW.activeAlign === a.id);
+    const row = node(`${alignIcon(a.kind)} ${MW.activeAlign === a.id ? '● ' : ''}${MW.esc(a.name)}`, 'indent2', () => pick(a.id), MW.alignSel === a.id);
     row.title = a.note;
     row.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openAlignContext(e.clientX, e.clientY, a.id); };
   }

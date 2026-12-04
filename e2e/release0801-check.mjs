@@ -87,7 +87,7 @@ try {
   });
   if (slot.n < 5 || slot.type !== 'Langloch' || !/first end arc/.test(slot.guide)) fail('5-point slot did not preview ' + JSON.stringify(slot));
 
-  await page.click('[data-tab="align"]');
+  await page.click('[data-tab="merkmale"]');
   await page.click('#btn-align-open');
   await page.click('[data-pre="points"]');
   await page.waitForSelector('#align-split .split-div');

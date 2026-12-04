@@ -46,7 +46,7 @@ for (const v of VIEWS) {
   rows.push(`Start: ${JSON.stringify(st)}`);
   const T8 = ['Ebene', 'Kreis', 'Zylinder', 'Langloch', 'Linie', 'Kegel', 'Kugel', 'Punkt', 'Abstand'];
   if (JSON.stringify(st.types) !== JSON.stringify(T8) || !st.typeDd || !st.auto) fail(`${v.name}px Start: Auto/types ${JSON.stringify(st.types)}`);
-  if (v.name === '390' ? st.chips !== 3 || st.groupsVis !== 1 : st.chips !== 0 || st.groupsVis !== 3) fail(`${v.name}px Start: chips ${st.chips}, visible groups ${st.groupsVis}`);
+  if (v.name === '390' ? st.chips !== 5 || st.groupsVis !== 1 : st.chips !== 0 || st.groupsVis !== 5) fail(`${v.name}px Start: chips ${st.chips}, visible groups ${st.groupsVis}`);
   if (JSON.stringify(st.more) !== JSON.stringify(['Freeform', 'Polyline', 'Torus', 'Bolt circle'])) fail(`${v.name}px Start: ⋯ More ${JSON.stringify(st.more)}`);
   if (JSON.stringify(st.meshMore) !== JSON.stringify(['Subdivide'])) fail(`${v.name}px Start: mesh ⋯ More ${JSON.stringify(st.meshMore)}`);
   if (!['Reduce', 'Smooth', 'Magic eraser', 'Compare', 'Restore original'].every((x) => st.mesh.includes(x))) fail(`${v.name}px Start: mesh group ${JSON.stringify(st.mesh)}`);

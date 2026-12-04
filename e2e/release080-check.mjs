@@ -47,7 +47,7 @@ try {
   await page.waitForFunction(() => (window.__app.state.data?.triCount ?? 0) > 1000, null, { timeout: 180000 });
   await page.evaluate(() => document.querySelector('#whatsnew')?.remove());
 
-  await page.click('[data-tab="align"]');
+  await page.click('[data-tab="merkmale"]');
   await page.click('#btn-align-open');
   await page.click('[data-pre="points"]');
   await page.waitForSelector('#align-split canvas');

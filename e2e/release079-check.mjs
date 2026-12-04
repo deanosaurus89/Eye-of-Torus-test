@@ -184,8 +184,9 @@ try {
   }));
   if (off2.ribbon || off2.gear) fail('gear did not turn the CAD mesh off ' + JSON.stringify(off2));
 
-  const tab = await page.locator('button.tab[data-tab="align"]').innerText();
-  if (!/Alignment/i.test(tab) || !/Beta/i.test(tab)) fail('Alignment tab is not marked Beta: ' + tab);
+  await page.click('button.tab[data-tab="merkmale"]');
+  const tab = await page.locator('.panel[data-tab="merkmale"]').innerText();
+  if (!/Alignment/i.test(tab) || !/Beta/i.test(tab)) fail('Alignment on Start is not marked Beta: ' + tab.slice(0, 200));
 
   if (errors.length) fail(errors.join(' | '));
   else if (!process.exitCode) console.log('release079: OK');

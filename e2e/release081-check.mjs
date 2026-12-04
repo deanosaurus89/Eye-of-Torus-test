@@ -45,7 +45,7 @@ try {
     A.renderAll();
     return f.measured.center[0];
   });
-  await page.click('button.tab[data-tab="align"]');
+  await page.click('button.tab[data-tab="merkmale"]');
   await page.click('#btn-align-open');
   const tree = await page.evaluate(() => document.getElementById('dialog')?.innerText || '');
   if (!/Scan to CAD/i.test(tree) || !/Geometry to Geometry/i.test(tree)) fail('decision tree missing ' + tree.slice(0, 400));
