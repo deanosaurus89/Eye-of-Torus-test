@@ -59,7 +59,8 @@ try {
     row?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 80, clientY: 80 }));
     return document.querySelector('.ctx-menu')?.innerText || '';
   });
-  if (!/Activate|Deactivate/.test(menu) || !/Delete/.test(menu) || !/Properties/.test(menu)) fail('color map menu ' + menu);
+  const eye = await page.evaluate(() => !!document.querySelector('#tree .grp-cmap > .eye'));
+  if (/Activate|Deactivate/.test(menu) || !/Delete/.test(menu) || !/Properties/.test(menu) || !eye) fail('color map menu ' + menu + ' eye ' + eye);
 
   const moved = await page.evaluate(() => {
     const A = window.__app;

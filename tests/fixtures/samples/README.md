@@ -1,6 +1,6 @@
 # Test meshes
 
-These gzipped meshes are **not** stored in git (see `.gitignore`). Keep them untracked. Do not `git add` them. Vitest and the browser checks load them from here when the file is present, and skip when it is absent.
+`beispielteil.stl.gz`, `multifeature.stl.gz` and `inseldemo.stl.gz` are tracked here for tests only. They are not Load sample parts. Other gzipped meshes in this folder stay gitignored. Vitest and the browser checks skip a case when its mesh is absent.
 
 | File | Role |
 |---|---|

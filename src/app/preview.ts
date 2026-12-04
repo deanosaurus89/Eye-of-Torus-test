@@ -33,7 +33,7 @@ import { t as tt, typeName } from '../i18n';
 
 import { Hit } from '../viewer';
 
-import { FitResult, GeomType, fitPlane } from '../core/fit';
+import { FitResult, GeomType } from '../core/fit';
 
 import { zoneSrcFor } from '../core/geombound';
 
@@ -56,7 +56,7 @@ import { constructionIsNominal } from '../core/construct';
 
 import { NurbsParams } from '../core/nurbs';
 
-import { distanceToNominal, nominalOnCad, nominalReexParams, pointsNearNominal, refitMeasuredCurve } from '../core/cadnominal';
+import { defaultOrient, nominalOnCad, nominalReexParams, planeLockedToNormal, pointsNearNominal, refitMeasuredCurve, splitCurveIndices, type CurveSideOpt } from '../core/cadnominal';
 
 import type { FitMode, ConMode, FeatureView, Preview, V3 } from './types';
 import { MW } from './mw';
@@ -440,7 +440,7 @@ MW.commitNominal = function commitNominal(p: Preview) {
   };
   const node = asNode(f);
   const keptAux = attachCadAux('soll', t, p.aux?.plane);
-  node.soll = { source: 'cad', fit: { ...p.fit, residuals: undefined }, method: 'aus CAD', faceId: p.cadFace, faceIds: p.cadIds, seed: p.cadSeed, loops: p.loops?.map((L) => L.map((q) => [...q] as Vec3)), aux: keptAux ? { plane: keptAux, source: 'aus CAD' } : undefined };
+  node.soll = { source: 'cad', fit: { ...p.fit, residuals: undefined }, method: 'aus CAD', faceId: p.cadFace, faceIds: p.cadIds, seed: p.cadSeed, loops: p.loops?.map((L) => L.map((q) => [...q] as Vec3)), aux: keptAux ? { plane: keptAux, source: 'aus CAD' } : undefined, orient: defaultOrient(p.fit.type) };
   MW.state.features.push(node); MW.touchProject();
   MW.seedNominalControls(node);
   MW.state.sel = [node.id]; MW.state.selControl = null; MW.state.addFeat = node.id;
@@ -454,10 +454,15 @@ MW.commitNominal = function commitNominal(p: Preview) {
 const CURVE_EXTRACT = new Set(['Kreis', 'Langloch', 'Linie', 'Linienzug']);
 
 MW.measuredExtractOpts = function measuredExtractOpts(f: FeatureView) {
-  const saved = (f as { extract?: { maxDist?: number; maxAngleDeg?: number; margin?: number; planeMode?: string; planeId?: number } }).extract;
+  const saved = (f as { extract?: { maxDist?: number; maxAngleDeg?: number; margin?: number; band?: number; ring?: number; minPoints?: number; planeMode?: string; planeId?: number; orient?: string } }).extract;
   const mode = saved?.planeMode === 'ring' || saved?.planeMode === 'plane' ? saved.planeMode : 'auto';
-  return { maxDist: saved?.maxDist ?? 2, maxAngleDeg: saved?.maxAngleDeg ?? 35, margin: saved?.margin ?? 0, planeMode: mode as 'auto' | 'ring' | 'plane', planeId: saved?.planeId ?? 0 };
+  const fromSoll = f.soll?.orient === 'inner' || f.soll?.orient === 'outer' ? f.soll.orient : saved?.orient === 'outer' ? 'outer' : saved?.orient === 'inner' ? 'inner' : defaultOrient(f.soll?.fit?.type ?? f.type);
+  return { maxDist: saved?.maxDist ?? 2, maxAngleDeg: saved?.maxAngleDeg ?? 35, margin: saved?.margin ?? 0, band: saved?.band ?? 1.5, ring: saved?.ring ?? 2, minPoints: saved?.minPoints ?? 12, planeMode: mode as 'auto' | 'ring' | 'plane', planeId: saved?.planeId ?? 0, orient: fromSoll as 'inner' | 'outer' };
 };
+
+function sideOpt(opt: { maxDist: number; maxAngleDeg: number; band: number; ring: number; orient: 'inner' | 'outer' }): CurveSideOpt {
+  return { maxDist: opt.maxDist, band: opt.band, ring: opt.ring, maxAngleDeg: opt.maxAngleDeg, orient: opt.orient };
+}
 
 function chosenPlane(id: number): import('../core/fit').FitResult | null {
   const host = MW.state.features.find((g) => g.id === id);
@@ -483,25 +488,38 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     const r = await MW.busy(MW.engine.call<any>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: curve && opt.planeMode !== 'plane' ? null : aux }));
     const g = MW.viewer.model.geometry;
     const pos = g.getAttribute('position').array as ArrayLike<number>;
+    const nrm = (g.getAttribute('normal')?.array as ArrayLike<number> | undefined) ?? null;
     const gathered: import('../core/linalg').Vec3[] = [];
     for (const i of r.indices) gathered.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
-    const band = curve && opt.planeMode === 'ring' ? Math.max(opt.maxDist, MW.state.opts.ring?.width ?? 2) : opt.maxDist;
-    const pts = curve ? pointsNearNominal(fit, gathered, band) : gathered;
+    const band = curve && opt.planeMode === 'ring' ? Math.max(opt.band, MW.state.opts.ring?.width ?? 2) : opt.band;
+    const side = sideOpt({ ...opt, band });
+    const split = curve ? splitCurveIndices(fit, pos, nrm, r.indices, side) : { feat: [...r.indices] as number[], plane: [] as number[] };
+    const featIdx = split.feat;
+    const planeIdx = split.plane;
+    const pts = curve
+      ? featIdx.map((i) => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]] as import('../core/linalg').Vec3)
+      : pointsNearNominal(fit, gathered, opt.maxDist);
+    const planePts = planeIdx.map((i) => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]] as import('../core/linalg').Vec3);
     let measured = { ...r.fit, residuals: undefined, type: fit.type };
-    if (curve && pts.length >= 3) {
+    const enough = !curve || featIdx.length >= opt.minPoints;
+    if (curve && enough && pts.length >= 3) {
       try {
-        const plane = opt.planeMode === 'plane' ? aux : fitPlane(pts);
+        const plane = opt.planeMode === 'plane' ? aux : planeLockedToNormal(fit, planePts.length ? planePts : pts);
         measured = { ...refitMeasuredCurve(fit, pts, plane), residuals: undefined };
-        if (plane) f.aux = { plane, pointCount: pts.length, source: opt.planeMode === 'plane' ? tt('Existing plane') : opt.planeMode === 'ring' ? tt('Ring') : tt('Auto (nearby points)') };
+        if (plane) f.aux = { plane, pointCount: planePts.length, source: opt.planeMode === 'plane' ? tt('Existing plane') : opt.planeMode === 'ring' ? tt('Ring') : tt('Auto (nearby points)') };
       } catch { /* keep the extraction fit when the support plane cannot be determined */ }
     } else if (f.soll!.aux) f.aux = { plane: f.soll!.aux.plane, pointCount: 0, source: tt('From CAD') };
+    MW.extractMiss = [] as string[];
+    if (curve && featIdx.length < opt.minPoints) MW.extractMiss.push(tt('No points found for feature points'));
+    if (curve && !planeIdx.length) MW.extractMiss.push(tt('No points found for the support plane'));
     if (!quiet) MW.checkpoint(tt('Extract {0}', f.name));
-    f.measured = measured; f.indices = r.indices; f.src = r.indices; f.pointCount = r.indices.length;
+    if (enough) { f.measured = measured; if (fit.type !== 'Linienzug') f.type = f.measured!.type; }
+    const used = Uint32Array.from(featIdx.length ? featIdx : []);
+    f.indices = used; f.src = used; f.pointCount = featIdx.length;
     f.method = 'aus Soll' as FeatureView['method']; (f as any).ist.source = 'extracted';
-    if (fit.type !== 'Linienzug') f.type = f.measured!.type;
     MW.ptsCache.delete(f.id);
     MW.state.usedPts.add(f.id);
-    (f as { supportIdx?: Uint32Array }).supportIdx = r.indices;
+    (f as { supportIdx?: Uint32Array }).supportIdx = Uint32Array.from(planeIdx);
     MW.refreshNominals?.(f);
     if (!silent) MW.toast(tt('{0}: measured extracted ({1} points).', f.name, r.indices.length));
     MW.renderAll(); MW.scheduleAutosave();
@@ -515,20 +533,23 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
 
 MW.previewExtraction = async function previewExtraction(f: FeatureView) {
   const fit = f.soll?.fit;
-  if (!fit || !MW.state.data || !MW.viewer.model) { MW.extractPreview = null; MW.renderScene(); return; }
+  if (!fit || !MW.state.data || !MW.viewer.model) { MW.extractPreview = null; MW.extractMiss = []; MW.renderScene(); return; }
   const opt = MW.measuredExtractOpts(f);
   const live = MW.meshArrays();
   const n = live.positions.length / 3;
   const step = Math.max(1, Math.floor(n / 25000));
-  const idx: number[] = [];
-  const band = Math.max(opt.maxDist, opt.margin);
-  for (let i = 0; i < n; i += step) {
-    const p: [number, number, number] = [live.positions[3 * i], live.positions[3 * i + 1], live.positions[3 * i + 2]];
-    if (distanceToNominal(fit, p) <= band) idx.push(i);
-    if (idx.length > 8000) break;
-  }
-  if (MW.dialogCurve !== f.id) return;
-  MW.extractPreview = { id: f.id, idx: Uint32Array.from(idx) };
+  const sample: number[] = [];
+  for (let i = 0; i < n; i += step) sample.push(i);
+  const geo = MW.viewer.model.geometry;
+  const nrm = (geo.getAttribute('normal')?.array as ArrayLike<number> | undefined) ?? null;
+  const split = splitCurveIndices(fit, live.positions, nrm, sample, sideOpt(opt));
+  if (MW.dialogCurve !== f.id || MW.pointsClosed) return;
+  MW.extractPreview = { id: f.id, feat: Uint32Array.from(split.feat.slice(0, 8000)), plane: Uint32Array.from(split.plane.slice(0, 8000)) };
+  MW.extractMiss = [];
+  if (!split.feat.length) MW.extractMiss.push(tt('No points found for feature points'));
+  if (!split.plane.length) MW.extractMiss.push(tt('No points found for the support plane'));
+  const hint = document.getElementById('ex-hint');
+  if (hint) hint.textContent = MW.extractMiss.join(' · ');
   MW.renderScene();
 };
 

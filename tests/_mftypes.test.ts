@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'; import { gunzipSync } from 'node:zlib'; import { it } from 'vitest';
 import { parseSTL } from '../src/core/io'; import { MeshTopology } from '../src/core/region'; import { fitType, modelNormal } from '../src/core/fit';
 it.skipIf(!process.env.MF)('types', () => {
-  const b = gunzipSync(readFileSync('public/samples/multifeature.stl.gz')); const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, 'mf');
+  const b = gunzipSync(readFileSync('tests/fixtures/samples/multifeature.stl.gz')); const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, 'mf');
   const P = mesh.positions, F = mesh.indices, nt = F.length / 3, fn = mesh.faceNormals!, fa = mesh.faceAreas!; const topo = new MeshTopology(mesh);
   const near = (x: number, y: number, z: number, nz: [number, number]) => { let best = -1, bd = 1e9; for (let t = 0; t < nt; t++) { const a = Math.abs(fn[3*t+2]); if (a < nz[0] || a > nz[1]) continue; const v = F[3*t]; const d = (P[3*v]-x)**2+(P[3*v+1]-y)**2+(P[3*v+2]-z)**2; if (d < bd) { bd = d; best = t; } } return best; };
   for (const [nm, ty, x, y, z, nz] of JSON.parse(process.env.SEEDS ?? '[]')) {

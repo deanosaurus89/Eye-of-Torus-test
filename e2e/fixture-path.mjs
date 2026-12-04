@@ -14,7 +14,7 @@ export function fixtureMesh(name) {
 export function requireFixture(name) {
   const p = fixtureMesh(name);
   if (!p) {
-    console.log('skip: ' + name + ' is not in this checkout (tests/fixtures/samples is not stored in git)');
+    console.log('skip: ' + name + ' is not in this checkout');
     process.exit(0);
   }
   return p;

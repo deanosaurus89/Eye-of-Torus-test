@@ -122,9 +122,9 @@ describe('datum degrees of freedom', () => {
   });
 });
 
-describe.skipIf(!existsSync('public/samples/multifeature.stl.gz'))('circle on the demo part', () => {
-  if (!existsSync('public/samples/multifeature.stl.gz')) return;
-  const raw = gunzipSync(readFileSync('public/samples/multifeature.stl.gz'));
+describe.skipIf(!existsSync('tests/fixtures/samples/multifeature.stl.gz'))('circle on the demo part', () => {
+  if (!existsSync('tests/fixtures/samples/multifeature.stl.gz')) return;
+  const raw = gunzipSync(readFileSync('tests/fixtures/samples/multifeature.stl.gz'));
   const mesh = parseSTL(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer, 'mf');
   const topo = new MeshTopology(mesh);
   const P = mesh.positions, idx = mesh.indices, fn = mesh.faceNormals!;

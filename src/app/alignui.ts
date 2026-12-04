@@ -86,16 +86,37 @@ function xformFeatures(m: Mat4) {
   }
 }
 
+function applyRigid(delta: Mat4) {
+  const model = MW.viewer.model;
+  if (!model) return;
+  const geo = model.geometry;
+  const pos = geo.getAttribute('position');
+  const arr = pos.array as Float32Array;
+  for (let i = 0; i < arr.length; i += 3) {
+    const p = transformPoint(delta, [arr[i], arr[i + 1], arr[i + 2]]);
+    arr[i] = p[0]; arr[i + 1] = p[1]; arr[i + 2] = p[2];
+  }
+  pos.needsUpdate = true;
+  const nrm = geo.getAttribute('normal');
+  if (nrm) {
+    const a = nrm.array as Float32Array;
+    for (let i = 0; i < a.length; i += 3) {
+      const d = transformDir(delta, [a[i], a[i + 1], a[i + 2]]);
+      a[i] = d[0]; a[i + 1] = d[1]; a[i + 2] = d[2];
+    }
+    nrm.needsUpdate = true;
+  }
+  geo.computeBoundingSphere();
+  const tree = (geo as { boundsTree?: { refit?: () => void } }).boundsTree;
+  try { tree?.refit?.(); } catch { /* the next full load rebuilds the pick tree */ }
+}
+
 async function moveMesh(delta: Mat4) {
   if (!MW.viewer?.model || !MW.state.data) return;
+  // Move the vertices in place so the colour buffer stays until the new map is ready.
+  applyRigid(delta);
   const live = MW.meshArrays();
-  const pos = new Float32Array(live.positions.length);
-  for (let i = 0; i < pos.length; i += 3) {
-    const p = transformPoint(delta, [live.positions[i], live.positions[i + 1], live.positions[i + 2]]);
-    pos[i] = p[0]; pos[i + 1] = p[1]; pos[i + 2] = p[2];
-  }
-  const r = await MW.engine.call<any>({ op: 'loadRaw', name: MW.state.data.name, positions: pos, indices: live.indices.slice() });
-  MW.viewer.setModel(r.positions, r.indices, r.normals, true);
+  void MW.engine.call({ op: 'loadRaw', name: MW.state.data.name, positions: live.positions.slice(), indices: live.indices.slice() }).catch(() => { /* the next extract waits on this worker */ });
   splitHoldScan();
 }
 
@@ -119,10 +140,14 @@ MW.activateAlign = async function activateAlign(id: number) {
   if (MW.activeAlign === id && nearly(MW.alignPose, target)) return;
   const name = id === 0 ? tt('Original') : MW.alignments.find((a: AlignRec) => a.id === id)?.name;
   MW.checkpoint(tt('Activate {0}', name), true);
+  const t0 = performance.now();
   await moveBy(mul(target, invertRigid(MW.alignPose)));
   MW.alignPose = target.slice();
   MW.activeAlign = id;
+  MW.renderTree();
+  MW.renderDialog();
   await MW.recomputeColorMaps?.();
+  MW.colorTimings = { ...(MW.colorTimings ?? {}), e2eMs: performance.now() - t0 };
   MW.renderAll();
   MW.status(id === 0 ? tt('Original mesh. Measured features moved back with it.') : tt('Alignment “{0}” is active.', name));
 };
@@ -149,6 +174,7 @@ async function storeAlign(name: string, delta: Mat4, kind: AlignRec['kind'], not
   await moveBy(delta);
   MW.alignPose = rec.matrix.slice();
   MW.activeAlign = rec.id;
+  MW.renderDialog();
   await MW.recomputeColorMaps?.();
   MW.renderAll();
   MW.status(note);
@@ -464,8 +490,9 @@ function alignIcon(kind: string): string {
   return '↺';
 }
 
-MW.alignTree = function alignTree(node: (html: string, cls: string, onClick?: () => void, sel?: boolean) => HTMLElement) {
-  node(`<span class="tw">▾</span>▣ ${tt('Alignments')} <span class="beta">Beta</span>`, 'indent1 grp-align');
+MW.alignTree = function alignTree(node: (html: string, cls: string, onClick?: () => void, sel?: boolean, fid?: number, eye?: HTMLElement) => HTMLElement) {
+  node(`<span class="tw">▾</span>▣ ${tt('Alignments')} <span class="beta">Beta</span>`, 'indent1 grp-align', undefined, false, undefined,
+    MW.eyeBtn(MW.alignShown !== false, () => { MW.alignShown = MW.alignShown === false; MW.renderTree(); }));
   const pick = (id: number) => { MW.alignSel = id; MW.renderTree(); };
   const original = node(`${alignIcon('original')} ${MW.activeAlign === 0 ? '● ' : ''}${tt('Original')}`, 'indent2', () => pick(0), MW.alignSel === 0);
   original.title = tt('Original');

@@ -1,14 +1,24 @@
 // 0.40 Feature Builder / Smart Detect: Auto not pre-highlighted, Smart Detect main action, type/pick/brush under Advanced,
 // boundary default fitted geometry, Add region + Brush add after detection, aux options for detected curves, no scroll on iPhone.
 import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { execSync } from 'node:child_process'; import fs from 'node:fs';
-const base = process.argv[2] || 'http://localhost:4173/messwerk-3d/';
+import { fixtureMesh } from './fixture-path.mjs';
+const gz = fixtureMesh('multifeature.stl.gz');
 const stl = '/tmp/multifeature.stl';
-if (!fs.existsSync(stl) && !fs.existsSync('public/samples/multifeature.stl.gz')) {
-  console.log('skip: public/samples/multifeature.stl.gz is not in this checkout');
+if (!fs.existsSync(stl) && !gz) {
+  console.log('skip: multifeature.stl.gz is not in this checkout');
   process.exit(0);
 }
-if (!fs.existsSync(stl)) execSync(`gunzip -c public/samples/multifeature.stl.gz > ${stl}`);
+if (!fs.existsSync(stl)) execSync(`gunzip -c ${JSON.stringify(gz)} > ${stl}`);
+let base = process.argv[2];
+let srv = null;
+if (!base) {
+  base = 'http://127.0.0.1:8891/';
+  srv = spawn('npx', ['serve', '-l', '8891', 'dist'], { stdio: 'ignore' });
+  await sleep(1500);
+}
 const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
 for (const [name, vp, mob] of [['desktop', { width: 1400, height: 900 }, false], ['iphone', { width: 390, height: 844 }, true]]) {
@@ -64,4 +74,4 @@ for (const [name, vp, mob] of [['desktop', { width: 1400, height: 900 }, false],
   ok(auxOk && ['Kreis', 'Langloch'].includes(auxOk.t) && auxOk.aux, `${name}: aux-plane options for a detected circle ${JSON.stringify(auxOk)}`);
   await p.screenshot({ path: `/tmp/builder-${name}.png` });
 }
-await b.close(); console.log(fail ? `FAILED ${fail}` : 'ALL PASS'); process.exit(fail ? 1 : 0);
+await b.close(); srv?.kill(); console.log(fail ? `FAILED ${fail}` : 'ALL PASS'); process.exit(fail ? 1 : 0);

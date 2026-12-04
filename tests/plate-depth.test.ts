@@ -11,10 +11,10 @@ import { autoExtract, circleInPlane, circleOnOpening, fitInPlane, pickCoversEdge
 import { fitType } from '../src/core/fit';
 import type { Vec3 } from '../src/core/linalg';
 
-if (!existsSync('public/samples/multifeature.stl.gz')) {
-  describe.skip('public/samples/multifeature.stl.gz' + ' is not in this checkout', () => { it('mesh absent', () => {}); });
+if (!existsSync('tests/fixtures/samples/multifeature.stl.gz')) {
+  describe.skip('tests/fixtures/samples/multifeature.stl.gz' + ' is not in this checkout', () => { it('mesh absent', () => {}); });
 } else {
-  const raw = gunzipSync(readFileSync('public/samples/multifeature.stl.gz'));
+  const raw = gunzipSync(readFileSync('tests/fixtures/samples/multifeature.stl.gz'));
   const mesh = parseSTL(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer, 'mf');
   const topo = new MeshTopology(mesh);
   const P = mesh.positions, F = mesh.indices, fn = mesh.faceNormals!;

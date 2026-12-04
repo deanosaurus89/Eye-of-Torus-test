@@ -7,7 +7,7 @@ import { parseSTL } from '../src/core/io';
 import { MeshTopology } from '../src/core/region';
 import { autoExtract } from '../src/core/aux';
 import type { Vec3 } from '../src/core/linalg';
-const FILES: [string, string][] = [['multifeature', 'public/samples/multifeature.stl.gz'], ['connector', process.env.PRIVATE_CONNECTOR ?? '/workspace/private-testdata/connector.stl']];
+const FILES: [string, string][] = [['multifeature', 'tests/fixtures/samples/multifeature.stl.gz'], ['connector', process.env.PRIVATE_CONNECTOR ?? '/workspace/private-testdata/connector.stl']];
 for (const [key, file] of FILES) describe.skipIf(!existsSync(file))(`real scan ${key}`, () => {
   it('loads, topology fast, Auto extraction works on random seeds', () => {
     let b: Buffer = readFileSync(file); if (file.endsWith('.gz')) b = gunzipSync(b);

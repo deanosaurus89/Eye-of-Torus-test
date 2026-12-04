@@ -7,8 +7,8 @@ import { expect, it } from 'vitest';
 import { parseSTL } from '../src/core/io';
 import { MeshTopology, setNormalMode } from '../src/core/region';
 import type { Vec3 } from '../src/core/linalg';
-it.skipIf(!existsSync('public/samples/multifeature.stl.gz'))('multifeature: plane click & grow stays within its face', () => {
-  const b = gunzipSync(readFileSync('public/samples/multifeature.stl.gz'));
+it.skipIf(!existsSync('tests/fixtures/samples/multifeature.stl.gz'))('multifeature: plane click & grow stays within its face', () => {
+  const b = gunzipSync(readFileSync('tests/fixtures/samples/multifeature.stl.gz'));
   const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, 'mf');
   const P = mesh.positions, F = mesh.indices, fn = mesh.faceNormals!, nt = F.length / 3, fa = mesh.faceAreas!;
   setNormalMode('robust'); const topo = new MeshTopology(mesh);
@@ -26,8 +26,8 @@ it.skipIf(!existsSync('public/samples/multifeature.stl.gz'))('multifeature: plan
 
 // 0.39: Zylinder (Bolzen hinten rechts, Ø ≈ 20.4, Achse Z) – typisiertes Klick & Wachsen bleibt auf dem Mantel
 import { fitType, modelNormal } from '../src/core/fit';
-it.skipIf(!existsSync('public/samples/multifeature.stl.gz'))('multifeature: cylinder (pin) click & grow stays on the mantle', () => {
-  const b = gunzipSync(readFileSync('public/samples/multifeature.stl.gz'));
+it.skipIf(!existsSync('tests/fixtures/samples/multifeature.stl.gz'))('multifeature: cylinder (pin) click & grow stays on the mantle', () => {
+  const b = gunzipSync(readFileSync('tests/fixtures/samples/multifeature.stl.gz'));
   const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, 'mf');
   const P = mesh.positions, F = mesh.indices, fn = mesh.faceNormals!, nt = F.length / 3, fa = mesh.faceAreas!;
   setNormalMode('robust'); const topo = new MeshTopology(mesh);

@@ -352,6 +352,77 @@ export function pointsNearNominal(nominal: FitResult, pts: Vec3[], maxDist: numb
   return pts.filter((p) => distanceToNominal(nominal, p) <= maxDist);
 }
 
+/** A circle or slot from CAD is a hole unless the nominal says it is a pin. A line is a pin (outer). */
+export function defaultOrient(type: string): 'inner' | 'outer' {
+  return type === 'Kreis' || type === 'Langloch' ? 'inner' : 'outer';
+}
+
+export interface CurveSideOpt {
+  maxDist: number;
+  band: number;
+  ring: number;
+  maxAngleDeg: number;
+  orient: 'inner' | 'outer';
+}
+
+function axisOf(nominal: FitResult): Vec3 {
+  return unit(nominal.normal?.length === 3 ? nominal.normal : [0, 0, 1]);
+}
+
+/**
+ * A scan point belongs to the curve when it is close to the nominal plane (maxDist),
+ * close to the curve in that plane (band), and its normal faces the hole or the pin.
+ * Hole (inner): the normal points toward the axis. Pin (outer): the normal points away.
+ * A missing normal skips only the side test.
+ */
+export function curvePointOk(nominal: FitResult, p: Vec3, normal: Vec3 | null, opt: CurveSideOpt): boolean {
+  const axis = axisOf(nominal);
+  const rel = sub(p, nominal.center);
+  const along = dot(rel, axis);
+  if (Math.abs(along) > opt.maxDist) return false;
+  if (Math.abs(signedDistance(nominal, p)) > opt.band) return false;
+  if (!normal || norm(normal) < 1e-6) return true;
+  const n = unit(normal);
+  const nAxial = dot(n, axis);
+  const nRad = sub(n, scale(axis, nAxial));
+  const nRadLen = norm(nRad);
+  // A normal along the axis belongs to the face, not to the hole or the pin wall.
+  if (nRadLen < 0.25) return true;
+  const radialVec = sub(rel, scale(axis, along));
+  const radial = norm(radialVec);
+  const away = radial > 1e-6 ? scale(radialVec, 1 / radial) : unit(nominal.direction ?? [1, 0, 0]);
+  const outward = dot(scale(nRad, 1 / nRadLen), away);
+  const agree = opt.orient === 'outer' ? outward : -outward;
+  return agree >= Math.cos((Math.min(90, Math.max(0, opt.maxAngleDeg)) * Math.PI) / 180);
+}
+
+/** Support plane whose normal is the nominal normal. Only the offset along that normal is fitted. */
+export function planeLockedToNormal(nominal: FitResult, pts: Vec3[]): FitResult {
+  const axis = axisOf(nominal);
+  let s = 0;
+  for (const p of pts) s += dot(sub(p, nominal.center), axis);
+  const off = pts.length ? s / pts.length : 0;
+  return { type: 'Ebene', center: add(nominal.center, scale(axis, off)), normal: [axis[0], axis[1], axis[2]], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: pts.length };
+}
+
+/** Split scan vertices into the support-plane ring and the feature points. The plane ignores the side test. */
+export function splitCurveIndices(nominal: FitResult, positions: ArrayLike<number>, normals: ArrayLike<number> | null, indices: ArrayLike<number>, opt: CurveSideOpt): { feat: number[]; plane: number[] } {
+  const axis = axisOf(nominal);
+  const feat: number[] = [];
+  const plane: number[] = [];
+  for (let k = 0; k < indices.length; k++) {
+    const i = indices[k];
+    const p: Vec3 = [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]];
+    const rel = sub(p, nominal.center);
+    const axial = Math.abs(dot(rel, axis));
+    const inplane = Math.abs(signedDistance(nominal, p));
+    if (axial <= opt.ring && inplane <= opt.band) plane.push(i);
+    const n = normals ? [normals[3 * i], normals[3 * i + 1], normals[3 * i + 2]] as Vec3 : null;
+    if (curvePointOk(nominal, p, n, opt)) feat.push(i);
+  }
+  return { feat, plane };
+}
+
 /** Refit a curve onto a support plane. A null plane means "fit the plane from these points". */
 export function refitMeasuredCurve(nominal: FitResult, pts: Vec3[], plane: FitResult | null): FitResult {
   if (pts.length < 3) return nominal;

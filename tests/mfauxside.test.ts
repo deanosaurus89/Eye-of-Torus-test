@@ -3,10 +3,10 @@
 import { existsSync, readFileSync } from 'node:fs'; import { gunzipSync } from 'node:zlib'; import { describe, expect, it } from 'vitest';
 import { parseSTL } from '../src/core/io'; import { MeshTopology } from '../src/core/region'; import { extractAtRim, extractLine } from '../src/core/aux';
 import type { Vec3 } from '../src/core/linalg';
-if (!existsSync('public/samples/multifeature.stl.gz')) {
-  describe.skip('public/samples/multifeature.stl.gz' + ' is not in this checkout', () => { it('mesh absent', () => {}); });
+if (!existsSync('tests/fixtures/samples/multifeature.stl.gz')) {
+  describe.skip('tests/fixtures/samples/multifeature.stl.gz' + ' is not in this checkout', () => { it('mesh absent', () => {}); });
 } else {
-  const b = gunzipSync(readFileSync('public/samples/multifeature.stl.gz'));
+  const b = gunzipSync(readFileSync('tests/fixtures/samples/multifeature.stl.gz'));
   const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, 'mf');
   const P = mesh.positions, F = mesh.indices, nt = F.length / 3, fn = mesh.faceNormals!; const topo = new MeshTopology(mesh);
   const SLOTS: [string, Vec3, Vec3, number, number][] = [

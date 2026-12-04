@@ -124,7 +124,7 @@ try {
   await page.waitForFunction(() => /Support plane points/.test(document.getElementById('pt-legend')?.innerText || ''));
   await page.fill('#ex-dist', '4');
   await page.dispatchEvent('#ex-dist', 'change');
-  await page.waitForFunction(() => /Extraction preview/.test(document.getElementById('pt-legend')?.innerText || ''), null, { timeout: 30000 });
+  await page.waitForFunction(() => /Feature points preview/.test(document.getElementById('pt-legend')?.innerText || '') && /Support plane preview/.test(document.getElementById('pt-legend')?.innerText || ''), null, { timeout: 30000 });
   await page.screenshot({ path: SHOT + '/verify085-support.png' });
   await page.setInputFiles('#cad-file', STEP);
   await page.waitForFunction(() => (window.__app.cad?.name || '').includes('mini-round'), null, { timeout: 180000 });

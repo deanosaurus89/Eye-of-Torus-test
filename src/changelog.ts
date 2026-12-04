@@ -7,6 +7,12 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.86', date: '2026-12-04', items: [
+    'Reference, Data, Alignments, Color maps, Features and Coordinate Systems share one indent and one eye column. A color map eye shows or hides that map. Nominal and measured sit one level under the feature. Double-click the feature name to open Properties.',
+    'Switching alignment keeps the current color map on the scan until the new distances are ready, then swaps. The CAD triangle index stays cached and is not rebuilt from the model.',
+    'A circle, slot, line or polyline from CAD starts with Support plane set to Auto. Extract locks that plane to the nominal normal, then takes the feature points. Hole or pin is stored on the nominal and drops points on the wrong side. Band, ring width and minimum points sit next to the distance and the angle, each with a tooltip.',
+    'While Properties is open, feature points and support-plane points use two colours in the Coloured points list. Changing an extraction setting previews both. An empty search says so in the dialog and in the list. Closing the list leaves the dialog open.',
+  ] },
   { version: '2026.0.85', date: '2026-12-04', items: [
     'Color map distances use one triangle index per CAD mesh and are cached per alignment. Measured on 148,000 points and 298,000 triangles: 109 ms to build the index, 287 ms to query. The previous colours stay on the scan until the new map is ready. The legend is slimmer, draggable, and edited in place. Each color map has its own colour scale.',
     'Controls: no ± buttons on Nominal, Tol+ and Tol−. A typed minus works, including a German keyboard and the numpad. Tol− comes before Tol+. Decimal places follow the global setting. The same tick and tolerances apply to every selected feature of one type.',

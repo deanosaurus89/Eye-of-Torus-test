@@ -37,6 +37,8 @@ export interface SollState {
   /** face boundary: outer loop, then islands. Trims the drawn analytic patch. */
   loops?: Vec3[][];
   aux?: { plane: FitResult; source: string };
+  /** Hole (inner) or pin (outer). The extraction angle test keeps the matching side. */
+  orient?: 'inner' | 'outer';
 }
 
 /** flat (pre-0.28) field name → Ist field name */

@@ -58,6 +58,9 @@ MW.propertiesHTML = function propertiesHTML(f: FeatureView): string {
 /** Editable feature properties = the Dialog (datum, extraction, filters, fit, aux plane / construction inputs). */
 MW.openFeatureProps = function openFeatureProps(f: FeatureView) {
   document.getElementById('props-dlg')?.remove();
+  MW.pointsClosed = false;
+  MW.extractPreview = null;
+  MW.extractMiss = [];
   MW.state.sel = [f.id]; MW.state.selModel = false; setPaneOpen('dialog', true); MW.togglePanel('dialog', true); MW.renderAll();
 }
 

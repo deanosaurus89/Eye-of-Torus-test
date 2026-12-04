@@ -18,10 +18,26 @@ try { const lp = JSON.parse(localStorage.getItem('mw-cmap-legend') || 'null'); i
 let cadPack: { sig: string; bvh: MeshBVH; mesh: CadMesh } | null = null;
 const distCache = new Map<string, Float32Array>();
 
+function cadSignature(): string | null {
+  let sig = 0, n = 0, any = false;
+  for (const f of cad.faces) {
+    if (f.dropped) continue;
+    const ix = (f.res?.tess ?? f.tess)?.indices;
+    if (!ix?.length) continue;
+    any = true;
+    n += ix.length;
+    sig = (Math.imul(sig, 33) + f.id + ix.length) | 0;
+  }
+  return any ? sig + ':' + n : null;
+}
+
 function cadMesh(): { sig: string; mesh: CadMesh } | null {
+  const sig = cadSignature();
+  if (!sig) return null;
+  if (cadPack?.sig === sig) return { sig, mesh: cadPack.mesh };
   const positions: number[] = [];
   const indices: number[] = [];
-  let base = 0, sig = 0;
+  let base = 0;
   for (const f of cad.faces) {
     if (f.dropped) continue;
     const tess = f.res?.tess ?? f.tess;
@@ -30,10 +46,9 @@ function cadMesh(): { sig: string; mesh: CadMesh } | null {
     for (let i = 0; i < p.length; i++) positions.push(p[i]);
     for (let i = 0; i < ix.length; i++) indices.push(base + ix[i]);
     base += p.length / 3;
-    sig = (Math.imul(sig, 33) + f.id + ix.length) | 0;
   }
   if (!indices.length) return null;
-  return { sig: sig + ':' + indices.length, mesh: { positions: new Float32Array(positions), indices: new Uint32Array(indices) } };
+  return { sig, mesh: { positions: new Float32Array(positions), indices: new Uint32Array(indices) } };
 }
 
 function ensureBvh(built: { sig: string; mesh: CadMesh }) {
@@ -78,6 +93,7 @@ MW.createColorMap = async function createColorMap() {
   if (!hasScan) { MW.toast(tt('Load a polygon scan first.')); return; }
   if (!hasCad) { MW.toast(tt('Import a CAD model first.')); return; }
   const maxDist = 3;
+  const t0 = performance.now();
   MW.status(tt('Color map…'));
   await new Promise((r) => setTimeout(r, 0));
   const dist = await meshDistances(maxDist);
@@ -88,7 +104,17 @@ MW.createColorMap = async function createColorMap() {
   MW.colorMaps.push(rec);
   MW.colorDist.set(rec.id, dist);
   MW.renderAll();
+  MW.colorTimings = { ...(MW.colorTimings ?? {}), e2eMs: performance.now() - t0 };
   MW.status(tt('Color map: {0} points, mean {1} mm.', stats.n, stats.mean.toFixed(3)));
+};
+
+/** Test hook: use the loaded scan triangles as a CAD shell so a colour-map timing needs no extra file. */
+MW.installBenchCad = function installBenchCad() {
+  const live = MW.meshArrays();
+  if (!cad.name) cad.name = 'Bench';
+  cad.faces.push({ id: cad.faces.length, dropped: false, visible: true, type: 'Ebene', area: 1, detail: '', tess: { positions: live.positions.slice(), indices: live.indices.slice() } } as (typeof cad.faces)[number]);
+  cadPack = null;
+  return { points: live.positions.length / 3, tris: live.indices.length / 3 };
 };
 
 function shownDistances(map: ColorMapRec & { shown?: Float32Array; shownFor?: Float32Array; shownRadius?: number }): Float32Array | null {
@@ -110,17 +136,22 @@ function shownDistances(map: ColorMapRec & { shown?: Float32Array; shownFor?: Fl
 MW.recomputeColorMaps = async function recomputeColorMaps() {
   const maps = MW.colorMaps as ColorMapRec[];
   const align = MW.activeAlign;
-  await new Promise((r) => setTimeout(r, 0));
-  if (MW.activeAlign !== align) return;
-  if (!maps.length || !MW.state.data || !cad.faces.some((f) => !f.dropped)) return;
-  for (const m of maps) {
-    const dist = await meshDistances(m.maxDist);
+  MW.colorBusy = true;
+  try {
+    await new Promise((r) => setTimeout(r, 0));
     if (MW.activeAlign !== align) return;
-    m.dist = dist;
-    (m as { shown?: Float32Array }).shown = undefined;
-    MW.colorDist.set(m.id, dist);
+    if (!maps.length || !MW.state.data || !cad.faces.some((f) => !f.dropped)) return;
+    for (const m of maps) {
+      const dist = await meshDistances(m.maxDist);
+      if (MW.activeAlign !== align) return;
+      m.dist = dist;
+      (m as { shown?: Float32Array }).shown = undefined;
+      MW.colorDist.set(m.id, dist);
+    }
+  } finally {
+    MW.colorBusy = false;
   }
-  MW.renderScene();
+  if (maps.some((m) => m.visible)) MW.renderScene();
 };
 
 MW.recolorActiveMap = function recolorActiveMap() {
@@ -165,15 +196,17 @@ MW.applyColorMap = function applyColorMap() {
   if (!map) { bar?.remove(); return; }
   const dist = shownDistances(map);
   const colors = MW.viewer?.colors as Float32Array | null;
-  if (!dist || !colors || dist.length !== colors.length / 3) { bar?.remove(); return; }
+  if (!dist || !colors || dist.length !== colors.length / 3) return;
   const view = MW.colorView;
   const paint = { under: view.under, over: view.over, steps: view.steps, ends: 'limits' as const };
   const scale = map.scale || 'classic';
+  const next = new Float32Array(colors);
   for (let i = 0; i < dist.length; i++) {
     const rgb = scaleColor(scale, dist[i], map.vmin, map.vmax, map.tol, paint);
     if (!rgb) continue;
-    colors[3 * i] = rgb[0]; colors[3 * i + 1] = rgb[1]; colors[3 * i + 2] = rgb[2];
+    next[3 * i] = rgb[0]; next[3 * i + 1] = rgb[1]; next[3 * i + 2] = rgb[2];
   }
+  colors.set(next);
   const stats = colorStats(dist, map.tol);
   const nBin = Math.max(8, view.steps || 12);
   const hist = deviationHistogram(dist, map.vmin, map.vmax, nBin);
@@ -256,12 +289,20 @@ MW.applyColorMap = function applyColorMap() {
   }));
 };
 
-MW.colorMapTree = function colorMapTree(node: (html: string, cls: string, onClick?: (e: MouseEvent) => void, sel?: boolean) => HTMLElement) {
+MW.colorMapTree = function colorMapTree(node: (html: string, cls: string, onClick?: (e: MouseEvent) => void, sel?: boolean, fid?: number, eye?: HTMLElement) => HTMLElement) {
   const maps = MW.colorMaps as ColorMapRec[];
-  node(`<span class="tw">▾</span>◑ ${tt('Color maps')} (${maps.length})`, 'indent1 grp-cmap');
+  const showOne = (id: number, on: boolean) => { maps.forEach((o) => { o.visible = on && o.id === id; }); MW.renderAll(); };
+  node(`<span class="tw">▾</span>◑ ${tt('Color maps')} (${maps.length})`, 'indent1 grp-cmap', undefined, false, undefined,
+    MW.eyeBtn(maps.some((m) => m.visible), () => {
+      if (!maps.length) return;
+      if (maps.some((m) => m.visible)) maps.forEach((m) => { m.visible = false; });
+      else showOne((maps.find((m) => m.id === MW.colorSel) ?? maps[maps.length - 1]).id, true);
+      MW.renderAll();
+    }));
   for (const m of maps) {
-    const row = node(`${m.visible ? '● ' : ''}${MW.esc(m.name)}`, 'indent2', () => { maps.forEach((o) => { o.visible = o.id === m.id; }); MW.renderAll(); }, m.visible);
-    row.title = tt('Scan to CAD, max {0} mm', m.maxDist);
+    const row = node(`${MW.esc(m.name)}`, 'indent2', () => { MW.colorSel = m.id; MW.renderTree(); }, MW.colorSel === m.id, undefined,
+      MW.eyeBtn(m.visible, () => showOne(m.id, !m.visible)));
+    row.title = tt('Scan to CAD, max {0} mm. The eye shows or hides this map.', m.maxDist);
     row.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); MW.openColorMapContext(e.clientX, e.clientY, m.id); };
   }
 };
@@ -272,7 +313,6 @@ MW.openColorMapContext = function openColorMapContext(x: number, y: number, id: 
   if (!m) return;
   const scales = COLOR_SCALES.map((s) => [`${(m.scale || 'classic') === s.id ? '✓ ' : ''}${MW.esc(s.name)}`, () => { m.scale = s.id; MW.renderScene(); }] as [string, () => void]);
   MW.showMenu(x, y, [
-    [m.visible ? `○ ${tt('Deactivate')}` : `● ${tt('Activate')}`, () => { maps.forEach((o) => { o.visible = o.id === id ? !m.visible : false; }); MW.renderAll(); }],
     [`ⓘ ${tt('Properties')}`, () => MW.showColorMapProps(id)],
     null,
     ...scales,

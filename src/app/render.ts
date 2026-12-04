@@ -208,7 +208,13 @@ MW.renderTree = function renderTree() {
     const sel = MW.state.sel.includes(f.id), vis = !MW.state.hidden.has(f.id), lab = !MW.state.hiddenLabels.has(f.id);
     const errText = f.cons?.error ?? f.derived?.error;
     const fnode = node(`<span class="tw">▾</span><span style="color:${MW.hex(f.color)}">${ico}</span>${esc(f.name)}${f.datum ? `<span class="dflag sm" title="${esc(tt('Datum {0}', f.datum))}">${esc(f.datum)}</span>` : ''}${f.refs?.length ? ` <span class="chain" title="${esc(`${tt('Constructed from')}: ${f.refs.map(MW.nameOf).join(', ')}`)}">🔗</span>` : ''}${errText ? ` <span class="sub" title="${esc(errText)}">⚠</span>` : ''}${tag}`,
-      'indent2' + (vis ? '' : ' hidden-feat'), (e) => MW.selectFeature(f.id, e.ctrlKey || e.metaKey || e.shiftKey), sel, f.id,
+      'indent2' + (vis ? '' : ' hidden-feat'), (e) => {
+        const now = performance.now();
+        const prev = MW.featClick as { id: number; t: number } | null;
+        if (prev && prev.id === f.id && now - prev.t < 450) { MW.featClick = null; MW.openFeatureProps(f); return; }
+        MW.featClick = { id: f.id, t: now };
+        MW.selectFeature(f.id, e.ctrlKey || e.metaKey || e.shiftKey);
+      }, sel, f.id,
       MW.eyeBtn(vis, () => { vis ? MW.state.hidden.add(f.id) : MW.state.hidden.delete(f.id); MW.renderTree(); MW.renderScene(); }));
     fnode.appendChild(MW.eyeBtn(lab, () => { lab ? MW.state.hiddenLabels.add(f.id) : MW.state.hiddenLabels.delete(f.id); MW.renderTree(); MW.renderScene(); }, true));
     fnode.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); MW.openFeatureProps(f); };
@@ -478,13 +484,24 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
   const curve = ['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.type) || ['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.soll?.fit?.type ?? '');
   MW.dialogCurve = curve ? f.id : null;
   const rx = reexHTML(f);
-  const sollEx = f.soll?.fit ? `<div class="note" data-soll="1"><b>${tt('nominal')}</b> · ${typeName(f.soll.fit.type)} · ${featureClassWord(f.soll.fit.type)} · ${f.soll.source === 'constructed' ? tt('Construction') : tt('From CAD')}${f.soll.faceId != null ? ` · ${tt('CAD face')} ${f.soll.faceId + 1}` : ''}${f.soll.faceIds && f.soll.faceIds.length > 1 ? ` · ${f.soll.faceIds.length} ${tt('faces')}` : ''}</div>
-      <div class="row"><label>${tt('Max distance')}<input id="ex-dist" value="${MW.measuredExtractOpts(f).maxDist}" style="width:4.5em"> mm</label>
-        <label>${tt('Max angle')}<input id="ex-ang" value="${MW.measuredExtractOpts(f).maxAngleDeg}" style="width:4em">°</label>
-        <label>${tt('Margin')}<input id="ex-mar" value="${MW.measuredExtractOpts(f).margin}" style="width:4em"> mm</label></div>
-      ${['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.soll.fit.type) ? `<div class="row"><label>${tt('Support plane')}<select id="ex-plane">${['auto', 'ring', 'plane'].map((m) => `<option value="${m}" ${MW.measuredExtractOpts(f).planeMode === m ? 'selected' : ''}>${m === 'auto' ? tt('Auto (nearby points)') : m === 'ring' ? tt('Ring') : tt('Existing plane')}</option>`).join('')}</select></label>
-        <label>${tt('Plane')}<select id="ex-plane-id" ${MW.measuredExtractOpts(f).planeMode === 'plane' ? '' : 'disabled'}>${MW.state.features.filter((g) => g.type === 'Ebene' || g.soll?.fit?.type === 'Ebene' || g.measured?.type === 'Ebene').map((g) => `<option value="${g.id}" ${g.id === MW.measuredExtractOpts(f).planeId ? 'selected' : ''}>${esc(g.name)}</option>`).join('') || `<option value="0">${tt('No plane yet')}</option>`}</select></label></div>
-        <p class="note">${tt('The support plane is searched around the nominal. Points are projected onto it before the fit.')}</p>` : ''}` : '';
+  const xo = f.soll?.fit ? MW.measuredExtractOpts(f) : null;
+  const curveFit = !!f.soll?.fit && ['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.soll.fit.type);
+  const exField = (label: string, tip: string, inner: string) => `<label title="${esc(tip)}">${tt(label)}</label><span class="ex-field">${inner}</span>`;
+  const planeOpts = MW.state.features.filter((g) => g.type === 'Ebene' || g.soll?.fit?.type === 'Ebene' || g.measured?.type === 'Ebene').map((g) => `<option value="${g.id}" ${g.id === xo?.planeId ? 'selected' : ''}>${esc(g.name)}</option>`).join('') || `<option value="0">${tt('No plane yet')}</option>`;
+  const sollEx = f.soll?.fit && xo ? `<div class="note" data-soll="1"><b>${tt('nominal')}</b> · ${typeName(f.soll.fit.type)} · ${featureClassWord(f.soll.fit.type)} · ${f.soll.source === 'constructed' ? tt('Construction') : tt('From CAD')}${f.soll.faceId != null ? ` · ${tt('CAD face')} ${f.soll.faceId + 1}` : ''}${f.soll.faceIds && f.soll.faceIds.length > 1 ? ` · ${f.soll.faceIds.length} ${tt('faces')}` : ''}</div>
+      <div class="ex-grid">
+        ${exField('Max distance', 'How far a scan point may sit from the nominal, measured along the nominal normal.', `<input id="ex-dist" value="${xo.maxDist}"><span class="ex-unit">mm</span>`)}
+        ${exField('Max angle', 'Hole keeps normals that face the axis. Pin keeps normals that face away. A larger angle allows more tilt.', `<input id="ex-ang" value="${xo.maxAngleDeg}"><span class="ex-unit">°</span>`)}
+        ${curveFit ? exField('Band along curve', 'How far a point may sit from the nominal curve, measured in the support plane.', `<input id="ex-band" value="${xo.band}"><span class="ex-unit">mm</span>`) : ''}
+        ${curveFit ? exField('Ring width', 'Width of the band along the nominal normal. Points in that band locate the support plane.', `<input id="ex-ring" value="${xo.ring}"><span class="ex-unit">mm</span>`) : ''}
+        ${curveFit ? exField('Min points', 'Extract keeps the previous fit when fewer scan points than this are found.', `<input id="ex-min" value="${xo.minPoints}">`) : ''}
+        ${exField('Margin', 'Extra offset past the nominal boundary, used by the search.', `<input id="ex-mar" value="${xo.margin}"><span class="ex-unit">mm</span>`)}
+        ${curveFit ? exField('Opening', 'Hole is the inner side. Pin is the outer side. Stored on the nominal and used by the angle test.', `<select id="ex-orient"><option value="inner" ${xo.orient === 'inner' ? 'selected' : ''}>${tt('Hole (inner)')}</option><option value="outer" ${xo.orient === 'outer' ? 'selected' : ''}>${tt('Pin (outer)')}</option></select>`) : ''}
+        ${curveFit ? exField('Support plane', 'Auto uses nearby points and keeps the nominal normal. Ring uses the ring width. Existing plane uses a plane feature.', `<select id="ex-plane">${['auto', 'ring', 'plane'].map((m) => `<option value="${m}" ${xo.planeMode === m ? 'selected' : ''}>${m === 'auto' ? tt('Auto (nearby points)') : m === 'ring' ? tt('Ring') : tt('Existing plane')}</option>`).join('')}</select>`) : ''}
+      </div>
+      ${curveFit ? `<div class="ex-grid" id="ex-plane-row" ${xo.planeMode === 'plane' ? '' : 'hidden'}><label>${tt('Plane')}</label><span class="ex-field"><select id="ex-plane-id">${planeOpts}</select></span></div>
+        <p class="note">${tt('Extract finds the support plane first, then the feature points, and projects those points onto the plane.')}</p>
+        <p class="note" id="ex-hint">${esc((MW.extractMiss ?? []).join(' · '))}</p>` : ''}` : '';
   d.innerHTML = `<h3><span style="color:${MW.hex(f.color)}">${ico}</span> ${esc(f.name)}${f.refs?.length ? ' <span class="chain" title="' + tt('Depends on other features') + '">🔗</span>' : ''}</h3>
     <div class="row"><label>${tt('Name')}</label><input id="d-name" value="${esc(f.name)}"></div>
     ${MW.creationHtml(f)}
@@ -521,13 +538,25 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
     const num = (id: string, fallback: number) => { const v = Number((d.querySelector<HTMLInputElement>(id)?.value || '').replace(',', '.')); return Number.isFinite(v) ? v : fallback; };
     const mode = d.querySelector<HTMLSelectElement>('#ex-plane')?.value;
     const planeId = Number(d.querySelector<HTMLSelectElement>('#ex-plane-id')?.value || 0);
-    (f as { extract?: { maxDist: number; maxAngleDeg: number; margin: number; planeMode?: string; planeId?: number } }).extract = { maxDist: Math.max(0.05, num('#ex-dist', 2)), maxAngleDeg: Math.max(1, num('#ex-ang', 35)), margin: num('#ex-mar', 0), planeMode: mode === 'ring' || mode === 'plane' ? mode : 'auto', planeId };
+    const orient = d.querySelector<HTMLSelectElement>('#ex-orient')?.value;
+    (f as { extract?: Record<string, unknown> }).extract = {
+      maxDist: Math.max(0.01, num('#ex-dist', 2)), maxAngleDeg: Math.max(1, num('#ex-ang', 35)), margin: num('#ex-mar', 0),
+      band: Math.max(0.01, num('#ex-band', 1.5)), ring: Math.max(0.01, num('#ex-ring', 2)), minPoints: Math.max(1, Math.round(num('#ex-min', 12))),
+      planeMode: mode === 'ring' || mode === 'plane' ? mode : 'auto', planeId, orient: orient === 'outer' ? 'outer' : 'inner',
+    };
+    if (f.soll && (orient === 'inner' || orient === 'outer')) f.soll.orient = orient;
   };
-  const queuePreview = () => { saveEx(); window.clearTimeout(MW.extractPreviewT); MW.extractPreviewT = window.setTimeout(() => { void MW.previewExtraction?.(f); }, 180); };
-  d.querySelector('#ex-dist')?.addEventListener('change', queuePreview);
-  d.querySelector('#ex-ang')?.addEventListener('change', queuePreview);
-  d.querySelector('#ex-mar')?.addEventListener('change', queuePreview);
-  d.querySelector('#ex-plane')?.addEventListener('change', () => { saveEx(); MW.renderDialog(); queuePreview(); });
+  const queuePreview = () => { saveEx(); MW.pointsClosed = false; window.clearTimeout(MW.extractPreviewT); MW.extractPreviewT = window.setTimeout(() => { void MW.previewExtraction?.(f); }, 180); };
+  for (const id of ['#ex-dist', '#ex-ang', '#ex-mar', '#ex-band', '#ex-ring', '#ex-min']) {
+    d.querySelector(id)?.addEventListener('change', queuePreview);
+    d.querySelector(id)?.addEventListener('input', queuePreview);
+  }
+  d.querySelector('#ex-orient')?.addEventListener('change', queuePreview);
+  d.querySelector('#ex-plane')?.addEventListener('change', () => {
+    const row = d.querySelector<HTMLElement>('#ex-plane-row');
+    if (row) row.hidden = d.querySelector<HTMLSelectElement>('#ex-plane')?.value !== 'plane';
+    queuePreview();
+  });
   d.querySelector('#ex-plane-id')?.addEventListener('change', queuePreview);
   d.querySelector('#d-from-soll')?.addEventListener('click', () => {
     saveEx();
@@ -567,7 +596,7 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
   }
   (MW.$('#d-color') as HTMLInputElement).oninput = (e) => { f.color = parseInt((e.target as HTMLInputElement).value.slice(1), 16); f.colorSet = true; MW.renderTree(); MW.renderScene(); MW.scheduleAutosave(); };
   (MW.$('#d-vis') as HTMLInputElement).onchange = (e) => { (e.target as HTMLInputElement).checked ? MW.state.hidden.delete(f.id) : MW.state.hidden.add(f.id); MW.renderTree(); MW.renderScene(); };
-  const dpts = d.querySelector<HTMLInputElement>('#d-pts'); if (dpts) dpts.onchange = () => { if (dpts.checked) MW.state.usedPts.add(f.id); else { MW.state.usedPts.delete(f.id); MW.state.colorPts = false; } MW.renderRibbon(); MW.renderScene(); };
+  const dpts = d.querySelector<HTMLInputElement>('#d-pts'); if (dpts) dpts.onchange = () => { MW.pointsClosed = false; if (dpts.checked) MW.state.usedPts.add(f.id); else { MW.state.usedPts.delete(f.id); MW.state.colorPts = false; } MW.renderRibbon(); MW.renderScene(); };
   const daux = d.querySelector<HTMLInputElement>('#d-auxpts'); if (daux) daux.onchange = () => { if (daux.checked) MW.state.usedAux.add(f.id); else { MW.state.usedAux.delete(f.id); MW.state.colorAux = false; } MW.renderRibbon(); MW.renderScene(); };
   (MW.$('#d-lab') as HTMLInputElement).onchange = (e) => { (e.target as HTMLInputElement).checked ? MW.state.hiddenLabels.delete(f.id) : MW.state.hiddenLabels.add(f.id); MW.renderTree(); MW.renderScene(); };
   (MW.$('#d-del') as HTMLButtonElement).onclick = () => { MW.state.selControl = null; MW.deleteSelected(); };
@@ -1077,14 +1106,23 @@ MW.pointMarks = function pointMarks(): PointMark[] {
     const dev = s && f.dev && MW.state.devMap && f.dev.length === f.indices.length ? f.dev : undefined;
     out.push({ idx: f.indices, rgb: s ? c : c.map((v) => 0.55 * v + 0.45 * 0.68), label: tt('Used points'), dev, devR: dev ? MW.devRange(dev) : undefined });
   }
-  if (!peOn) for (const f of MW.state.features) {
-    const curve = ['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.type);
-    const showPlane = curve && (MW.supportPts?.has(f.id) || MW.dialogCurve === f.id);
-    const planeIdx = (f as { supportIdx?: Uint32Array }).supportIdx ?? f.indices;
-    if (showPlane && planeIdx?.length) out.push({ idx: planeIdx, rgb: [0.12, 0.45, 0.86], label: tt('Support plane points') });
+  if (!peOn && !MW.pointsClosed && MW.dialogCurve) {
+    const f = MW.state.features.find((x) => x.id === MW.dialogCurve);
+    const prev = MW.extractPreview && MW.extractPreview.id === MW.dialogCurve ? MW.extractPreview : null;
+    if (f && prev) {
+      if (prev.feat?.length) out.push({ idx: prev.feat, rgb: [0.95, 0.45, 0.05], label: tt('Feature points preview') });
+      if (prev.plane?.length) out.push({ idx: prev.plane, rgb: [0.1, 0.55, 0.95], label: tt('Support plane preview') });
+    } else if (f) {
+      const planeIdx = (f as { supportIdx?: Uint32Array }).supportIdx ?? f.indices;
+      if (f.indices?.length) out.push({ idx: f.indices, rgb: [0.95, 0.45, 0.05], label: tt('Feature points') });
+      if (planeIdx?.length) out.push({ idx: planeIdx, rgb: [0.12, 0.45, 0.86], label: tt('Support plane points') });
+    }
   }
-  if (MW.extractPreview?.idx?.length && MW.state.features.some((f) => f.id === MW.extractPreview.id)) {
-    out.push({ idx: MW.extractPreview.idx, rgb: [0.95, 0.55, 0.1], label: tt('Extraction preview') });
+  if (!peOn && !MW.pointsClosed) for (const f of MW.state.features) {
+    if (MW.dialogCurve === f.id) continue;
+    const curve = ['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.type);
+    const planeIdx = (f as { supportIdx?: Uint32Array }).supportIdx ?? f.indices;
+    if (curve && MW.supportPts?.has(f.id) && planeIdx?.length) out.push({ idx: planeIdx, rgb: [0.12, 0.45, 0.86], label: tt('Support plane points') });
   }
   if (!peOn) for (const f of MW.state.features) {
     const ax = MW.auxDisplayIndices(f); if (!ax?.length || !vis(f) || !(MW.state.colorAux || MW.state.usedAux.has(f.id))) continue;
@@ -1115,22 +1153,22 @@ MW.syncPointMarks = function syncPointMarks() { const marks = MW.pointMarks(); M
 
 MW.renderPointLegend = function renderPointLegend(marks: PointMark[]) {
   let el = document.getElementById('pt-legend');
-  if (!marks.length) { el?.remove(); return; }
+  const miss = MW.pointsClosed ? [] as string[] : (MW.extractMiss ?? []) as string[];
+  if (!marks.length && !miss.length) { el?.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'pt-legend'; MW.viewer.el.appendChild(el); }
   const rows: { label: string; rgb: number[] }[] = [];
   for (const m of marks) if (!rows.some((r) => r.label === m.label)) rows.push({ label: m.label, rgb: m.dev ? [0.1, 0.75, 0.2] : m.rgb });
-  el.innerHTML = `<div class="pt-h"><b>${tt('Coloured points')}</b><button type="button" id="pt-legend-x" title="${tt('Exit this colouring')}">✕</button></div>`
+  el.innerHTML = `<div class="pt-h"><b>${tt('Coloured points')}</b><button type="button" id="pt-legend-x" title="${tt('Close')}">✕</button></div>`
     + rows.map((r) => `<div class="pt-row"><i style="background:rgb(${r.rgb.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)).join(',')})"></i><span>${esc(r.label)}</span></div>`).join('')
-    + `<div class="pt-exit">${tt('Mesh vertices, not triangles. ✕ leaves this view.')}</div>`;
-  el.querySelector('#pt-legend-x')!.addEventListener('click', (e) => { e.stopPropagation(); MW.exitPointColoring(); });
+    + miss.map((t) => `<div class="pt-row miss"><i></i><span>${esc(t)}</span></div>`).join('')
+    + `<div class="pt-exit">${tt('Mesh vertices, not triangles. ✕ closes this list and leaves the dialog open.')}</div>`;
+  el.querySelector('#pt-legend-x')!.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); MW.exitPointColoring(); });
 }
 
 MW.exitPointColoring = function exitPointColoring() {
-  MW.state.colorPts = false; MW.state.usedPts.clear(); MW.state.colorAux = false; MW.state.usedAux.clear();
-  clearReexPreview();
-  document.querySelectorAll('details.reex').forEach((d) => { (d as HTMLDetailsElement).open = false; });
-  if (MW.state.preview || MW.state.brushCount) MW.discardPreview();
-  else { MW.renderRibbon(); MW.renderAll(); }
+  MW.pointsClosed = true;
+  MW.viewer.setPointMarks([]);
+  document.getElementById('pt-legend')?.remove();
 }
 
 MW.drawBounded = function drawBounded(fit: FitResult, loops: Vec3[][] | undefined, color: number, opacity?: number) {
@@ -1159,7 +1197,8 @@ MW.renderScene = function renderScene() {
   const present = new Set(MW.state.features.map((g) => g.id));
   const shown = (f: FeatureView) => dimensionVisible(MW.state.hidden, f, present);
   if (MW.state.data) {
-  MW.viewer.resetColors();
+  const keepMap = (MW.colorMaps as { visible?: boolean }[] | undefined)?.some((m) => m.visible);
+  if (!MW.colorBusy && !keepMap) MW.viewer.resetColors();
   const peOn = MW.paintPolyCompare() || MW.paintLayout() || MW.paintAnalysis();
   MW.applySharedOpacity();
   const lg = [MW.ovm().on('preview') && MW.state.preview?.dev && MW.state.devMap ? MW.state.preview.dev : null, ...MW.state.features.filter((f) => MW.state.sel.includes(f.id) && f.dev && MW.state.devMap && vis(f)).map((f) => f.dev!)].find(Boolean);

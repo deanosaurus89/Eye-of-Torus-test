@@ -4,10 +4,10 @@ import { describe, it } from 'vitest';
 import { parseSTL } from '../src/core/io';
 import { MeshTopology, setNormalMode } from '../src/core/region';
 import type { Vec3 } from '../src/core/linalg';
-if (!existsSync('public/samples/multifeature.stl.gz')) {
-  describe.skip('public/samples/multifeature.stl.gz' + ' is not in this checkout', () => { it('mesh absent', () => {}); });
+if (!existsSync('tests/fixtures/samples/multifeature.stl.gz')) {
+  describe.skip('tests/fixtures/samples/multifeature.stl.gz' + ' is not in this checkout', () => { it('mesh absent', () => {}); });
 } else {
-  const b = gunzipSync(readFileSync('public/samples/multifeature.stl.gz'));
+  const b = gunzipSync(readFileSync('tests/fixtures/samples/multifeature.stl.gz'));
   const mesh = parseSTL(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, 'mf');
   const P = mesh.positions, F = mesh.indices, fn = mesh.faceNormals!, nt = F.length / 3, fa = mesh.faceAreas!;
   it.skipIf(!process.env.MF)('mf planes', () => {
