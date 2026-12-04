@@ -123,6 +123,42 @@ MW.recomputeColorMaps = async function recomputeColorMaps() {
   MW.renderScene();
 };
 
+MW.recolorActiveMap = function recolorActiveMap() {
+  const map = (MW.colorMaps as ColorMapRec[]).find((m) => m.visible);
+  const dist = map ? shownDistances(map) : null;
+  const colors = MW.viewer?.colors as Float32Array | null;
+  if (!map || !dist || !colors || dist.length !== colors.length / 3) return;
+  const view = MW.colorView;
+  const paint = { under: view.under, over: view.over, steps: view.steps, ends: 'limits' as const };
+  const scale = map.scale || 'classic';
+  for (let i = 0; i < dist.length; i++) {
+    const rgb = scaleColor(scale, dist[i], map.vmin, map.vmax, map.tol, paint);
+    if (!rgb) continue;
+    colors[3 * i] = rgb[0]; colors[3 * i + 1] = rgb[1]; colors[3 * i + 2] = rgb[2];
+  }
+  MW.viewer.commitColors();
+  const el = document.getElementById('cad-colorbar');
+  if (!el) return;
+  const nBin = Math.max(8, view.steps || 12);
+  const hist = deviationHistogram(dist, map.vmin, map.vmax, nBin);
+  const curve = distributionCurve(hist.bins);
+  const peak = Math.max(1, ...hist.bins, ...curve);
+  const bars = [...el.querySelectorAll<HTMLElement>('.cb-hist i')];
+  bars.forEach((bar, i) => {
+    const p = hist.bins[i] ?? 0;
+    const mid = map.vmin + (i + 0.5) / nBin * (map.vmax - map.vmin);
+    const rgb = scaleColor(scale, mid, map.vmin, map.vmax, map.tol, paint);
+    bar.style.height = Math.max(1, 16 * p / peak) + 'px';
+    bar.title = p.toFixed(1) + '%';
+    if (rgb) bar.style.background = `rgb(${rgb.map((v) => Math.round(v * 255)).join(',')})`;
+  });
+  const line = el.querySelector('.cb-curve polyline');
+  if (line) line.setAttribute('points', curve.map((p, i) => `${i + 0.5},${(100 - 100 * p / peak).toFixed(2)}`).join(' '));
+  const stats = colorStats(dist, map.tol);
+  const st = el.querySelector('.cb-stats');
+  if (st) st.textContent = `${tt('Min')} ${stats.min.toFixed(3)} · ${tt('Max')} ${stats.max.toFixed(3)} · ${tt('Mean')} ${stats.mean.toFixed(3)} · σ ${stats.std.toFixed(3)} · ${stats.inside.toFixed(0)}% ${tt('in tol')}`;
+};
+
 MW.applyColorMap = function applyColorMap() {
   const map = (MW.colorMaps as ColorMapRec[]).find((m) => m.visible);
   const bar = document.getElementById('cad-colorbar');
@@ -196,7 +232,7 @@ MW.applyColorMap = function applyColorMap() {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   });
   el.querySelector<HTMLInputElement>('[data-sym]')!.onchange = (e) => { view.symmetric = (e.target as HTMLInputElement).checked; if (view.symmetric) { const a = Math.max(Math.abs(map.vmin), Math.abs(map.vmax), 0.01); map.vmin = -a; map.vmax = a; } redraw(); };
-  const applyField = (input: HTMLInputElement) => {
+  const applyField = (input: HTMLInputElement, live: boolean) => {
     const k = input.dataset.cm;
     const v = Number(input.value.replace(',', '.'));
     if (!Number.isFinite(v)) return;
@@ -204,9 +240,13 @@ MW.applyColorMap = function applyColorMap() {
     else if (k === 'tol') map.tol = Math.max(0, v);
     else if (k === 'steps') view.steps = Math.max(0, Math.round(v));
     else if (k === 'vmin' || k === 'vmax') { map[k] = v; view.symmetric = Math.abs(map.vmin + map.vmax) < 1e-6; }
-    redraw();
+    if (live) MW.recolorActiveMap?.();
+    else redraw();
   };
-  el.querySelectorAll<HTMLInputElement>('[data-cm]').forEach((input) => input.addEventListener('change', () => applyField(input)));
+  el.querySelectorAll<HTMLInputElement>('[data-cm]').forEach((input) => {
+    input.addEventListener('change', () => applyField(input, false));
+    input.addEventListener('input', () => applyField(input, true));
+  });
   el.querySelectorAll<HTMLInputElement>('[data-out]').forEach((input) => input.addEventListener('change', () => { view[input.dataset.out === 'over' ? 'over' : 'under'] = input.value; redraw(); }));
   el.querySelectorAll<HTMLButtonElement>('[data-hide]').forEach((b) => b.addEventListener('click', (e) => {
     e.stopPropagation();

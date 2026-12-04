@@ -58,7 +58,7 @@ export function reexHTML(f: RxFeature): string {
   const row = (tip: string, lbl: string, ctl: string, cls = 'row') => `<div class="${cls}" title="${tip}"><label>${lbl}</label>${ctl}</div>`;
   const chk = (k: string, on: boolean | undefined, lbl: string, tip: string, extra = '') => `<div class="row chk" title="${tip}"><label><input type="checkbox" data-rxc="${k}" ${on ? 'checked' : ''}> ${lbl}</label>${extra}</div>`;
   const q = (sec: string, t: string) => `<button type="button" class="help-q" data-doc-sec="${sec}" title="${t}">?</button>`;
-  return `<details class="reex" ${rxOpen.get(f.id) ?? !!f.reex ? 'open' : ''}><summary>🔁 ${tt('Extraction (re-extract)')}</summary>
+  return `<details class="reex" ${rxOpen.get(f.id) ?? !!f.reex ? 'open' : ''}><summary>🔁 ${tt('Search region')}</summary>
     <p class="note">${tt('Same parameters as in the Creation Panel. The current actual geometry is the start; points are re-collected inside ONE search region around it. Every change updates the preview at once (points + search region); “Apply extraction” overwrites the actual geometry, the initial method stays in the provenance.')}</p>
     ${plane ? chk('fill', p.fill, tt('Use outer contour (All inside boundary)'), tt('Every point inside the outer contour of the current points within ± search distance is taken (bumps, spatter, burrs, craters); openings, walls and edge fillets stay out.')) : ''}
     ${plane && p.fill ? chk('islands', p.islands !== false, tt('Include detected islands'), tt('Include interior regions inside the outer contour that are not part of the current points (bump patches, spatter rings). Off = only the region of the current points.')) : ''}

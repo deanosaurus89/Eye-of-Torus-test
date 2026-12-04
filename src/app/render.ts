@@ -264,14 +264,28 @@ MW.clearSelection = function clearSelection() { if (!MW.state.sel.length && !MW.
 
 /** Numeric field (central helper, see ui/numfield): kind 'abs' = magnitude only, 'signed' = ± toggle, 'neg' = Tol− (a plain
  *  number counts as negative, '+' or the ± toggle makes it positive). onChange gets the parsed value and the raw text. */
+/** Controls of the same kind on every selected feature of this type. One edit then reaches all of them. */
+function peerControls(c: Control): Control[] {
+  const host = MW.state.features.find((g) => g.id === c.featureIds[0]);
+  if (!host) return [c];
+  const sel = MW.state.features.filter((g) => MW.state.sel.includes(g.id));
+  if (sel.length < 2 || !sel.every((g) => g.type === host.type) || !sel.some((g) => g.id === host.id)) return [c];
+  const ids = new Set(sel.map((g) => g.id));
+  const list = MW.state.controls.filter((k) => k.kind === c.kind && ids.has(k.featureIds[0]));
+  return list.length ? list : [c];
+}
+
 MW.nominalEditor = function nominalEditor(c: Control, f?: FeatureView): HTMLElement {
   const wrap = document.createElement('span');
   wrap.className = 'nom-ed' + (nominalIsModified(c) ? ' mod' : '');
   wrap.title = nominalIsModified(c) ? tt('Nominal changed by hand. ↺ restores the value from the Soll geometry.') : tt('Nominal');
   wrap.appendChild(MW.numInput(c.nominal, (x) => {
     MW.checkpoint(tt('Edit check feature'));
-    if (c.nominalFrom == null && f?.soll?.fit) { const v = nominalOfFit(c.kind, f.soll.fit); if (v != null) c.nominalFrom = v; }
-    editNominal(c, x); MW.applyTol(c);
+    for (const cc of peerControls(c)) {
+      const host = MW.state.features.find((g) => g.id === cc.featureIds[0]);
+      if (cc.nominalFrom == null && host?.soll?.fit) { const v = nominalOfFit(cc.kind, host.soll.fit); if (v != null) cc.nominalFrom = v; }
+      editNominal(cc, x); MW.applyTol(cc);
+    }
   }, 'signed'));
   if (nominalIsModified(c)) {
     const mark = document.createElement('span'); mark.className = 'nom-mod'; mark.textContent = '✎';
@@ -750,8 +764,8 @@ MW.renderTable = function renderTable() {
     td(zone ? '<span class="note">—</span>' : MW.nominalEditor(c, fc as FeatureView | undefined), 'num');
     td(MW.fmt(r.measured), 'num');
     td(zone ? '' : MW.fmt(r.deviation), `num dev ${r.status}`);
-    td(zone ? '<span class="note" title="' + tt('Form/orientation tolerance zone 0..t') + '">0</span>' : MW.numInput(c.tolLo, (x, raw) => { c.tolLo = MW.tolLoOf(x, raw); c.tolSrc = 'manual'; }, 'neg'), 'num');
-    const tu = td(MW.numInput(c.tolUp, (x) => { c.tolUp = zone ? Math.abs(x ?? 0) : x ?? 0; c.tolSrc = 'manual'; }, zone ? 'abs' : 'signed'), 'num'); if (c.tolSrc) tu.title = c.tolSrc === 'manual' ? tt('manual') : c.tolSrc;
+    td(zone ? '<span class="note" title="' + tt('Form/orientation tolerance zone 0..t') + '">0</span>' : MW.numInput(c.tolLo, (x, raw) => { for (const cc of peerControls(c)) { cc.tolLo = MW.tolLoOf(x, raw); cc.tolSrc = 'manual'; } }, 'neg'), 'num');
+    const tu = td(MW.numInput(c.tolUp, (x) => { for (const cc of peerControls(c)) { cc.tolUp = zone ? Math.abs(x ?? 0) : (x ?? 0); cc.tolSrc = 'manual'; } }, zone ? 'abs' : 'signed'), 'num'); if (c.tolSrc) tu.title = c.tolSrc === 'manual' ? tt('manual') : c.tolSrc;
     td(r.flag === NOMINAL_MISSING ? `<span class="st missing" title="${tt('Enter the theoretically exact dimensions (TED) from the drawing in the control catalog')}">${tt('Nominal missing')}</span>` : MW.stHtml(r));
     const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = tt('Delete');
     x.onclick = (e) => { e.stopPropagation(); MW.state.controls = MW.state.controls.filter((k) => k.id !== c.id); MW.renderAll(); };

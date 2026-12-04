@@ -30,6 +30,40 @@ describe('controls entry', () => {
   });
 });
 
+describe('color map at scan size', () => {
+  it('measures 148k points against 298k triangles', () => {
+    const trisN = 298000;
+    const ptsN = 148000;
+    const side = Math.ceil(Math.sqrt(trisN));
+    const positions = new Float32Array(trisN * 9);
+    const indices = new Uint32Array(trisN * 3);
+    for (let i = 0; i < trisN; i++) {
+      const x = (i % side) * 1.2, y = Math.floor(i / side) * 1.2;
+      const b = i * 3;
+      positions.set([x, y, 0, x + 1, y, 0.05, x, y + 1, -0.05], i * 9);
+      indices.set([b, b + 1, b + 2], i * 3);
+    }
+    const pts = new Float32Array(ptsN * 3);
+    for (let i = 0; i < ptsN; i++) {
+      pts[3 * i] = (i % 400) * 0.9;
+      pts[3 * i + 1] = Math.floor(i / 400) * 0.9;
+      pts[3 * i + 2] = (i % 9) * 0.04;
+    }
+    const mesh = { positions, indices };
+    const tBuild = performance.now();
+    const bvh = buildCadBvh(mesh);
+    const buildMs = performance.now() - tBuild;
+    const out = new Float32Array(ptsN);
+    const tQuery = performance.now();
+    writeBvhDistances(pts, bvh, mesh, 3, out);
+    const queryMs = performance.now() - tQuery;
+    const finite = out.reduce((n, v) => n + (Number.isFinite(v) ? 1 : 0), 0);
+    console.log(`cmap 148k x 298k: build ${buildMs.toFixed(0)} ms, query ${queryMs.toFixed(0)} ms, finite ${finite}`);
+    expect(finite).toBeGreaterThan(1000);
+    expect(buildMs + queryMs).toBeLessThan(15000);
+  }, 20000);
+});
+
 describe('color map index', () => {
   it('matches the grid query and is faster on a dense patch', () => {
     const tris: Tri[] = [];

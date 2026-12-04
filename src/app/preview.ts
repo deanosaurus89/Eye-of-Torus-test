@@ -56,7 +56,7 @@ import { constructionIsNominal } from '../core/construct';
 
 import { NurbsParams } from '../core/nurbs';
 
-import { nominalOnCad, nominalReexParams, pointsNearNominal, refitMeasuredCurve } from '../core/cadnominal';
+import { distanceToNominal, nominalOnCad, nominalReexParams, pointsNearNominal, refitMeasuredCurve } from '../core/cadnominal';
 
 import type { FitMode, ConMode, FeatureView, Preview, V3 } from './types';
 import { MW } from './mw';
@@ -517,15 +517,19 @@ MW.previewExtraction = async function previewExtraction(f: FeatureView) {
   const fit = f.soll?.fit;
   if (!fit || !MW.state.data || !MW.viewer.model) { MW.extractPreview = null; MW.renderScene(); return; }
   const opt = MW.measuredExtractOpts(f);
-  try {
-    const params = nominalReexParams(fit, opt.maxDist);
-    params.maxAngleDeg = opt.maxAngleDeg;
-    params.margin = opt.margin;
-    const r = await MW.engine.call<{ indices: Uint32Array }>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: null });
-    if (MW.dialogCurve !== f.id) return;
-    MW.extractPreview = { id: f.id, idx: r.indices };
-    MW.renderScene();
-  } catch { MW.extractPreview = null; MW.renderScene(); }
+  const live = MW.meshArrays();
+  const n = live.positions.length / 3;
+  const step = Math.max(1, Math.floor(n / 25000));
+  const idx: number[] = [];
+  const band = Math.max(opt.maxDist, opt.margin);
+  for (let i = 0; i < n; i += step) {
+    const p: [number, number, number] = [live.positions[3 * i], live.positions[3 * i + 1], live.positions[3 * i + 2]];
+    if (distanceToNominal(fit, p) <= band) idx.push(i);
+    if (idx.length > 8000) break;
+  }
+  if (MW.dialogCurve !== f.id) return;
+  MW.extractPreview = { id: f.id, idx: Uint32Array.from(idx) };
+  MW.renderScene();
 };
 
 MW.extractSelectedMeasured = async function extractSelectedMeasured() {
