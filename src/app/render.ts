@@ -18,6 +18,7 @@ import { lineBandLoop, zoneLoops } from '../core/auxzone';
 
 
 import { parseNum } from '../ui/numfield';
+import { getDec } from '../core/display';
 
 
 import { bindReex, clearReexPreview, reexHTML, reexPreview, reexPreviewPts } from '../ui/reexui';
@@ -210,7 +211,7 @@ MW.renderTree = function renderTree() {
       'indent2' + (vis ? '' : ' hidden-feat'), (e) => MW.selectFeature(f.id, e.ctrlKey || e.metaKey || e.shiftKey), sel, f.id,
       MW.eyeBtn(vis, () => { vis ? MW.state.hidden.add(f.id) : MW.state.hidden.delete(f.id); MW.renderTree(); MW.renderScene(); }));
     fnode.appendChild(MW.eyeBtn(lab, () => { lab ? MW.state.hiddenLabels.add(f.id) : MW.state.hiddenLabels.delete(f.id); MW.renderTree(); MW.renderScene(); }, true));
-    fnode.ondblclick = (e) => { e.preventDefault(); MW.openFeatureProps(f); };
+    fnode.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); MW.openFeatureProps(f); };
     fnode.title = tt('Double-click: Properties (editable) · right-click: menu');
     MW.attachContext(fnode, f.id);
     const parts = featureTreeParts(f);
@@ -286,7 +287,9 @@ MW.nominalEditor = function nominalEditor(c: Control, f?: FeatureView): HTMLElem
 MW.numInput = function numInput(v: number | null, onChange: (x: number | null, raw: string) => void, kind: 'abs' | 'signed' | 'neg' | 'any' = 'any') {
   const i = document.createElement('input'); i.type = 'text'; i.inputMode = 'decimal';
   if (kind !== 'any') i.dataset.num = kind === 'neg' ? 'signed' : kind; if (kind === 'neg') i.dataset.numNeg = '1';
-  i.value = v == null ? '' : kind === 'neg' && v > 0 ? '+' + v : String(v);
+  if (kind === 'signed' || kind === 'neg') i.dataset.noPm = '1';
+  const shown = v == null ? '' : v.toFixed(getDec());
+  i.value = kind === 'neg' && v != null && v > 0 ? '+' + shown : shown;
   i.onchange = () => { const raw = i.value.trim(), x = parseNum(raw); if (x === null || isFinite(x)) onChange(x, raw); MW.renderAll(); };
   return i;
 }
@@ -340,6 +343,7 @@ MW.auxStats = function auxStats(p: Preview): string {
 MW.registerDialog = function registerDialog(p: DialogProvider, before = 'model') { const i = MW.DIALOGS.findIndex((x) => x.id === before); MW.DIALOGS.splice(i < 0 ? MW.DIALOGS.length - 1 : i, 0, p); }
 
 MW.renderDialog = function renderDialog() {
+  MW.dialogCurve = null;
   const d = MW.$('#dialog'); d.innerHTML = ''; d.classList.remove('dlg-modern');
   for (const p of MW.DIALOGS) if (p.when() && p.render(d) !== false) { d.dataset.dlg = p.id; return; }
 }
@@ -457,36 +461,40 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
   const dk = datumKind(f.type);
   if (f.type === 'Abstand' && f.measured) { const c = f.dim?.comp ?? '3D'; MW.status(tt('{0}: {1} {2} mm', f.name, c, MW.fmt(MW.distValue(f.measured, c), 3))); }
   if (f.type === 'Winkel' && f.measured) { const v = angleVariantOf(f.ang); MW.status(tt('{0}: {1} {2}°', f.name, tt(angleVariantLabel(v)), MW.fmt(angleOfVariant(f.measured.angle ?? 0, v), 3))); }
-  d.innerHTML = `<h3><span style="color:${MW.hex(f.color)}">${ico}</span> ${esc(f.name)}${f.refs?.length ? ' <span class="chain" title="' + tt('Depends on other features') + '">🔗</span>' : ''}</h3>
-    <div class="row"><label>${tt('Name')}</label><input id="d-name" value="${esc(f.name)}"></div>
-    ${f.type === 'Abstand' ? `<div class="row"><label>${tt('Dimension plane')}</label>${MW.dimPlaneSelect(f.dim?.planeId ?? null)}</div>
-      <div class="row"><label>${tt('Distance')}</label>${MW.dimCompButtons(f.dim?.comp ?? '3D', f.dim?.plane, f.dim?.planeId)}</div>
-      <p class="note">${tt('The dimension plane is fixed on this feature. Change it here; orbiting does not move it. Drag the number to move the dimension, including past the witness lines. Witness lines follow and are not separate handles. The annotation box does not change the value.')}</p>` : ''}
-    ${f.type === 'Winkel' ? `<div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Orbiting and dragging do not move the vertex or the plane.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(f.ang ?? {})}</div><p class="note">${tt('Only one angle check feature is ticked. Switching it here or in Control Properties switches the arc, the value and the label. Dragging the number changes only where it sits.')}</p>` : ''}
-    ${MW.creationHtml(f)}
-    ${f.soll?.fit ? `<div class="note" data-soll="1"><b>${tt('nominal')}</b> · ${typeName(f.soll.fit.type)} · ${featureClassWord(f.soll.fit.type)} · ${f.soll.source === 'constructed' ? tt('Construction') : tt('From CAD')}${f.soll.faceId != null ? ` · ${tt('CAD face')} ${f.soll.faceId + 1}` : ''}${f.soll.faceIds && f.soll.faceIds.length > 1 ? ` · ${f.soll.faceIds.length} ${tt('faces')}` : ''}</div>
-      <h4>${tt('Extraction')}</h4>
+  const curve = ['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.type) || ['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.soll?.fit?.type ?? '');
+  MW.dialogCurve = curve ? f.id : null;
+  const rx = reexHTML(f);
+  const sollEx = f.soll?.fit ? `<div class="note" data-soll="1"><b>${tt('nominal')}</b> · ${typeName(f.soll.fit.type)} · ${featureClassWord(f.soll.fit.type)} · ${f.soll.source === 'constructed' ? tt('Construction') : tt('From CAD')}${f.soll.faceId != null ? ` · ${tt('CAD face')} ${f.soll.faceId + 1}` : ''}${f.soll.faceIds && f.soll.faceIds.length > 1 ? ` · ${f.soll.faceIds.length} ${tt('faces')}` : ''}</div>
       <div class="row"><label>${tt('Max distance')}<input id="ex-dist" value="${MW.measuredExtractOpts(f).maxDist}" style="width:4.5em"> mm</label>
         <label>${tt('Max angle')}<input id="ex-ang" value="${MW.measuredExtractOpts(f).maxAngleDeg}" style="width:4em">°</label>
         <label>${tt('Margin')}<input id="ex-mar" value="${MW.measuredExtractOpts(f).margin}" style="width:4em"> mm</label></div>
       ${['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.soll.fit.type) ? `<div class="row"><label>${tt('Support plane')}<select id="ex-plane">${['auto', 'ring', 'plane'].map((m) => `<option value="${m}" ${MW.measuredExtractOpts(f).planeMode === m ? 'selected' : ''}>${m === 'auto' ? tt('Auto (nearby points)') : m === 'ring' ? tt('Ring') : tt('Existing plane')}</option>`).join('')}</select></label>
         <label>${tt('Plane')}<select id="ex-plane-id" ${MW.measuredExtractOpts(f).planeMode === 'plane' ? '' : 'disabled'}>${MW.state.features.filter((g) => g.type === 'Ebene' || g.soll?.fit?.type === 'Ebene' || g.measured?.type === 'Ebene').map((g) => `<option value="${g.id}" ${g.id === MW.measuredExtractOpts(f).planeId ? 'selected' : ''}>${esc(g.name)}</option>`).join('') || `<option value="0">${tt('No plane yet')}</option>`}</select></label></div>
-        <p class="note">${tt('The support plane is searched around the nominal. Points are projected onto it before the fit.')}</p>` : ''}
-      <div class="row"><button class="btn primary" id="d-from-soll" ${MW.state.data ? '' : 'disabled'} title="${tt('Search scan points around the nominal and fit the measured feature. Repeat it after changing these settings.')}">${tt('Extract')}</button></div>
-      ${MW.state.data ? '' : `<p class="note">${tt('Load a polygon scan and align it to the CAD model, then extract the measured feature.')}</p>`}` : ''}
-    <div class="row"><label>${tt('Color')}</label><input type="color" id="d-color" value="${MW.hex(f.color)}"><span class="note">${MW.state.colorMode === 'uniform' ? tt('(uniform color mode – see View › Options)') : ''}</span></div>
-    <div class="row chk"><label><input type="checkbox" id="d-vis" ${MW.state.hidden.has(f.id) ? '' : 'checked'}> ${tt('Geometry visible')}</label><label><input type="checkbox" id="d-lab" ${MW.state.hiddenLabels.has(f.id) ? '' : 'checked'}> ${tt('Annotation visible')}</label>${f.indices?.length && f.type !== 'Abstand' ? `<label title="${tt('Show the points used in the fit, in the feature colour')}"><input type="checkbox" id="d-pts" ${MW.state.colorPts || MW.state.usedPts.has(f.id) ? 'checked' : ''}> ${tt('Used points')}</label>` : ''}${MW.auxDisplayIndices(f)?.length ? `<label title="${tt('Show the points of the auxiliary plane, in blue. An assigned plane shows that plane’s own points.')}"><input type="checkbox" id="d-auxpts" ${MW.state.colorAux || MW.state.usedAux.has(f.id) ? 'checked' : ''}> ${tt('Aux-plane points')}</label>` : ''}</div>
-    ${dk ? MW.dsec('datum', `<span class="dflag sm">${f.datum ?? '?'}</span> ${tt('Datum (ISO 5459)')}`, `<div class="row" id="dt-box"><select id="dt-letter">${DATUM_LETTERS.slice(0, 10).map((l) => { const o = MW.state.features.find((g) => g.datum === l && g.id !== f.id);
+        <p class="note">${tt('The support plane is searched around the nominal. Points are projected onto it before the fit.')}</p>` : ''}` : '';
+  d.innerHTML = `<h3><span style="color:${MW.hex(f.color)}">${ico}</span> ${esc(f.name)}${f.refs?.length ? ' <span class="chain" title="' + tt('Depends on other features') + '">🔗</span>' : ''}</h3>
+    <div class="row"><label>${tt('Name')}</label><input id="d-name" value="${esc(f.name)}"></div>
+    ${MW.creationHtml(f)}
+    ${f.type === 'Abstand' ? `<div class="fp-block"><div class="row"><label>${tt('Dimension plane')}</label>${MW.dimPlaneSelect(f.dim?.planeId ?? null)}</div>
+      <div class="row"><label>${tt('Distance')}</label>${MW.dimCompButtons(f.dim?.comp ?? '3D', f.dim?.plane, f.dim?.planeId)}</div>
+      <p class="note">${tt('The dimension plane is fixed on this feature. Change it here; orbiting does not move it. Drag the number to move the dimension, including past the witness lines. Witness lines follow and are not separate handles. The annotation box does not change the value.')}</p></div>` : ''}
+    ${f.type === 'Winkel' ? `<div class="fp-block"><div class="row"><label>${tt('Dimension plane')}</label><select id="d-dim-plane" disabled title="${tt('The arc lies in the plane perpendicular to the intersection. Orbiting and dragging do not move the vertex or the plane.')}"><option>${tt('Perpendicular to the edge')}</option></select></div><div class="row">${MW.angleSeg(f.ang ?? {})}</div><p class="note">${tt('Only one angle check feature is ticked. Switching it here or in Control Properties switches the arc, the value and the label. Dragging the number changes only where it sits.')}</p></div>` : ''}
+    <div class="fp-block"><h4>${tt('Display')}</h4>
+    <div class="row"><label>${tt('Color')}</label><input type="color" id="d-color" value="${MW.hex(f.color)}"></div>
+    <div class="row chk"><label><input type="checkbox" id="d-vis" ${MW.state.hidden.has(f.id) ? '' : 'checked'}> ${tt('Geometry visible')}</label><label><input type="checkbox" id="d-lab" ${MW.state.hiddenLabels.has(f.id) ? '' : 'checked'}> ${tt('Annotation visible')}</label>${f.indices?.length && f.type !== 'Abstand' ? `<label title="${tt('Show the points used in the fit, in the feature colour')}"><input type="checkbox" id="d-pts" ${MW.state.colorPts || MW.state.usedPts.has(f.id) ? 'checked' : ''}> ${tt('Used points')}</label>` : ''}${MW.auxDisplayIndices(f)?.length ? `<label title="${tt('Show the points of the auxiliary plane, in blue. An assigned plane shows that plane’s own points.')}"><input type="checkbox" id="d-auxpts" ${MW.state.colorAux || MW.state.usedAux.has(f.id) ? 'checked' : ''}> ${tt('Aux-plane points')}</label>` : ''}</div></div>
+    ${dk ? `<div class="fp-block">${MW.dsec('datum', `<span class="dflag sm">${f.datum ?? '?'}</span> ${tt('Datum (ISO 5459)')}`, `<div class="row" id="dt-box"><select id="dt-letter">${DATUM_LETTERS.slice(0, 10).map((l) => { const o = MW.state.features.find((g) => g.datum === l && g.id !== f.id);
         return `<option value="${l}" ${(f.datum ?? MW.nextFreeLetter()) === l ? 'selected' : ''}>${l}${o ? ` (${esc(tt('swap with {0}', o.name))})` : ''}</option>`; }).join('')}</select>
         <button class="btn primary" id="dt-apply">${f.datum ? tt('Rename') : tt('Assign datum')}</button></div>
       ${f.datum ? `<div class="row"><button class="btn" id="dt-remove">${tt('Remove datum {0}', f.datum)}</button><span class="note">${tt('{0} control(s) use {1}', MW.dependents(f.id).length, f.datum)}</span></div>` : ''}
       <p class="note">${dk === 'plane' ? tt('Plane as datum: defines a direction (normal) and location.') : dk === 'axis' ? tt('Axis as datum (hole/shaft): defines axis direction and location.') : tt('Center point as datum.')}
-        <button class="linkbtn" id="dt-training">🎓 ${tt('Training mode: datums')}</button></p>`, true) : ''}
-    ${MW.dsec('sel', '① ' + tt('Point selection'), `${f.refs && !f.cons ? `<div class="note">${tt('References')}: ${esc(MW.nameOf(f.refs[0]))} → ${esc(MW.nameOf(f.refs[1]))}</div>` : ''}${MW.conDefinitionHTML(f)}${MW.provenanceHTML(f)}${MW.selectionParamsHTML(f)}`, true)}
-    ${reexHTML(f) ? '' : MW.dsec('flt', '② ' + tt('Filters'), MW.filterParamsHTML(f), true)}
-    ${f.type !== 'Abstand' && !f.cons ? MW.dsec('fit', (reexHTML(f) ? '② ' : '③ ') + tt('Fit'), MW.fitParamsHTML(f), true) : ''}
-    ${reexHTML(f) || TRIM_TYPES.includes(f.type) ? MW.dsec('adv', '⚙ ' + (reexHTML(f) ? tt('Advanced · Re-extraction') : tt('Advanced')), `${TRIM_TYPES.includes(f.type) ? `<div class="row">${MW.smoothCtl('fp-smooth', true)}</div>` : ''}${reexHTML(f) ? `<p class="note">${tt('Rarely needed: re-extract the points of this actual feature with other parameters.')}</p>${reexHTML(f)}` : ''}`, false) : ''}
-    <div class="row"><button class="linkbtn" id="d-props" title="${tt('Geometric properties of the actual feature – points, RMS, form deviation, position, direction … (read-only info window)')}">${tt('Geometric properties')} ›</button></div>
+        <button class="linkbtn" id="dt-training">🎓 ${tt('Training mode: datums')}</button></p>`, true)}</div>` : ''}
+    ${sollEx || rx ? `<div class="fp-block"><h4>${tt('Extraction')}</h4>${sollEx}${rx}
+      <div class="row"><button class="btn primary" id="d-from-soll" ${MW.state.data ? '' : 'disabled'} title="${tt('Search scan points around the nominal and fit the measured feature. Repeat it after changing these settings.')}">${tt('Extract')}</button></div>
+      ${f.soll?.fit && !MW.state.data ? `<p class="note">${tt('Load a polygon scan and align it to the CAD model, then extract the measured feature.')}</p>` : ''}</div>` : ''}
+    <div class="fp-block">${MW.dsec('sel', tt('Point selection'), `${f.refs && !f.cons ? `<div class="note">${tt('References')}: ${esc(MW.nameOf(f.refs[0]))} → ${esc(MW.nameOf(f.refs[1]))}</div>` : ''}${MW.conDefinitionHTML(f)}${MW.provenanceHTML(f)}${MW.selectionParamsHTML(f)}`, true)}
+    ${rx ? '' : MW.dsec('flt', tt('Filters'), MW.filterParamsHTML(f), true)}
+    ${f.type !== 'Abstand' && !f.cons ? MW.dsec('fit', tt('Fit'), MW.fitParamsHTML(f), true) : ''}
+    ${TRIM_TYPES.includes(f.type) ? MW.dsec('adv', tt('Advanced'), `<div class="row">${MW.smoothCtl('fp-smooth', true)}</div>`, false) : ''}
+    <div class="row"><button class="linkbtn" id="d-props" title="${tt('Geometric properties of the actual feature – points, RMS, form deviation, position, direction … (read-only info window)')}">${tt('Results')} ›</button></div></div>
     <div><button class="btn" id="d-center">⌖ ${tt('Center')}</button><button class="btn" id="d-addctrl">＋ ${tt('Control …')}</button><button class="btn" id="d-an">◐ ${tt('Analyze deviation')}</button><button class="btn" id="d-del">${tt('Delete feature')}</button></div>`;
   d.querySelector('#dt-apply')?.addEventListener('click', () => MW.setDatum(f, (MW.$('#dt-letter') as HTMLSelectElement).value));
   MW.bindSmooth(d, '#fp-smooth');
@@ -501,12 +509,17 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
     const planeId = Number(d.querySelector<HTMLSelectElement>('#ex-plane-id')?.value || 0);
     (f as { extract?: { maxDist: number; maxAngleDeg: number; margin: number; planeMode?: string; planeId?: number } }).extract = { maxDist: Math.max(0.05, num('#ex-dist', 2)), maxAngleDeg: Math.max(1, num('#ex-ang', 35)), margin: num('#ex-mar', 0), planeMode: mode === 'ring' || mode === 'plane' ? mode : 'auto', planeId };
   };
-  d.querySelector('#ex-dist')?.addEventListener('change', saveEx);
-  d.querySelector('#ex-ang')?.addEventListener('change', saveEx);
-  d.querySelector('#ex-mar')?.addEventListener('change', saveEx);
-  d.querySelector('#ex-plane')?.addEventListener('change', () => { saveEx(); MW.renderDialog(); });
-  d.querySelector('#ex-plane-id')?.addEventListener('change', saveEx);
-  d.querySelector('#d-from-soll')?.addEventListener('click', () => { saveEx(); void MW.extractActualFromNominal(f); });
+  const queuePreview = () => { saveEx(); window.clearTimeout(MW.extractPreviewT); MW.extractPreviewT = window.setTimeout(() => { void MW.previewExtraction?.(f); }, 180); };
+  d.querySelector('#ex-dist')?.addEventListener('change', queuePreview);
+  d.querySelector('#ex-ang')?.addEventListener('change', queuePreview);
+  d.querySelector('#ex-mar')?.addEventListener('change', queuePreview);
+  d.querySelector('#ex-plane')?.addEventListener('change', () => { saveEx(); MW.renderDialog(); queuePreview(); });
+  d.querySelector('#ex-plane-id')?.addEventListener('change', queuePreview);
+  d.querySelector('#d-from-soll')?.addEventListener('click', () => {
+    saveEx();
+    if (f.soll?.fit) void MW.extractActualFromNominal(f);
+    else d.querySelector<HTMLButtonElement>('#rx-run')?.click();
+  });
   (MW.$('#d-name') as HTMLInputElement).onchange = (e) => {
     const next = safeName((e.target as HTMLInputElement).value, f.name);
     if (next !== f.name) MW.checkpoint(tt('Rename {0}', f.name));
@@ -661,10 +674,13 @@ MW.renderTable = function renderTable() {
   MW.$('#table-pane').dataset.ctab = MW.state.ctab;
   // ---------- Control Properties: catalog (ISO 1101 checklist) of the feature selected in the tree / 3D view; empty otherwise
   const cat = MW.$('#catalog'); cat.innerHTML = '';
-  const f = MW.state.features.find((x) => x.id === MW.state.sel[0]);
+  const picked = MW.state.features.filter((g) => MW.state.sel.includes(g.id));
+  const peers = picked.length > 1 && picked.every((g) => g.type === picked[0].type) ? picked : picked.slice(0, 1);
+  const f = peers[0];
+  const peersOf = (kind: string) => peers.map((g) => MW.state.controls.find((k) => k.kind === kind && k.featureIds[0] === g.id)).filter((c): c is NonNullable<typeof c> => !!c);
   if (f) MW.state.addFeat = f.id;
   const head = document.createElement('div'); head.className = 'cat-head';
-  head.innerHTML = f ? `<b>${esc(f.name)}</b> <span class="note">${tt('Tick = control (shown in the annotation)')}</span>` : '';
+  head.innerHTML = f ? `<b>${esc(peers.map((g) => g.name).join(', '))}</b> <span class="note">${peers.length > 1 ? tt('Applies to every selected feature of this type') : tt('Tick = control (shown in the annotation)')}</span>` : '';
   cat.appendChild(head);
   if (!f) { cat.insertAdjacentHTML('beforeend', `<div class="dlg-empty">${tt('Select a feature in the tree or 3D view to edit its controls')}</div>`); }
   else for (const g of controlCatalog(f.type)) {
@@ -677,7 +693,7 @@ MW.renderTable = function renderTable() {
       const needD = isDatumControl(it.kind) && !c && !MW.datumFeatures().some((d) => d.id !== f.id);
       row.innerHTML = `<label><input type="checkbox" ${c ? 'checked' : ''} ${needD ? 'disabled' : ''}><span class="sym">${it.symbol}</span><span class="cl" title="${it.note ?? ''}">${esc(it.label)}</span></label>
         <span class="ist">${needD ? `<small>${tt('Assign datum')}</small>` : MW.fmt(ist)}</span>`;
-      row.querySelector('input')!.onchange = (e) => MW.toggleControl(it.kind, f.id, (e.target as HTMLInputElement).checked);
+      row.querySelector('input')!.onchange = (e) => { const on = (e.target as HTMLInputElement).checked; for (const g of peers) MW.toggleControl(it.kind, g.id, on); };
       if (c && r && isDatumControl(c.kind)) {
         const ed = document.createElement('span'); ed.className = 'cat-ed datum-ed';
         const lab = (t: string, el: HTMLElement) => { const s = document.createElement('span'); s.className = 'ce'; s.innerHTML = `<small>${t}</small>`; s.appendChild(el); ed.appendChild(s); };
@@ -700,8 +716,8 @@ MW.renderTable = function renderTable() {
         else {
           lab(tt('Nominal'), MW.nominalEditor(c, f));
           if (MW.prefs.tolTables && MW.fitApplies(c)) lab(tt('Fit'), MW.fitInput(c));
-          lab(tt('Tol+'), MW.numInput(c.tolUp, (x) => { c.tolUp = x ?? 0; c.tolSrc = 'manual'; }, 'signed'));
-          lab(tt('Tol−'), MW.numInput(c.tolLo, (x, raw) => { c.tolLo = MW.tolLoOf(x, raw); c.tolSrc = 'manual'; }, 'neg'));
+          lab(tt('Tol−'), MW.numInput(c.tolLo, (x, raw) => { for (const cc of peersOf(it.kind)) { cc.tolLo = MW.tolLoOf(x, raw); cc.tolSrc = 'manual'; } }, 'neg'));
+          lab(tt('Tol+'), MW.numInput(c.tolUp, (x) => { for (const cc of peersOf(it.kind)) { cc.tolUp = x ?? 0; cc.tolSrc = 'manual'; } }, 'signed'));
         }
         if (MW.prefs.tolTables) ed.appendChild(MW.tolSrcEl(c));
         ed.insertAdjacentHTML('beforeend', `<span class="dev ${r.status}">${r.deviation == null || isZoneControl(c.kind) ? '' : MW.sgn(r.deviation)}</span><span class="st ${r.status === '—' ? 'none' : r.status}">${statusText(r.status)}</span>`);
@@ -734,8 +750,8 @@ MW.renderTable = function renderTable() {
     td(zone ? '<span class="note">—</span>' : MW.nominalEditor(c, fc as FeatureView | undefined), 'num');
     td(MW.fmt(r.measured), 'num');
     td(zone ? '' : MW.fmt(r.deviation), `num dev ${r.status}`);
-    const tu = td(MW.numInput(c.tolUp, (x) => { c.tolUp = zone ? Math.abs(x ?? 0) : x ?? 0; c.tolSrc = 'manual'; }, zone ? 'abs' : 'signed'), 'num'); if (c.tolSrc) tu.title = c.tolSrc === 'manual' ? tt('manual') : c.tolSrc;
     td(zone ? '<span class="note" title="' + tt('Form/orientation tolerance zone 0..t') + '">0</span>' : MW.numInput(c.tolLo, (x, raw) => { c.tolLo = MW.tolLoOf(x, raw); c.tolSrc = 'manual'; }, 'neg'), 'num');
+    const tu = td(MW.numInput(c.tolUp, (x) => { c.tolUp = zone ? Math.abs(x ?? 0) : x ?? 0; c.tolSrc = 'manual'; }, zone ? 'abs' : 'signed'), 'num'); if (c.tolSrc) tu.title = c.tolSrc === 'manual' ? tt('manual') : c.tolSrc;
     td(r.flag === NOMINAL_MISSING ? `<span class="st missing" title="${tt('Enter the theoretically exact dimensions (TED) from the drawing in the control catalog')}">${tt('Nominal missing')}</span>` : MW.stHtml(r));
     const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = tt('Delete');
     x.onclick = (e) => { e.stopPropagation(); MW.state.controls = MW.state.controls.filter((k) => k.id !== c.id); MW.renderAll(); };
@@ -1046,6 +1062,15 @@ MW.pointMarks = function pointMarks(): PointMark[] {
     const c = MW.rgb(f.color), s = modePick ? modePick.includes(f.id) : MW.state.sel.includes(f.id);
     const dev = s && f.dev && MW.state.devMap && f.dev.length === f.indices.length ? f.dev : undefined;
     out.push({ idx: f.indices, rgb: s ? c : c.map((v) => 0.55 * v + 0.45 * 0.68), label: tt('Used points'), dev, devR: dev ? MW.devRange(dev) : undefined });
+  }
+  if (!peOn) for (const f of MW.state.features) {
+    const curve = ['Kreis', 'Langloch', 'Linie', 'Linienzug'].includes(f.type);
+    const showPlane = curve && (MW.supportPts?.has(f.id) || MW.dialogCurve === f.id);
+    const planeIdx = (f as { supportIdx?: Uint32Array }).supportIdx ?? f.indices;
+    if (showPlane && planeIdx?.length) out.push({ idx: planeIdx, rgb: [0.12, 0.45, 0.86], label: tt('Support plane points') });
+  }
+  if (MW.extractPreview?.idx?.length && MW.state.features.some((f) => f.id === MW.extractPreview.id)) {
+    out.push({ idx: MW.extractPreview.idx, rgb: [0.95, 0.55, 0.1], label: tt('Extraction preview') });
   }
   if (!peOn) for (const f of MW.state.features) {
     const ax = MW.auxDisplayIndices(f); if (!ax?.length || !vis(f) || !(MW.state.colorAux || MW.state.usedAux.has(f.id))) continue;

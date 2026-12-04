@@ -244,6 +244,49 @@ export function averageDistances(points: Vec3[], dist: Float32Array, radius: num
   return out;
 }
 
+/** One ramp per color map. `classic` is the blue–green–red ramp in colorOf. */
+export const COLOR_SCALES: { id: string; name: string; stops: string[] }[] = [
+  { id: 'classic', name: 'Blue–green–red', stops: ['#1a3cff', '#3c9e48', '#d23a1e'] },
+  { id: 'jet', name: 'Rainbow', stops: ['#00007f', '#0000ff', '#00ffff', '#00ff00', '#ffff00', '#ff0000', '#7f0000'] },
+  { id: 'bwr', name: 'Blue–white–red', stops: ['#2166ac', '#f7f7f7', '#b2182b'] },
+  { id: 'viridis', name: 'Viridis', stops: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'] },
+  { id: 'cividis', name: 'Cividis', stops: ['#00204c', '#003f6d', '#575c6d', '#a69d45', '#ffea46'] },
+  { id: 'magma', name: 'Magma', stops: ['#000004', '#3b0f70', '#8c2981', '#de4968', '#fe9f6d', '#fcfdbf'] },
+  { id: 'coolwarm', name: 'Cool–warm', stops: ['#3b4cc0', '#b8c3f0', '#f7f7f7', '#f2b6a0', '#b40426'] },
+  { id: 'traffic', name: 'Traffic light', stops: ['#1a9850', '#fee08b', '#d73027'] },
+  { id: 'gray', name: 'Grayscale', stops: ['#f7f7f7', '#252525'] },
+  { id: 'safe', name: 'Color-blind safe', stops: ['#0072b2', '#f7f7f7', '#e69f00'] },
+];
+
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+function sampleRamp(stops: string[], t: number): [number, number, number] {
+  const u = Math.min(1, Math.max(0, t));
+  if (stops.length === 1) return hexRgb(stops[0]);
+  const x = u * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(x));
+  const f = x - i;
+  const a = hexRgb(stops[i]), b = hexRgb(stops[i + 1]);
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+/** Colour for a deviation on a named scale. Classic keeps the tolerance green band. */
+export function scaleColor(scale: string | undefined, d: number, vmin: number, vmax: number, tol: number, opt?: { under?: OutColor; over?: OutColor; steps?: number; ends?: 'limits' }): [number, number, number] | null {
+  if (!scale || scale === 'classic') return colorOf(d, vmin, vmax, tol, opt);
+  if (!Number.isFinite(d)) return null;
+  if (opt?.ends === 'limits') {
+    if (d < vmin) return outRgb(opt.under ?? 'black');
+    if (d > vmax) return outRgb(opt.over ?? 'black');
+  }
+  const stops = COLOR_SCALES.find((s) => s.id === scale)?.stops ?? COLOR_SCALES[0].stops;
+  let t = (d - vmin) / Math.max(vmax - vmin, 1e-9);
+  if (opt?.steps && opt.steps >= 2) t = (Math.min(opt.steps - 1, Math.floor(Math.min(1, Math.max(0, t)) * opt.steps)) + 0.5) / opt.steps;
+  return sampleRamp(stops, t);
+}
+
 export function colorStats(dist: ArrayLike<number>, tol: number): { min: number; max: number; mean: number; std: number; inside: number; n: number } {
   let n = 0, min = Infinity, max = -Infinity, sum = 0, sum2 = 0, inside = 0;
   for (let i = 0; i < dist.length; i++) {

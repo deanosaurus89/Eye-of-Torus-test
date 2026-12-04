@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.85', date: '2026-12-04', items: [
+    'Color map distances use one triangle index per CAD mesh and are cached per alignment. The previous colours stay on the scan until the new map is ready. The legend is slimmer, draggable, and edited in place. Each color map has its own colour scale.',
+    'Controls: no ± buttons on Nominal, Tol+ and Tol−. A typed minus works, including a German keyboard and the numpad. Tol− comes before Tol+. Decimal places follow the global setting. The same tick and tolerances apply to every selected feature of one type.',
+    'Double-click a feature to open its properties. Name, how it was created, display, datum, then one Extraction section with one Extract button. Support-plane points can be shown from the menu, and a parameter change previews the new points before Extract.',
+  ] },
   { version: '2026.0.84', date: '2026-12-04', items: [
     'Color map measures every scan vertex, then smooths that distance with a Gaussian neighbourhood. The old average painted one colour on each grid cell, which is what made the hard-edged blocks.',
     'The scale uses the same smoothed values as the colours. A curve sits on the histogram, and each bar shows its percentage. Min and Max recolour at once. Tolerance band ± is the green band. Points outside Min and Max take a chosen colour, or they are hidden. The scale can fold down to a tab.',

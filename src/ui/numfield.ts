@@ -7,6 +7,22 @@
 // capture-phase 'change' listener, i.e. BEFORE the field's own handler reads it – existing handlers keep working.
 import { t as tt } from '../i18n';
 
+/** Minus from a US keyboard, a German QWERTZ key (the key types '-'), or the numpad. */
+export function isMinusEvent(e: { key: string; code: string; shiftKey?: boolean }): boolean {
+  if (e.key === '-' || e.key === '−' || e.key === '–' || e.key === 'Subtract') return true;
+  if (e.code === 'NumpadSubtract' || e.code === 'Minus') return true;
+  return e.code === 'Slash' && !e.shiftKey && (e.key === '-' || e.key === '−' || e.key === 'Minus');
+}
+
+function insertMinus(i: HTMLInputElement) {
+  const a = i.selectionStart ?? i.value.length, b = i.selectionEnd ?? a;
+  const v = i.value;
+  if (a === 0) i.value = v.startsWith('-') || v.startsWith('−') ? v.slice(1) : '-' + v.replace(/^\+/, '');
+  else i.value = v.slice(0, a) + '-' + v.slice(b);
+  const n = (i.value.startsWith('-') ? 1 : 0) + (a === 0 ? 0 : a + 1);
+  i.setSelectionRange(Math.min(n, i.value.length), Math.min(n, i.value.length));
+}
+
 /** Parse a user number: ',' or '.' as decimal separator, '−' as minus, spaces ignored; '' → null, invalid → NaN. */
 export function parseNum(s: string): number | null {
   const x = s.replace(/\s+/g, '').replace(/[−–]/g, '-').replace(',', '.');
@@ -25,13 +41,16 @@ function enhance(i: HTMLInputElement) {
   if (i.type === 'number') { i.type = 'text'; }
   i.autocomplete = 'off'; i.setAttribute('autocorrect', 'off'); i.setAttribute('autocapitalize', 'off'); i.spellcheck = false;
   if (i.dataset.num === 'signed') {
-    // text keyboard (has '-' on the iOS 123 layer) + an explicit sign toggle next to the field
+    // Full keyboard so '-' works, including the German layout and the numpad. Nominal, Tol+ and Tol−
+    // do not get a ± button (data-no-pm); other signed fields still do.
     i.inputMode = 'text'; i.setAttribute('enterkeyhint', 'done');
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'num-pm'; b.textContent = '±'; b.tabIndex = -1;
-    b.title = tt('Flip the sign (+/−)');
-    b.addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus/keyboard
-    b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); flipSign(i); };
-    i.insertAdjacentElement('afterend', b);
+    if (i.dataset.noPm !== '1') {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'num-pm'; b.textContent = '±'; b.tabIndex = -1;
+      b.title = tt('Flip the sign (+/−)');
+      b.addEventListener('pointerdown', (e) => e.preventDefault());
+      b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); flipSign(i); };
+      i.insertAdjacentElement('afterend', b);
+    }
   } else i.inputMode = 'decimal';
 }
 /** flip the sign of a field's value and fire 'change' like a user edit */
@@ -52,5 +71,12 @@ export function installNumFields(root: HTMLElement = document.body) {
     .observe(root, { childList: true, subtree: true });
   const norm = (e: Event) => { const i = e.target; if (i instanceof HTMLInputElement && i.matches(NUMSEL)) normText(i); };
   document.addEventListener('change', norm, true);
-  document.addEventListener('keydown', (e) => { const i = e.target; if (e.key === 'Enter' && i instanceof HTMLInputElement && i.matches(NUMSEL)) normText(i); }, true);
+  document.addEventListener('keydown', (e) => {
+    const i = e.target;
+    if (!(i instanceof HTMLInputElement) || !i.matches(NUMSEL)) return;
+    if (e.key === 'Enter') { normText(i); return; }
+    if (i.dataset.num !== 'signed' || !isMinusEvent(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    insertMinus(i);
+  }, true);
 }

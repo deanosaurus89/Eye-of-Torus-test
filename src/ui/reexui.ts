@@ -72,7 +72,7 @@ export function reexHTML(f: RxFeature): string {
     </details>
     <div class="row chk" title="${tt('Show the extraction zone (transparent body) while this dialog is open. Unchecking hides it for ALL features until you check it again (remembered; also View › Zone and the ⚙ menu).')}"><label><input type="checkbox" data-rxz ${H.showZone() ? 'checked' : ''}> ${tt('Show extraction zone')}</label></div>
     <div class="rx-live note" id="rx-live">${tt('Change a value and press Enter (or leave the field) – the preview (zone + points) updates immediately. Nothing is changed until “Apply extraction”.')}</div>
-    <div class="row"><button class="btn primary" id="rx-run" title="${tt('Runs the extraction with the values shown and overwrites the actual geometry; every click uses the current values again.')}">✓ ${tt('Apply extraction')}</button></div></details>`;
+    <div class="row"><button class="btn primary" id="rx-run" hidden title="${tt('Runs the extraction with the values shown and overwrites the actual geometry; every click uses the current values again.')}">✓ ${tt('Apply extraction')}</button></div></details>`;
 }
 let liveT = 0, liveSeq = 0, pendingLive = false;
 const keyOf = (p: ReexParams) => JSON.stringify(p);

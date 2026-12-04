@@ -759,14 +759,14 @@ body.ctx-on #view-gear { z-index:40; }
 #align-split .split-tags { position:absolute; inset:0; pointer-events:none; }
 #align-split .split-tag { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; background:#e23b2f; color:#fff; font:700 12px system-ui; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 2px #fff; }
 #dialog .align-rms { background:#e8f6ee; border:1px solid #1f7a4d; border-radius:8px; padding:6px 8px; }
-#cad-colorbar { position:absolute; left:50%; top:12px; transform:translateX(-50%); z-index:6; width:min(440px, 72%); background:rgba(255,255,255,.94); border:1px solid #ccd; border-radius:8px; padding:8px; font-size:11px; }
+#cad-colorbar { position:absolute; left:50%; top:8px; transform:translateX(-50%); z-index:6; width:min(560px, 82%); background:rgba(255,255,255,.96); border:1px solid #d5dee8; border-radius:10px; padding:4px 8px 6px; font-size:11px; box-shadow:0 4px 16px rgba(16,32,48,.12); }
 #cad-colorbar .cb-scale { display:flex; align-items:flex-end; gap:4px; }
-#cad-colorbar .cb-track { position:relative; flex:1; height:32px; }
-#cad-colorbar .cb-bar { position:absolute; left:0; right:0; bottom:0; height:12px; border-radius:3px; background:linear-gradient(90deg,#1a3cff,#1a3cff 20%,#3c9e48 50%,#d23a1e 80%,#d23a1e); }
-#cad-colorbar .cb-hist { position:absolute; left:0; right:0; bottom:12px; height:18px; display:flex; align-items:flex-end; }
-#cad-colorbar .cb-hist i { flex:1 1 0; min-width:0; background:#3c9e48; border-radius:1px 1px 0 0; display:block; }
-#cad-colorbar .cb-curve { position:absolute; left:0; right:0; bottom:12px; width:100%; height:18px; pointer-events:none; }
-#cad-colorbar .cb-curve polyline { fill:none; stroke:#102033; stroke-width:1.4; vector-effect:non-scaling-stroke; }
+#cad-colorbar .cb-track { position:relative; flex:1; height:22px; }
+#cad-colorbar .cb-bar { position:absolute; left:0; right:0; bottom:0; height:7px; border-radius:4px; background:linear-gradient(90deg,#1a3cff,#3c9e48,#d23a1e); }
+#cad-colorbar .cb-hist { position:absolute; left:0; right:0; bottom:7px; height:14px; display:flex; align-items:flex-end; }
+#cad-colorbar .cb-hist i { flex:1 1 0; min-width:0; border-radius:1px 1px 0 0; display:block; opacity:.85; }
+#cad-colorbar .cb-curve { position:absolute; left:0; right:0; bottom:7px; width:100%; height:14px; pointer-events:none; }
+#cad-colorbar .cb-curve polyline { fill:none; stroke:#102033; stroke-width:1.5; vector-effect:non-scaling-stroke; }
 #cad-colorbar .cb-end { display:flex; flex-direction:column; align-items:center; gap:2px; }
 #cad-colorbar .cb-out { width:18px; height:16px; border:1px solid #889; padding:0; }
 #cad-colorbar .cb-end button { font:10px system-ui; padding:0 3px; }
@@ -777,11 +777,17 @@ body.ctx-on #view-gear { z-index:40; }
 #cad-colorbar.collapsed { width:auto; padding:4px 8px; }
 #cad-colorbar.collapsed .cb-body { display:none; }
 #cad-colorbar.collapsed .cb-tab { display:inline-block; }
-#cad-colorbar .cb-ticks, #cad-colorbar .cb-edit { display:flex; justify-content:space-between; gap:6px; }
+#cad-colorbar .cb-ticks, #cad-colorbar .cb-edit { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+#cad-colorbar .cb-ticks input, #cad-colorbar .cb-edit input { width:3.6em; border:1px solid transparent; background:transparent; font:inherit; text-align:center; }
+#cad-colorbar .cb-ticks input:focus, #cad-colorbar .cb-edit input:focus { border-color:#9fb2c8; background:#fff; }
 #cad-colorbar .cb-edit { display:none; }
-#cad-colorbar.open .cb-edit { display:flex; }
-#cad-colorbar .cb-edit input { width:3.4em; }
-#cad-colorbar .cb-stats, #cad-colorbar .cb-title { margin-top:4px; color:#3c4a58; cursor:pointer; }
+#cad-colorbar.open .cb-edit { display:flex; flex-wrap:wrap; }
+#cad-colorbar .cb-title { display:flex; align-items:center; gap:8px; cursor:grab; color:#243140; }
+#cad-colorbar .cb-stats { margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:10.5px; color:#3c4a58; cursor:grab; }
+.cat-item { flex-wrap:nowrap; }
+.cat-item .cat-ed { display:inline-flex; flex-wrap:nowrap; align-items:center; gap:6px; }
+#dialog .fp-block { margin:8px 0 0; padding-top:8px; border-top:1px solid #e3eaf1; font-size:13px; }
+#dialog .fp-block h4 { margin:0 0 4px; font-size:13px; }
 #align-props, #cmap-props { position:fixed; inset:0; z-index:60; background:rgba(20,30,40,.35); display:flex; align-items:center; justify-content:center; }
 #align-props .od-box, #cmap-props .od-box { background:#fff; border-radius:8px; padding:14px 18px; width:min(420px,94vw); box-shadow:0 8px 30px rgba(0,0,0,.3); font-size:13px; }
 @media (max-width: 800px) { #align-split { flex-direction:column; } #align-split .split-div { flex:0 0 4px; width:100%; height:4px; } }

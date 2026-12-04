@@ -501,6 +501,7 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     if (fit.type !== 'Linienzug') f.type = f.measured!.type;
     MW.ptsCache.delete(f.id);
     MW.state.usedPts.add(f.id);
+    (f as { supportIdx?: Uint32Array }).supportIdx = r.indices;
     MW.refreshNominals?.(f);
     if (!silent) MW.toast(tt('{0}: measured extracted ({1} points).', f.name, r.indices.length));
     MW.renderAll(); MW.scheduleAutosave();
@@ -510,6 +511,21 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     if (!silent) MW.toast(m.includes('Too few') ? tt('Too few scan points within the max distance and max angle. Increase them, or check the alignment.') : tt('Extract failed: {0}', m));
     return false;
   }
+};
+
+MW.previewExtraction = async function previewExtraction(f: FeatureView) {
+  const fit = f.soll?.fit;
+  if (!fit || !MW.state.data || !MW.viewer.model) { MW.extractPreview = null; MW.renderScene(); return; }
+  const opt = MW.measuredExtractOpts(f);
+  try {
+    const params = nominalReexParams(fit, opt.maxDist);
+    params.maxAngleDeg = opt.maxAngleDeg;
+    params.margin = opt.margin;
+    const r = await MW.engine.call<{ indices: Uint32Array }>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: null });
+    if (MW.dialogCurve !== f.id) return;
+    MW.extractPreview = { id: f.id, idx: r.indices };
+    MW.renderScene();
+  } catch { MW.extractPreview = null; MW.renderScene(); }
 };
 
 MW.extractSelectedMeasured = async function extractSelectedMeasured() {
