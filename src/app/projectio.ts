@@ -31,7 +31,8 @@ import { invertRigid, transformPoint } from '../core/align';
 import { MW } from './mw';
 
 
-MW.projectJSON = function projectJSON() {
+MW.projectJSON = function projectJSON(opts?: { colorDist?: boolean }) {
+  const withColorDist = opts?.colorDist !== false;
   const feats = MW.state.features.map((f) => nodeToJSON(f)); // node + ist (runtime point sets go to the index blob)
   return {
     savedAt: new Date().toISOString(), app: 'Eye of Torus', featureModel: FEATURE_MODEL,
@@ -45,7 +46,7 @@ MW.projectJSON = function projectJSON() {
       csys: MW.state.csys, activeCs: MW.state.activeCs, nextCs: MW.state.nextCs, showCs: MW.state.showCs,
       alignments: MW.alignments ?? [], activeAlign: MW.activeAlign ?? 0, alignPose: MW.alignPose, nextAlign: MW.nextAlign ?? 1,
       meshLocal: true,
-      colorMaps: MW.colorMapRecords?.(true) ?? [], nextColorMap: MW.nextColorMap ?? 1,
+      colorMaps: MW.colorMapRecords?.(withColorDist) ?? [], nextColorMap: MW.nextColorMap ?? 1,
     },
   };
 }
@@ -200,7 +201,7 @@ MW.scheduleAutosave = function scheduleAutosave() {
   MW.autoTimer = window.setTimeout(async () => {
     try {
       const b = MW.featureIndexBlob();
-      await idbSet('project', { meshKey: MW.meshKey, savedAt: new Date().toISOString(), json: MW.projectJSON(), idxOffsets: b.offsets, idxData: b.data, features: MW.state.features.length });
+      await idbSet('project', { meshKey: MW.meshKey, savedAt: new Date().toISOString(), json: MW.projectJSON({ colorDist: false }), idxOffsets: b.offsets, idxData: b.data, features: MW.state.features.length });
       MW.$('#autosave').textContent = 'Autosave ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     } catch (e) { console.warn('Autosave failed', e); }
   }, 1500);

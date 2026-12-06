@@ -358,3 +358,21 @@ export function colorStats(dist: ArrayLike<number>, tol: number): { min: number;
   const mean = n ? sum / n : 0;
   return { min: n ? min : 0, max: n ? max : 0, mean, std: n ? Math.sqrt(Math.max(0, sum2 / n - mean * mean)) : 0, inside: n ? 100 * inside / n : 0, n };
 }
+
+export interface ColorMapSave {
+  id: number;
+  name: string;
+  visible: boolean;
+  maxDist: number;
+  tol: number;
+  vmin: number;
+  vmax: number;
+  scale: string;
+}
+
+/** Autosave keeps the colour-map settings only. Distances are derived from the scan, the CAD model and the alignment. */
+export function colorMapPayload(maps: { id: number; name: string; visible: boolean; maxDist: number; tol: number; vmin: number; vmax: number; scale?: string; dist?: unknown }[]): ColorMapSave[] {
+  return maps.map((m) => ({
+    id: m.id, name: m.name, visible: m.visible, maxDist: m.maxDist, tol: m.tol, vmin: m.vmin, vmax: m.vmax, scale: m.scale || 'classic',
+  }));
+}

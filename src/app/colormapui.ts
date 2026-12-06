@@ -1,5 +1,5 @@
 // Scan-to-CAD color map. Distances are computed once; the color scale only remaps them.
-import { averageDistancesAt, COLOR_SCALES, colorStats, deviationHistogram, distributionCurve, scaleColor, type OutColor } from '../core/colormap';
+import { averageDistancesAt, COLOR_SCALES, colorMapPayload, colorStats, deviationHistogram, distributionCurve, scaleColor, type OutColor } from '../core/colormap';
 import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate } from '../progress';
 import { buildCadBvh, writeBvhDistances, type CadMesh } from '../core/cmapfast';
 import type { MeshBVH } from 'three-mesh-bvh/src/core/MeshBVH.js';
@@ -473,10 +473,12 @@ function b64ToF32(s: string): Float32Array {
 }
 
 MW.colorMapRecords = function colorMapRecords(withDist: boolean) {
-  return (MW.colorMaps as ColorMapRec[]).map((m) => ({
-    id: m.id, name: m.name, visible: m.visible, maxDist: m.maxDist, tol: m.tol, vmin: m.vmin, vmax: m.vmax, scale: m.scale || 'classic',
-    dist: withDist && m.dist ? bytesToB64(m.dist.buffer.slice(m.dist.byteOffset, m.dist.byteOffset + m.dist.byteLength)) : undefined,
-  }));
+  const rows = colorMapPayload(MW.colorMaps as ColorMapRec[]);
+  if (!withDist) return rows;
+  return rows.map((row, i) => {
+    const dist = (MW.colorMaps as ColorMapRec[])[i]?.dist;
+    return dist ? { ...row, dist: bytesToB64(dist.buffer.slice(dist.byteOffset, dist.byteOffset + dist.byteLength)) } : row;
+  });
 };
 
 MW.restoreColorMaps = function restoreColorMaps(list: any[] | undefined, next?: number) {

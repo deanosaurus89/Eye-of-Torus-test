@@ -400,7 +400,7 @@ export interface MwFns {
   minusRemoved(idx: Uint32Array): Uint32Array;
   removeRegion(h: Hit): any;
   discardPreview(): any;
-  projectJSON(): any;
+  projectJSON(opts?: { colorDist?: boolean }): any;
   featureIndexBlob(): any;
   meshArrays(): any;
   saveProject(): any;

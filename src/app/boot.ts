@@ -107,11 +107,11 @@ import { state } from './state';
 
 
 /** cache of trimmed geometry per feature (key: fit centre + point count) */
-MW.trimCache = new Map<number, { key: string; tri: Float32Array; edges: Float32Array }>();
+MW.trimCache = new Map<number, { key: string; tri: Float32Array; edges: Float32Array; localTri?: Float32Array; localEdges?: Float32Array; pose?: number[] | null }>();
 
-MW.curveCache = new Map<number, { key: string; seg: Float32Array | null }>();
+MW.curveCache = new Map<number, { key: string; tri: Float32Array; edges: Float32Array; seg?: Float32Array | null }>();
 
-MW.shellCache = new Map<number, { key: string } & ReturnType<typeof analyticShell>>();
+MW.shellCache = new Map<number, { key: string; tri: Float32Array; edges: Float32Array }>();
 
 MW.conePrev = null;
 

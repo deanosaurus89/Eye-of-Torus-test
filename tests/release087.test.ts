@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { averageDistances, averageDistancesAt } from '../src/core/colormap';
+import { averageDistances, averageDistancesAt, colorMapPayload } from '../src/core/colormap';
+import { lookupTrim } from '../src/core/trimcache';
 import { curvePointOk, radiusGap, sizedSearchDist } from '../src/core/cadnominal';
 import { weld } from '../src/core/mesh';
 import { sameSurfaceIds } from '../src/core/cadjoin';
@@ -35,6 +36,34 @@ describe('2026.0.87 large-model paths', () => {
     const opt = { maxDist: 2, band: 2, ring: 2, maxAngleDeg: 35, orient: 'inner' as const };
     expect(curvePointOk(circle, onArc, [1, 0, 0], opt)).toBe(false);
     expect(curvePointOk(circle, onArc, [1, 0, 0], { ...opt, ignoreSide: true })).toBe(true);
+  });
+
+  it('does not re-trim when only the alignment changes', () => {
+    const memo = new Map();
+    const spec = { cad: 'cad-1', indices: 40, seals: 0, zone: 'points' };
+    let builds = 0;
+    const build = () => { builds++; return { tri: new Float32Array([0, 0, 0]), edges: new Float32Array([1, 0, 0, 0, 1, 0]) }; };
+    const eye = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const shift = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
+    lookupTrim(memo, 3, spec, eye, build);
+    const moved = lookupTrim(memo, 3, spec, shift(5), build);
+    expect(moved.tri[0]).toBeCloseTo(5);
+    const again = lookupTrim(memo, 3, spec, shift(-2), build);
+    expect(builds).toBe(1);
+    expect(again.tri[0]).toBeCloseTo(-2);
+    lookupTrim(memo, 3, { ...spec, zone: 'geom' }, shift(-2), build);
+    expect(builds).toBe(2);
+  });
+
+  it('autosave omits derived colour-map distances', () => {
+    const dist = new Float32Array(3_000_000);
+    dist[0] = 1.25;
+    const map = { id: 1, name: 'Map', visible: true, maxDist: 3, tol: 0.1, vmin: -1, vmax: 1, scale: 'classic', dist };
+    const t = performance.now();
+    const rows = colorMapPayload([map]);
+    expect(performance.now() - t).toBeLessThan(100);
+    expect(rows).toEqual([{ id: 1, name: 'Map', visible: true, maxDist: 3, tol: 0.1, vmin: -1, vmax: 1, scale: 'classic' }]);
+    expect('dist' in rows[0]).toBe(false);
   });
 
   it('welds a repeated vertex without string keys', () => {

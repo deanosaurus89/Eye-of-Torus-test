@@ -7,6 +7,8 @@
 
 
 import { trimmedSurface, analyticSphere, trimmedCurve } from '../core/trim';
+import { lookupTrim, poseMoves, type TrimSpec } from '../core/trimcache';
+import { invertRigid, transformDir, transformPoint } from '../core/align';
 
 import { smoothedBoundary, loopSegments, rawLoops, dropSealedLoops, openingFans, type SealMark } from '../core/boundary';
 
@@ -26,11 +28,48 @@ import type { FeatureView, Preview } from './types';
 import { MW } from './mw';
 
 
+function alignPose(): number[] | null {
+  const p = MW.alignPose as number[] | undefined;
+  return p && p.length === 16 ? p : null;
+}
+
+/** Fit in the same coordinates as the vertex buffer. Alignment is applied later, when the triangles are drawn. */
+function localFit(fit: FitResult): FitResult {
+  const pose = alignPose();
+  if (!poseMoves(pose)) return fit;
+  const inv = invertRigid(pose!);
+  const c: FitResult = { ...fit };
+  if (c.center?.length === 3) c.center = transformPoint(inv, c.center as Vec3);
+  if (c.apex?.length === 3) c.apex = transformPoint(inv, c.apex as Vec3);
+  if (c.normal?.length === 3) c.normal = transformDir(inv, c.normal as Vec3);
+  if (c.direction?.length === 3) c.direction = transformDir(inv, c.direction as Vec3);
+  return c;
+}
+
+function numKey(n: number | undefined): string {
+  return n == null || !Number.isFinite(n) ? '' : n.toFixed(3);
+}
+
+/** Pose-invariant identity of a trimmed surface. A rigid move does not change it. */
+function trimSpec(f: FeatureView, kind: string): TrimSpec {
+  const fit = localFit(f.measured!);
+  const seals = (f.fp?.seals?.length ?? 0) + (f.frozen?.sealed?.length ?? 0);
+  return {
+    cad: kind + '|' + (f.cadFace ?? '') + '|' + (fit.center?.map(numKey).join(',') ?? '') + '|' + numKey(fit.radius) + '|' + numKey(fit.length) + '|' + numKey(fit.halfAngle),
+    indices: f.indices.length,
+    seals,
+    zone: (f.fp?.zoneSrc ?? '') + '|' + (f.type ?? ''),
+  };
+}
+
 /** covered arc / segment of a circle, slot or line (null = whole closed curve → normal display) */
 MW.curveTrimFor = function curveTrimFor(f: FeatureView) {
-  const key = f.measured!.center.join(',') + '|' + f.measured!.radius + '|' + f.indices.length;
-  const c = MW.curveCache.get(f.id); if (c && c.key === key) return c.seg;
-  const pts = MW.featPoints(f.id); const seg = pts ? trimmedCurve(f.measured!, pts) : null; MW.curveCache.set(f.id, { key, seg }); return seg;
+  const e = lookupTrim(MW.curveCache as Map<number, import('../core/trimcache').TrimEntry>, f.id, trimSpec(f, 'curve'), alignPose(), () => {
+    const pts = MW.featPoints(f.id);
+    const seg = pts ? trimmedCurve(localFit(f.measured!), pts) : null;
+    return { tri: seg ?? new Float32Array(0), edges: new Float32Array(0) };
+  });
+  return e.tri.length ? e.tri : null;
 }
 
 /** Preview cone: full mesh frustum, cached so orbiting does not rescan the mesh every frame. */
@@ -65,20 +104,19 @@ MW.previewCone = function previewCone(fit: FitResult, pos: ArrayLike<number>, id
 
 MW.shellFor = function shellFor(f: FeatureView) {
   const cone = f.type === 'Kegel';
-  const key = f.measured!.center.join(',') + '|' + f.measured!.radius + '|' + f.measured!.length + '|' + f.indices.length + (cone ? '|cone' : '|wall');
-  const c = MW.shellCache.get(f.id); if (c && c.key === key) return c;
-  const pos = MW.viewer.model!.geometry.getAttribute('position').array as Float32Array;
-  const r = cone ? coneDisplayShell(f.measured!, pos, f.indices) : cylinderDisplayShell(f.measured!, pos, f.indices);
-  const e = { key, ...r }; MW.shellCache.set(f.id, e); return e;
+  return lookupTrim(MW.shellCache as Map<number, import('../core/trimcache').TrimEntry>, f.id, trimSpec(f, cone ? 'cone' : 'wall'), alignPose(), () => {
+    const pos = MW.viewer.model!.geometry.getAttribute('position').array as Float32Array;
+    const fit = localFit(f.measured!);
+    const r = cone ? coneDisplayShell(fit, pos, f.indices) : cylinderDisplayShell(fit, pos, f.indices);
+    return { tri: r.tri, edges: r.edges };
+  });
 }
 
 MW.trimFor = function trimFor(f: FeatureView) {
-  const seals = f.fp?.seals?.length ?? 0;
-  const key = f.measured!.center.join(',') + '|' + f.measured!.radius + '|' + f.indices.length + '|' + (f.frozen?.sealed?.length ?? 0) + '|' + seals + '|' + (f.fp?.zoneSrc ?? '');
-  const c = MW.trimCache.get(f.id); if (c && c.key === key) return c;
-  const g = MW.viewer.model!.geometry; if (!g.index) return null;
-  const pos = g.getAttribute('position').array as Float32Array, tris = g.index.array as ArrayLike<number>;
-  const r = trimmedSurface(f.measured!, pos, tris, f.indices);
+  const g = MW.viewer.model!.geometry; const ix = g.index; if (!ix) return null;
+  return lookupTrim(MW.trimCache as Map<number, import('../core/trimcache').TrimEntry>, f.id, trimSpec(f, 'mesh'), alignPose(), () => {
+  const pos = g.getAttribute('position').array as Float32Array, tris = ix.array as ArrayLike<number>;
+  const r = trimmedSurface(localFit(f.measured!), pos, tris, f.indices);
   // 0.45: the outline is the triangle edges of the selection (no Taubin smoothing). A dismissed island is filled in the surface.
   let loops = rawLoops(pos, tris, f.indices).filter((L) => L.length >= 3);
   let tri = r.tri;
@@ -86,10 +124,11 @@ MW.trimFor = function trimFor(f: FeatureView) {
   const allSeals = [...planeSeals, ...(f.fp?.seals ?? [])];
   if (allSeals.length) {
     loops = dropSealedLoops(loops, allSeals);
-    const cap = f.type === 'Ebene' && f.frozen?.sealed?.length ? sealedFans(pos, tris, f.indices, f.frozen) : openingFans(f.measured!, rawLoops(pos, tris, f.indices), allSeals);
+    const cap = f.type === 'Ebene' && f.frozen?.sealed?.length ? sealedFans(pos, tris, f.indices, f.frozen) : openingFans(localFit(f.measured!), rawLoops(pos, tris, f.indices), allSeals);
     if (cap.length) { const both = new Float32Array(tri.length + cap.length); both.set(tri); both.set(cap, tri.length); tri = both; }
   }
-  const e = { key, tri, edges: loopSegments(loops) }; MW.trimCache.set(f.id, e); return e;
+  return { tri, edges: loopSegments(loops) };
+  });
 }
 
 /** Slightly darker than a feature fill, for the triangle-edge outline. */

@@ -13,6 +13,7 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     'STL welding uses an integer hash. The pick tree for a large scan is built off the main thread. CAD import recognises cylinders and tori in the worker, and the face list is built in small batches so the window can paint.',
     'A circle on a narrow strip keeps points whose normals face the other way when the strict test finds nothing. A fitted radius that leaves the nominal, on a circle or a cylinder, says so. The search band scales with the nominal size so a small pin is not fitted to the wall beside it.',
     'Clicking a cylinder, cone, sphere or torus stops searching neighbouring faces after a short budget, and a dense face does not rebuild its outline from every triangle.',
+    'Switching alignment does not trim the CAD again. The trimmed surface is cached until the CAD model or the trim settings change. Autosave stores the colour-map settings only, not the derived distances.',
   ] },
   { version: '2026.0.86', date: '2026-12-04', items: [
     'Reference, Data, Alignments, Color maps, Features and Coordinate Systems share one indent and one eye column. A color map eye shows or hides that map. Nominal and measured sit one level under the feature. Double-click the feature name to open Properties.',

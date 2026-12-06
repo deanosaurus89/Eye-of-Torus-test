@@ -8,6 +8,9 @@ import { averageDistancesAt } from '../src/core/colormap';
 import { icpPointToPlane } from '../src/core/align';
 import { sameSurfaceIds } from '../src/core/cadjoin';
 import { buildCadBvh, writeBvhDistances } from '../src/core/cmapfast';
+import { trimmedSurface } from '../src/core/trim';
+import { lookupTrim } from '../src/core/trimcache';
+import { colorMapPayload } from '../src/core/colormap';
 import type { FitResult } from '../src/core/fit';
 
 const TARGET_IMPORT = 5000;
@@ -142,6 +145,38 @@ if (process.env.BENCH_STEP && existsSync(process.env.BENCH_STEP)) {
 } else {
   console.log('\nNo BENCH_STEP. The synthetic STEP below is the CAD timing. A 46 MB read has been 33–42 s, which is already over 10 s before tessellation.');
 }
+const selN = Math.min(4000, nv);
+const sel = new Uint32Array(selN);
+for (let i = 0; i < selN; i++) sel[i] = i;
+const plane: FitResult = { type: 'Ebene', center: [0, 0, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: selN };
+const trimMemo = new Map();
+const trimSpec = { cad: 'bench-cad', indices: selN, seals: 0, zone: 'points' };
+let trimBuilds = 0;
+const tUncached = performance.now();
+lookupTrim(trimMemo, 1, trimSpec, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], () => {
+  trimBuilds++;
+  return trimmedSurface(plane, mesh.positions, mesh.indices, sel);
+});
+const uncachedSwitchMs = performance.now() - tUncached;
+const tCached = performance.now();
+for (const dx of [4, -7, 12]) {
+  lookupTrim(trimMemo, 1, trimSpec, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, dx, 0, 0, 1], () => {
+    trimBuilds++;
+    return trimmedSurface(plane, mesh.positions, mesh.indices, sel);
+  });
+}
+const cachedSwitchMs = performance.now() - tCached;
+const bigDist = new Float32Array(Math.min(nv, 3_000_000));
+const tSave = performance.now();
+const saved = colorMapPayload([{ id: 1, name: 'Map', visible: true, maxDist: 3, tol: 0.1, vmin: -1, vmax: 1, scale: 'classic', dist: bigDist }]);
+const saveMs = performance.now() - tSave;
+if ('dist' in saved[0]) throw new Error('autosave kept colour distances');
+row('Switch re-trim (old path)', uncachedSwitchMs, TARGET_OP, 'one full-mesh trim, before the cache');
+const cachedOk = row('Cached alignment switch', cachedSwitchMs, TARGET_OP, `trim builds ${trimBuilds}, no colour base64, no GPU upload`);
+row('Autosave colour record', saveMs, 100, `${bigDist.length.toLocaleString('en-US')} distances left out`);
+if (trimBuilds !== 1) throw new Error(`alignment switch rebuilt the trim ${trimBuilds} times`);
+if (!cachedOk) throw new Error('cached alignment switch blocked longer than 2 s');
+
 console.log(importOk ? '\nSTL import met 5 s on this file.' : '\nSTL import did not meet 5 s on this file. The scan is kept at full resolution; welding every corner is the cost.');
 
 await benchCad();
