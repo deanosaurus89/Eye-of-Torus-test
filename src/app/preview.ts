@@ -59,7 +59,7 @@ import { NurbsParams } from '../core/nurbs';
 import { defaultOrient, distanceToNominal, nominalOnCad, nominalReexParams, planeLockedToNormal, pointsNearNominal, radiusGap, refitMeasuredCurve, sizedSearchDist, splitCurveIndices, type CurveSideOpt } from '../core/cadnominal';
 
 import type { FitMode, ConMode, FeatureView, Preview, V3 } from './types';
-import { progressBegin, progressEnd, progressPaint, progressUpdate } from '../progress';
+import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate } from '../progress';
 import { MW } from './mw';
 
 
@@ -489,47 +489,56 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     params.margin = curve && opt.planeMode === 'ring' ? Math.max(opt.margin, MW.state.opts.ring?.width ?? 2) : opt.margin;
     progressBegin(tt('Extract'));
     await progressPaint();
+    const pose = (MW.alignPose as number[] | undefined)?.slice();
+    if (pose) await MW.engine.call({ op: 'poseMesh', matrix: pose }).catch(() => { /* identity mesh */ });
     let r: { indices: ArrayLike<number>; fit: FitResult };
     try {
       r = await MW.engine.call<any>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: curve && opt.planeMode !== 'plane' ? null : aux });
     } catch {
       r = { indices: new Uint32Array(0), fit: { ...fit, residuals: undefined } };
     }
-    const livePts = MW.meshArrays();
-    const pos = livePts.positions as ArrayLike<number>;
+    const localBuf = MW.viewer.model.geometry.getAttribute('position').array as Float32Array;
+    const atPoint = (i: number): [number, number, number] => {
+      const x = localBuf[3 * i], y = localBuf[3 * i + 1], z = localBuf[3 * i + 2];
+      if (!pose) return [x, y, z];
+      return [
+        pose[0] * x + pose[4] * y + pose[8] * z + pose[12],
+        pose[1] * x + pose[5] * y + pose[9] * z + pose[13],
+        pose[2] * x + pose[6] * y + pose[10] * z + pose[14],
+      ];
+    };
     const nrm = (MW.viewer.model.geometry.getAttribute('normal')?.array as ArrayLike<number> | undefined) ?? null;
     const idx = Array.from(r.indices as ArrayLike<number>);
-    const gathered: import('../core/linalg').Vec3[] = [];
-    for (const i of idx) gathered.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
     const band = curve && opt.planeMode === 'ring' ? Math.max(opt.band, MW.state.opts.ring?.width ?? 2) : opt.band;
     const side = sideOpt({ ...opt, band });
-    let split = curve ? splitCurveIndices(fit, pos, nrm, idx, side) : { feat: idx, plane: [] as number[] };
-    if (curve && split.feat.length < opt.minPoints) {
-      progressUpdate({ label: tt('Extract'), frac: 0.5 });
-      const n = (pos.length / 3) | 0;
-      const reach = Math.max(side.maxDist, side.band, 1);
-      const near: number[] = [];
-      const c = fit.center;
-      const limit = ((fit.radius ?? 0) + reach) ** 2;
-      const report = Math.max(1, Math.floor(n / 8));
-      for (let i = 0; i < n; i++) {
-        if (MW.jobCancel) break;
-        if (i % 200000 === 0) await new Promise((res) => setTimeout(res, 0));
-        if (i % report === 0) progressUpdate({ label: tt('Extract'), frac: 0.5 + 0.4 * i / n });
-        const dx = pos[3 * i] - c[0], dy = pos[3 * i + 1] - c[1], dz = pos[3 * i + 2] - c[2];
-        if (dx * dx + dy * dy + dz * dz > limit) continue;
-        const p: [number, number, number] = [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
-        if (distanceToNominal(fit, p) <= reach) near.push(i);
+    let split = { feat: idx, plane: [] as number[] };
+    if (curve) {
+      const world = new Float32Array(localBuf.length);
+      for (const i of idx) { const p = atPoint(i); world[3 * i] = p[0]; world[3 * i + 1] = p[1]; world[3 * i + 2] = p[2]; }
+      split = splitCurveIndices(fit, world, nrm, idx, side);
+      if (split.feat.length < opt.minPoints) {
+        progressUpdate({ label: tt('Extract'), frac: 0.5 });
+        const n = (localBuf.length / 3) | 0;
+        const reach = Math.max(side.maxDist, side.band, 1);
+        const near: number[] = [];
+        const c = fit.center;
+        const limit = ((fit.radius ?? 0) + reach) ** 2;
+        for (let i = 0; i < n; i++) {
+          if (MW.jobCancel || progressCancelled()) break;
+          if ((i & 32767) === 0) { progressUpdate({ label: tt('Extract'), frac: 0.5 + 0.4 * i / n }); await new Promise((res) => setTimeout(res, 0)); }
+          const p = atPoint(i);
+          const dx = p[0] - c[0], dy = p[1] - c[1], dz = p[2] - c[2];
+          if (dx * dx + dy * dy + dz * dz > limit) continue;
+          if (distanceToNominal(fit, p) <= reach) { near.push(i); world[3 * i] = p[0]; world[3 * i + 1] = p[1]; world[3 * i + 2] = p[2]; }
+        }
+        const loose = splitCurveIndices(fit, world, nrm, near, { ...side, ignoreSide: true, band: reach, maxDist: reach, ring: Math.max(side.ring, reach) });
+        if (loose.feat.length > split.feat.length) split = loose;
       }
-      const loose = splitCurveIndices(fit, pos, nrm, near, { ...side, ignoreSide: true, band: reach, maxDist: reach, ring: Math.max(side.ring, reach) });
-      if (loose.feat.length > split.feat.length) split = loose;
     }
     const featIdx = split.feat;
     const planeIdx = split.plane;
-    const pts = curve
-      ? featIdx.map((i) => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]] as import('../core/linalg').Vec3)
-      : pointsNearNominal(fit, gathered, opt.maxDist);
-    const planePts = planeIdx.map((i) => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]] as import('../core/linalg').Vec3);
+    const pts = curve ? featIdx.map((i) => atPoint(i)) : [];
+    const planePts = planeIdx.map((i) => atPoint(i));
     let measured = { ...r.fit, residuals: undefined, type: fit.type };
     const enough = !curve || featIdx.length >= opt.minPoints;
     if (curve && enough && pts.length >= 3) {
@@ -543,7 +552,7 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     if (curve && featIdx.length < opt.minPoints) MW.extractMiss.push(tt('No points found for feature points'));
     if (curve && !planeIdx.length) MW.extractMiss.push(tt('No points found for the support plane'));
     if (!quiet) MW.checkpoint(tt('Extract {0}', f.name));
-    if (enough) { f.measured = measured; if (fit.type !== 'Linienzug') f.type = f.measured!.type; }
+    if (enough) { f.measured = measured; if (fit.type !== 'Linienzug') f.type = f.measured!.type; (f as { alignId?: number }).alignId = MW.activeAlign ?? 0; }
     const used = Uint32Array.from(featIdx.length ? featIdx : []);
     f.indices = used; f.src = used; f.pointCount = featIdx.length;
     f.method = 'aus Soll' as FeatureView['method']; (f as any).ist.source = 'extracted';
@@ -615,7 +624,7 @@ MW.commitConstruction = function commitConstruction(p: Preview) {
   MW.state.typeCount[t] = n;
   const refs = m.refs.filter((x) => x != null) as number[];
   const f: FeatureView = {
-    id: MW.state.nextId++, name: `${typeName(t)} ${n}`, type: t, pointCount: nominal ? 0 : 0, method: 'Konstruiert',
+    id: MW.state.nextId++, name: `${typeName(t)} ${n}`, type: t, pointCount: nominal ? 0 : 0, method: 'Konstruiert', alignId: MW.activeAlign ?? 0,
     color: MW.state.colorMode === 'uniform' ? MW.state.uniformColor : MW.PALETTE[MW.state.features.length % MW.PALETTE.length], indices: new Uint32Array(0), refs,
   };
   if (!nominal) f.measured = p.fit;
@@ -650,7 +659,7 @@ MW.commitPreview = function commitPreview() {
   const f: FeatureView = {
     id: MW.state.nextId++, name: `${typeName(t)} ${n}`, type: t, measured: p.fit, pointCount: p.indices.length,
     method: p.method, color: MW.state.colorMode === 'uniform' ? MW.state.uniformColor : MW.PALETTE[MW.state.features.length % MW.PALETTE.length], indices: p.indices, candidates: p.candidates, refs: p.refs,
-    src: p.seed ?? p.indices, hit: p.hit,     fp: MW.defaultFp(), dev: p.dev,
+    src: p.seed ?? p.indices, hit: p.hit,     fp: MW.defaultFp(), dev: p.dev, alignId: MW.activeAlign ?? 0,
   };
   if (f.fp) f.fp.crit = MW.state.opts.crit;
   if (p.auxFill) f.fp!.fill = { on: true, band: MW.state.opts.fill.band ?? 0, exRaised: MW.state.opts.fill.exRaised };

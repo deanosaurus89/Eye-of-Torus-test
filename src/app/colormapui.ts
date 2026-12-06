@@ -286,6 +286,7 @@ MW.recolorActiveMap = function recolorActiveMap() {
     if (!rgb) continue;
     colors[3 * i] = rgb[0]; colors[3 * i + 1] = rgb[1]; colors[3 * i + 2] = rgb[2];
   }
+  MW.viewer.markColors();
   MW.viewer.commitColors();
   const el = document.getElementById('cad-colorbar');
   if (!el) return;

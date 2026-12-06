@@ -352,11 +352,15 @@ export function pointsNearNominal(nominal: FitResult, pts: Vec3[], maxDist: numb
   return pts.filter((p) => distanceToNominal(nominal, p) <= maxDist);
 }
 
-/** Measured size is implausible when it leaves the nominal by more than 0.3 mm and 5 %. */
+/**
+ * Measured size is implausible when it leaves the nominal by more than 0.3 mm
+ * or by more than 15 %. The relative test is what catches a small radius
+ * (0.60 mm against a 0.30 mm pin) that an absolute 0.3 mm gate misses.
+ */
 export function radiusGap(nominalR: number | undefined, measuredR: number | undefined): number | null {
   if (!(nominalR != null && nominalR > 0) || !(measuredR != null && measuredR > 0)) return null;
   const d = Math.abs(measuredR - nominalR);
-  return d > Math.max(0.3, 0.05 * nominalR) ? d : null;
+  return d > 0.3 || d > 0.15 * nominalR ? d : null;
 }
 
 /**

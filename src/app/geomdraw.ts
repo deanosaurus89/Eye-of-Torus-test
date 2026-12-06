@@ -7,7 +7,7 @@
 
 
 import { trimmedSurface, analyticSphere, trimmedCurve } from '../core/trim';
-import { lookupTrim, poseMoves, type TrimSpec } from '../core/trimcache';
+import { applyPose, lookupTrim, poseMoves, type TrimSpec } from '../core/trimcache';
 import { invertRigid, transformDir, transformPoint } from '../core/align';
 
 import { smoothedBoundary, loopSegments, rawLoops, dropSealedLoops, openingFans, type SealMark } from '../core/boundary';
@@ -65,8 +65,13 @@ function trimSpec(f: FeatureView, kind: string): TrimSpec {
 /** covered arc / segment of a circle, slot or line (null = whole closed curve → normal display) */
 MW.curveTrimFor = function curveTrimFor(f: FeatureView) {
   const e = lookupTrim(MW.curveCache as Map<number, import('../core/trimcache').TrimEntry>, f.id, trimSpec(f, 'curve'), alignPose(), () => {
-    const pts = MW.featPoints(f.id);
-    const seg = pts ? trimmedCurve(localFit(f.measured!), pts) : null;
+    const buf = MW.viewer.model?.geometry.getAttribute('position')?.array as Float32Array | undefined;
+    const pts: Vec3[] = [];
+    if (buf) {
+      const step = Math.max(1, Math.ceil(f.indices.length / 6000));
+      for (let i = 0; i < f.indices.length; i += step) { const v = f.indices[i]; pts.push([buf[3 * v], buf[3 * v + 1], buf[3 * v + 2]]); }
+    }
+    const seg = pts.length ? trimmedCurve(localFit(f.measured!), pts) : null;
     return { tri: seg ?? new Float32Array(0), edges: new Float32Array(0) };
   });
   return e.tri.length ? e.tri : null;
@@ -171,8 +176,12 @@ MW.featPoints = function featPoints(fid: number): Vec3[] | null {
   const hit = MW.ptsCache.get(fid); if (hit) return hit;
   const f = MW.state.features.find((x) => x.id === fid); if (!f || !f.indices.length || !MW.viewer.model) return null;
   const pos = MW.viewer.model.geometry.getAttribute('position').array as Float32Array;
-  const step = Math.max(1, Math.ceil(f.indices.length / 6000)), out: Vec3[] = [];
-  for (let i = 0; i < f.indices.length; i += step) { const v = f.indices[i]; out.push([pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]]); }
+  const step = Math.max(1, Math.ceil(f.indices.length / 6000)), raw = new Float32Array(Math.ceil(f.indices.length / step) * 3);
+  let w = 0;
+  for (let i = 0; i < f.indices.length; i += step) { const v = f.indices[i]; raw[w++] = pos[3 * v]; raw[w++] = pos[3 * v + 1]; raw[w++] = pos[3 * v + 2]; }
+  const world = applyPose(raw.subarray(0, w), alignPose());
+  const out: Vec3[] = [];
+  for (let i = 0; i < world.length; i += 3) out.push([world[i], world[i + 1], world[i + 2]]);
   MW.ptsCache.set(fid, out); return out;
 }
 

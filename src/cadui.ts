@@ -13,6 +13,7 @@ import { materialForOpacity } from './core/cadview';
 import { resolveTess, type TessTol } from './cad/tesspolicy';
 import { assignMwApp } from './app/appapi';
 import { nurbsToAnalytic } from './core/cadnominal';
+import { edgeSegments } from './core/cadedge';
 const OFFLINE_CAD_NOTE = 'CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.';
 
 class CadEngine {
@@ -106,9 +107,8 @@ function buildFace(f: CadFace) {
   const wires = f.geom?.loops?.filter((L) => L.length >= 2) ?? [];
   if (wires.length) {
     for (const loop of wires) {
-      const pts = loop.map((q) => new THREE.Vector3(q[0], q[1], q[2]));
-      if (pts.length > 2) pts.push(pts[0].clone());
-      const e = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x1a2330, clippingPlanes: activeClip }));
+      const seg = edgeSegments(loop);
+      const e = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(seg, 3)), new THREE.LineBasicMaterial({ color: 0x1a2330, clippingPlanes: activeClip }));
       e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn; m.add(e);
     }
   }

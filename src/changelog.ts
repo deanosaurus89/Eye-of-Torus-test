@@ -7,6 +7,12 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.88', date: '2026-12-06', items: [
+    'A feature is extracted in the alignment that is active at that moment, and that alignment is stored on the feature. Used points, the fitted geometry and deviation whiskers stay on the scan after the alignment moves.',
+    'Extract and Smart Detect fit at most 20,000 evenly spaced points. The full set that passed the distance test is still stored. The progress bar shows before the work starts, and Cancel stops it without reloading the scan.',
+    'Clicking a cylinder keeps that cylinder. A neighbouring hole with a different radius is not joined in. CAD edges are separate segments, so a wire no longer draws a chord across the part.',
+    'Deviation whiskers scale with the feature size, so a small feature with a large deviation does not throw spikes across the view. A radius that leaves its nominal by more than 0.3 mm or 15 % is reported, including a small pin.',
+  ] },
   { version: '2026.0.87', date: '2026-12-06', items: [
     'Large models stay on the full scan. Colour smoothing uses a number grid and is cached per map, alignment and radius, so switching alignment does not smooth the same points again. The first colours are the raw distances; smoothing follows. A long query runs on several workers.',
     'An alignment is a matrix on the scan. The vertex buffer stays as imported, so best fit and auto pre-alignment do not rewrite every point. The progress bar paints before the work starts, and Cancel stops it.',

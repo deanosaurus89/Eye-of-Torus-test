@@ -13,6 +13,7 @@ import { averageDistancesAt } from './core/colormap';
 import { NurbsParams, boundaryLoop, evalSurface, fitFreeform } from './core/nurbs';
 import { buildBVH, compareToOriginal } from './core/polyedit';
 import { Vector3 } from 'three';
+import { uniformStride } from './core/fitcap';
 import { EdgeGraph, detectCurves, layout as curveLayout, makeCurve, pathThrough, curveFromCtrl, splitCurve, joinCurves, CurveKind, DetectOptions, LayoutOptions, CleanOptions } from './core/curves';
 
 /** Freiformfläche aus Auswahl (Indizes) oder Klick (Regionenwachstum; Krümmungsband/Knickprüfung stoppen an Verrundungen). */
@@ -38,6 +39,36 @@ let topo: MeshTopology | null = null;
 /** Unverändertes Original (für Farbvergleich und „Original wiederherstellen“). */
 let orig: { positions: Float32Array; indices: Uint32Array } | null = null;
 let origNormals: Float32Array | null = null;
+let appliedPose: number[] | null = null;
+let stopFlag: Int32Array | null = null;
+
+function poseClose(a: number[] | null, b: number[]): boolean {
+  if (!a) return false;
+  for (let i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > 1e-8) return false;
+  return true;
+}
+
+function ensureWorld(matrix?: number[]) {
+  if (!mesh || !orig || !matrix || matrix.length !== 16) return;
+  if (poseClose(appliedPose, matrix)) return;
+  const src = orig.positions, dst = mesh.positions, m = matrix;
+  for (let i = 0; i < src.length; i += 3) {
+    const x = src[i], y = src[i + 1], z = src[i + 2];
+    dst[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
+    dst[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+    dst[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+  }
+  const vn = mesh.vertexNormals, on = origNormals;
+  if (vn && on) {
+    for (let i = 0; i < on.length; i += 3) {
+      const x = on[i], y = on[i + 1], z = on[i + 2];
+      vn[i] = m[0] * x + m[4] * y + m[8] * z;
+      vn[i + 1] = m[1] * x + m[5] * y + m[9] * z;
+      vn[i + 2] = m[2] * x + m[6] * y + m[10] * z;
+    }
+  }
+  appliedPose = matrix.slice();
+}
 let origBVH: ReturnType<typeof buildBVH> | null = null;
 let eg: EdgeGraph | null = null, ebvh: ReturnType<typeof buildBVH> | null = null;
 const curveCtx = () => { if (!eg) { eg = new EdgeGraph(mesh!); ebvh = buildBVH({ positions: mesh!.positions, indices: mesh!.indices }); } return { g: eg, bvh: ebvh! }; };
@@ -89,6 +120,7 @@ export type Req =
   | { op: 'auxMerge'; tri: number; point: Vec3; maxAngleDeg: number; type: 'Kreis' | 'Langloch'; plane: FitResult; indices: Uint32Array; seedR?: number }
   | { op: 'dev'; indices: Uint32Array; fit: FitResult }
   | { op: 'reex'; fit: FitResult; indices: Uint32Array; params: ReexParams; seedPts?: Vec3[]; auxPlane?: FitResult | null }
+  | { op: 'arm'; stop: Int32Array }
   | { op: 'auxLine'; tri: number; point: Vec3; maxAngleDeg: number; side: 0 | 1; plane?: FitResult; ring?: { gap: number; width: number }; fill?: FillParams | null };
 
 /** automatic search distance of All inside boundary: 3 × RMS of the region-grown fit, at least 0.1 mm */
@@ -142,7 +174,8 @@ function rawFinal(result: any) {
 }
 const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 function doFit(idx: Uint32Array, type: GeomType | 'auto'): { fit: FitResult; candidates: { type: string; rms: number }[] } {
-  const { p, n } = gather(mesh!, idx);
+  const sample = idx.length > 20_000 ? Uint32Array.from(uniformStride(Array.from(idx))) : idx;
+  const { p, n } = gather(mesh!, sample);
   if (p.length < 3) throw new Error('Too few points selected');
   let fit: FitResult, cands: FitResult[] = [];
   if (type === 'auto') { const r = autoFit(p, n); fit = r.best; cands = r.candidates; }
@@ -158,13 +191,15 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
   const step = (label: string, frac?: number) => { (self as any).postMessage({ id, progress: frac == null ? label : { label, frac } }); };
   try {
     let result: any, transfer: Transferable[] = [];
-    if (req.op === 'load' || req.op === 'loadRaw') {
+    if (req.op === 'arm') {
+      stopFlag = req.stop; result = { ok: true };
+    } else if (req.op === 'load' || req.op === 'loadRaw') {
       step('Reading the file', 0.05);
       if (req.op === 'load') { mesh = parseByName(req.name, req.buffer); const sc = (req as any).scale ?? 1; if (sc !== 1) { for (let i = 0; i < mesh.positions.length; i++) mesh.positions[i] *= sc; if (mesh.indices.length) computeNormals(mesh); } }
       else { mesh = { name: req.name, positions: req.positions, indices: req.indices }; if (mesh.indices.length) computeNormals(mesh); }
       step('Preparing the mesh', 0.7);
       topo = mesh.indices.length ? new MeshTopology(mesh) : null;
-      orig = { positions: mesh.positions.slice(), indices: mesh.indices.slice() }; origNormals = mesh.vertexNormals ? mesh.vertexNormals.slice() : null; origBVH = null; eg = null; ebvh = null;
+      orig = { positions: mesh.positions.slice(), indices: mesh.indices.slice() }; origNormals = mesh.vertexNormals ? mesh.vertexNormals.slice() : null; appliedPose = null; origBVH = null; eg = null; ebvh = null;
       const b = bounds(mesh);
       const positions = mesh.positions.slice(), indices = mesh.indices.slice();
       const normals = mesh.vertexNormals ? mesh.vertexNormals.slice() : null;
@@ -172,25 +207,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       transfer = [positions.buffer, indices.buffer, ...(normals ? [normals.buffer] : [])];
     } else if (req.op === 'poseMesh') {
       if (!mesh || !orig) throw new Error('No mesh');
-      const m = req.matrix;
-      const src = orig.positions;
-      const dst = mesh.positions;
-      for (let i = 0; i < src.length; i += 3) {
-        const x = src[i], y = src[i + 1], z = src[i + 2];
-        dst[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
-        dst[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
-        dst[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
-      }
-      const vn = mesh.vertexNormals;
-      const on = origNormals;
-      if (vn && on) {
-        for (let i = 0; i < on.length; i += 3) {
-          const x = on[i], y = on[i + 1], z = on[i + 2];
-          vn[i] = m[0] * x + m[4] * y + m[8] * z;
-          vn[i + 1] = m[1] * x + m[5] * y + m[9] * z;
-          vn[i + 2] = m[2] * x + m[6] * y + m[10] * z;
-        }
-      }
+      ensureWorld(req.matrix);
       result = { ok: true };
     } else if (req.op === 'smoothDist') {
       const dist = averageDistancesAt(req.positions, req.dist, req.radius, (frac) => step('Smoothing', frac));
@@ -298,7 +315,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
     } else if (req.op === 'nurbs') {
       result = doNurbs(req);
     } else if (req.op === 'reex') {
-      const r = reextract(req.fit, mesh!.positions, mesh!.vertexNormals ?? null, req.indices, req.params, req.seedPts ?? [], mesh!.indices, req.auxPlane ?? null, (frac) => step('Extract', frac));
+      const r = reextract(req.fit, mesh!.positions, mesh!.vertexNormals ?? null, req.indices, req.params, req.seedPts ?? [], mesh!.indices, req.auxPlane ?? null, (frac) => step('Extract', frac), stopFlag);
       result = { ...r, fit: { ...r.fit, residuals: undefined } };
     } else if (req.op === 'curvePair') {
       if (!topo) throw new Error('A curve in an auxiliary plane needs a polygon model.');

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { NurbsInfo, evalCurve, evalSurface, insideTrim, tessellate } from './core/nurbs';
 import { TumbleControls } from './ui/tumblecontrols';
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree, MeshBVH } from 'three-mesh-bvh';
+import { cloudSize, whiskerLength } from './core/exag';
 import type { FitResult } from './core/fit';
 import { AxisAnalysis, axisColorScale, displayPoint, nominalFoot } from './core/axisan';
 import type { SearchRegion } from './core/reextract';
@@ -34,6 +35,7 @@ export class Viewer {
   model: THREE.Mesh | THREE.Points | null = null;
   private bvhGen = 0;
   colors: Float32Array | null = null;
+  private colorDirty = false;
   prims = new THREE.Group();
   /** Mesh vertices drawn as points (used / preview / brush). Not triangle colours. */
   private marks: THREE.Points | null = null;
@@ -131,6 +133,7 @@ export class Viewer {
     const nv = positions.length / 3;
     this.colors = new Float32Array(3 * nv);
     for (let i = 0; i < nv; i++) this.colors.set(BASE_COLOR, 3 * i);
+    this.colorDirty = true;
     geo.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
     if (indices.length) {
       geo.setIndex(new THREE.BufferAttribute(indices, 1));
@@ -280,8 +283,15 @@ export class Viewer {
     return null;
   }
 
-  resetColors() { if (!this.colors) return; for (let i = 0; i < this.colors.length / 3; i++) this.colors.set(BASE_COLOR, 3 * i); }
-  paint(idx: Uint32Array, rgb: number[]) { if (!this.colors) return; for (const v of idx) this.colors.set(rgb, 3 * v); }
+  private colorsBase = true;
+  resetColors() {
+    if (!this.colors) return;
+    const base = this.colorsBase && this.colors[0] === BASE_COLOR[0] && this.colors[1] === BASE_COLOR[1] && this.colors[2] === BASE_COLOR[2];
+    if (base) return;
+    for (let i = 0; i < this.colors.length / 3; i++) this.colors.set(BASE_COLOR, 3 * i);
+    this.colorsBase = true; this.colorDirty = true;
+  }
+  paint(idx: Uint32Array, rgb: number[]) { if (!this.colors) return; for (const v of idx) this.colors.set(rgb, 3 * v); this.colorsBase = false; this.colorDirty = true; }
   /** Abweichungs-Farbkarte: −r blau → 0 grün → +r rot. */
   paintScalar(idx: Uint32Array, val: Float32Array, r: number, steps = 0, c0 = 0) {
     if (!this.colors) return;
@@ -291,6 +301,7 @@ export class Viewer {
       c = devRGB(t);
       this.colors.set(c, 3 * idx[k]);
     }
+    this.colorsBase = false; this.colorDirty = true;
   }
   /** Analyse: Modell halbtransparent (Abweichungskarte über einem durchscheinenden Netz). */
   setModelOpacity(a: number) {
@@ -300,8 +311,9 @@ export class Viewer {
   /** Analyse-Whisker: Linie je Punkt entlang der Elementnormalen, Länge = Abweichung × Überhöhung, Farbe wie Farbkarte. */
   addWhiskers(pos: Float32Array, dir: Float32Array, dev: Float32Array, exag: number, r: number, maxN = 6000) {
     const n = dev.length, step = Math.max(1, Math.ceil(n / maxN)), v: number[] = [], col: number[] = [];
+    const size = cloudSize(pos, Math.max(1, Math.floor(n / 400)));
     for (let i = 0; i < n; i += step) {
-      const p = [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]], d = dev[i] * exag;
+      const p = [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]], d = whiskerLength(dev[i], exag, size);
       v.push(p[0], p[1], p[2], p[0] + dir[3 * i] * d, p[1] + dir[3 * i + 1] * d, p[2] + dir[3 * i + 2] * d);
       const t = Math.max(-1, Math.min(1, dev[i] / r)); const c = t < 0 ? [0, 0.4 + 0.6 * (1 + t), 1] : [1, 0.4 + 0.6 * (1 - t), 0];
       col.push(...c, ...c);
@@ -312,7 +324,8 @@ export class Viewer {
   /** Analyse-Pfeile: dicke, farbcodierte Vektoren (InstancedMesh, Schaft + Spitze) je Punkt entlang der Normalen. */
   addArrows(pos: Float32Array, dir: Float32Array, dev: Float32Array, exag: number, r: number, c0 = 0, maxN = 4000) {
     const n = dev.length, step = Math.max(1, Math.ceil(n / maxN)), m = Math.ceil(n / step);
-    let sp = 0; { let ext = 0; for (let i = 0; i < n; i += step) ext = Math.max(ext, Math.abs(dev[i] * exag)); sp = Math.max(this.radius / 900, Math.min(this.radius / 120, ext / 10 || this.radius / 300)); }
+    const size = cloudSize(pos, Math.max(1, Math.floor(n / 400)));
+    let sp = 0; { let ext = 0; for (let i = 0; i < n; i += step) ext = Math.max(ext, Math.abs(whiskerLength(dev[i], exag, size))); sp = Math.max(this.radius / 900, Math.min(this.radius / 120, ext / 10 || this.radius / 300)); }
     const shaft = new THREE.CylinderGeometry(1, 1, 1, 8); shaft.translate(0, 0.5, 0);
     const head = new THREE.ConeGeometry(1, 1, 10); head.translate(0, 0.5, 0);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -320,7 +333,7 @@ export class Viewer {
     const up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), q = new THREE.Quaternion(), M = new THREE.Matrix4(), P = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
     let k = 0;
     for (let i = 0; i < n && k < m; i += step, k++) {
-      const d = dev[i] * exag; v.set(dir[3 * i], dir[3 * i + 1], dir[3 * i + 2]); if (d < 0) v.negate(); const L = Math.abs(d);
+      const d = whiskerLength(dev[i], exag, size); v.set(dir[3 * i], dir[3 * i + 1], dir[3 * i + 2]); if (d < 0) v.negate(); const L = Math.abs(d);
       q.setFromUnitVectors(up, v.normalize()); P.set(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]);
       const hl = Math.min(L * 0.45, sp * 4), w = Math.min(sp, Math.max(L, 1e-9) * 0.25);
       M.compose(P, q, sc.set(w * 0.5, Math.max(L - hl, 1e-9), w * 0.5)); S.setMatrixAt(k, M);
@@ -536,10 +549,16 @@ export class Viewer {
       const pp = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0x111111, size: 5, sizeAttenuation: false, depthTest: false })); pp.renderOrder = 6; this.prims.add(pp);
     }
   }
-  commitColors() { if (this.model) (this.model.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true; }
+  markColors() { this.colorDirty = true; this.colorsBase = false; }
+  commitColors() {
+    if (!this.colorDirty || !this.model) return;
+    const attr = this.model.geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
+    if (attr) attr.needsUpdate = true;
+    this.colorDirty = false;
+  }
   clearPointMarks() {
     if (!this.marks) return;
-    this.scene.remove(this.marks); this.marks.geometry.dispose(); (this.marks.material as THREE.Material).dispose(); this.marks = null;
+    this.marks.parent?.remove(this.marks); this.marks.geometry.dispose(); (this.marks.material as THREE.Material).dispose(); this.marks = null;
   }
   /** Draw the given mesh vertices as dots. Does not colour triangle faces. */
   setPointMarks(groups: { idx: ArrayLike<number>; rgb: number[]; dev?: Float32Array; devR?: number }[]) {
@@ -562,7 +581,8 @@ export class Viewer {
     geo.setAttribute('position', new THREE.BufferAttribute(w === P.length ? P : P.slice(0, w), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(w === C.length ? C : C.slice(0, w), 3));
     const mat = new THREE.PointsMaterial({ vertexColors: true, size: 6, sizeAttenuation: false, depthTest: true, depthWrite: false, transparent: true, opacity: 0.95 });
-    this.marks = new THREE.Points(geo, mat); this.marks.renderOrder = 6; this.marks.raycast = () => {}; this.scene.add(this.marks);
+    this.marks = new THREE.Points(geo, mat); this.marks.renderOrder = 6; this.marks.raycast = () => {};
+    (this.model ?? this.scene).add(this.marks);
   }
 
   /** Ansicht aus beliebiger Richtung (ViewCube: Flächen, Kanten, Ecken); Zielpunkt und Abstand bleiben erhalten. */

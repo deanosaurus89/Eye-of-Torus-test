@@ -11,6 +11,8 @@ import { buildCadBvh, writeBvhDistances } from '../src/core/cmapfast';
 import { trimmedSurface } from '../src/core/trim';
 import { lookupTrim } from '../src/core/trimcache';
 import { colorMapPayload } from '../src/core/colormap';
+import { uniformStride, FIT_POINT_CAP } from '../src/core/fitcap';
+import { whiskerLength } from '../src/core/exag';
 import type { FitResult } from '../src/core/fit';
 
 const TARGET_IMPORT = 5000;
@@ -174,6 +176,13 @@ if ('dist' in saved[0]) throw new Error('autosave kept colour distances');
 row('Switch re-trim (old path)', uncachedSwitchMs, TARGET_OP, 'one full-mesh trim, before the cache');
 const cachedOk = row('Cached alignment switch', cachedSwitchMs, TARGET_OP, `trim builds ${trimBuilds}, no colour base64, no GPU upload`);
 row('Autosave colour record', saveMs, 100, `${bigDist.length.toLocaleString('en-US')} distances left out`);
+const fitSrc = Array.from({ length: Math.min(nv, 489_685) }, (_, i) => i);
+const tFit = performance.now();
+const fitted = uniformStride(fitSrc);
+const fitMs = performance.now() - tFit;
+row('Extract fit sample', fitMs, TARGET_OP, `${fitSrc.length.toLocaleString('en-US')} points → ${fitted.length.toLocaleString('en-US')} (cap ${FIT_POINT_CAP})`);
+const spike = Math.abs(whiskerLength(1, 50, 2));
+if (spike > 2) throw new Error('whisker longer than the feature');
 if (trimBuilds !== 1) throw new Error(`alignment switch rebuilt the trim ${trimBuilds} times`);
 if (!cachedOk) throw new Error('cached alignment switch blocked longer than 2 s');
 

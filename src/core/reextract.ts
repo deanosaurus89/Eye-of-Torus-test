@@ -16,6 +16,7 @@ import { fillOuterBoundary, insetPlane, rasterTris } from './fillplane';
 import { fitInPlane } from './aux';
 import { FrozenBoundary, frozenCells, frozenTester } from './frozen';
 import { inNominalArc, surfaceAxial } from './trim';
+import { uniformStride } from './fitcap';
 
 export interface ReexParams {
   /** search distance ± [mm]: normal thickness of the search region (and band for All inside boundary) */
@@ -168,7 +169,7 @@ export function inRegion(R: SearchRegion, q: Vec3): boolean {
   }
 }
 
-export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLike<number> | null, current: Uint32Array, p0: ReexParams, seedPts: Vec3[] = [], tris: ArrayLike<number> | null = null, auxPlane: FitResult | null = null, onProgress?: (frac: number) => void): ReexResult {
+export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLike<number> | null, current: Uint32Array, p0: ReexParams, seedPts: Vec3[] = [], tris: ArrayLike<number> | null = null, auxPlane: FitResult | null = null, onProgress?: (frac: number) => void, stop?: Int32Array | null): ReexResult {
   // 0.32 fix: features with an aux plane (circle, slot, line) keep THEIR plane – the curve is fitted in it, never re-detected
   const inPl = auxPlane && (fit0.type === 'Kreis' || fit0.type === 'Langloch' || fit0.type === 'Linie') ? auxPlane : null;
   const fitT = (t: GeomType, Pp: Vec3[], Nn: Vec3[]): FitResult => !inPl ? fitType(t, Pp, Nn, false)
@@ -206,7 +207,10 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
   const cands: number[] = [];
   if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q)) cands.push(v); } cands.sort((a, b) => a - b); } // 0.35: frozen point set
   else for (let v = 0; v < N; v++) {
-    if (onProgress && v % 250000 === 0) onProgress(v / Math.max(N, 1));
+    if ((v & 8191) === 0) {
+      if (stop && stop[0]) throw new Error('Cancelled');
+      if (onProgress) onProgress(v / Math.max(N, 1));
+    }
     if (own && !own[v]) continue; const q = P3(pos, v); if ((ft ? ft(q) : inRegion(Rc, q)) && trimPass(p.trims, q)) cands.push(v);
   }
   onProgress?.(1);
@@ -219,10 +223,11 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
     const dv = sel.map((v) => signedDistance(fit, P3(pos, v)));
     const mu = dv.reduce((a, b) => a + b, 0) / dv.length, sd = Math.sqrt(dv.reduce((a, b) => a + (b - mu) ** 2, 0) / dv.length);
     const keep = outl ? sel.filter((_, i) => Math.abs(dv[i] - mu) <= p.sigma * sd || sd === 0) : sel; removed = sel.length - keep.length;
-    const Pp: Vec3[] = keep.map((v) => P3(pos, v)), Nn: Vec3[] = nrm ? keep.map((v) => [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]]) : [];
+    const sample = uniformStride(keep);
+    const Pp: Vec3[] = sample.map((v) => P3(pos, v)), Nn: Vec3[] = nrm ? sample.map((v) => [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]]) : [];
     const nf = fitT(type, Pp, Nn.length ? Nn : Pp.map(() => fit.normal));
     const nIdx = Uint32Array.from(keep); const same = nIdx.length === idx.length && nIdx.every((v, i) => v === idx[i]);
-    fit = { ...nf, type }; idx = nIdx; if (same) break;
+    fit = { ...nf, type, n: keep.length }; idx = nIdx; if (same) break;
   }
   if (p.fill && type === 'Ebene') {
     // region from the re-extraction gives the outer contour; then all points inside it within the band (no σ/angle filter)

@@ -122,13 +122,15 @@ MW.historyClear = function clearHist() {
 async function applySnap(snap: Snap) {
   MW.histLock = true;
   try {
+    const d = snap.doc;
+    MW.activeAlign = d.activeAlign ?? 0;
+    MW.alignPose = d.alignPose ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     const live = liveMesh();
     if (live && (snap.positions !== live.positions || snap.indices !== live.indices) && snap.positions.length) {
       const name = snap.doc.data?.name ?? 'mesh';
       const r = await MW.engine.call<any>({ op: 'loadRaw', name, positions: snap.positions.slice(), indices: snap.indices.slice() });
       MW.viewer.setModel(r.positions, r.indices, r.normals, true);
     }
-    const d = snap.doc;
     // A snapshot is a structured clone. Feature accessors (measured, indices, …) are
     // non-enumerable, so the clone keeps the data in `ist` but drops the getters.
     // Reattach them or one undo shows every earlier feature as empty.

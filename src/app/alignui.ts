@@ -100,7 +100,7 @@ function applyPoseMatrix(pose: number[]) {
 async function moveBy(delta: Mat4, absolute: number[]) {
   if (!MW.viewer?.model || !MW.state.data) return;
   applyPoseMatrix(absolute);
-  void MW.engine.call({ op: 'poseMesh', matrix: absolute.slice() }).catch(() => { /* the next extract waits on this worker */ });
+  void MW.engine.call({ op: 'poseMesh', matrix: absolute.slice() }).catch(() => { /* extract awaits a fresh pose before it measures */ });
   splitHoldScan();
   xformFeatures(delta);
   MW.ptsCache?.clear?.();

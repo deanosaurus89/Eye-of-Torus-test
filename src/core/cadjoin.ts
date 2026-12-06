@@ -201,6 +201,8 @@ export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResul
       const f = meta[i].f;
       if (used.has(f.id)) continue;
       if (!facesAdjacent(a.f, f, tol)) continue;
+      const otherR = f.geom && 'radius' in f.geom ? f.geom.radius : undefined;
+      if (hint.radius && otherR && Math.abs(hint.radius - otherR) > Math.max(0.5, 0.12 * hint.radius)) continue;
       const samples = meta[i].samples;
       const named = !!(f.geom && canJoin(hint, f.geom, tol));
       const cloud = pointsOnShell(hint, samples, 0.5);
