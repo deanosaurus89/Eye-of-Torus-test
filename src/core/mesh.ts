@@ -8,18 +8,33 @@ export interface MeshData {
   faceAreas?: Float32Array;
 }
 
-/** Doppelte Knoten (z. B. aus STL) über ein Raster zusammenführen. */
+/** Merge duplicate vertices on a grid. The key is a number, not a string, so a multi-million triangle STL does not allocate one string per corner. */
 export function weld(tri: Float32Array, tol = 1e-5): { positions: Float32Array; indices: Uint32Array } {
   const n = tri.length / 3;
-  const map = new Map<string, number>();
+  const inv = 1 / tol;
   const idx = new Uint32Array(n);
   const pos: number[] = [];
-  const inv = 1 / tol;
+  const qxA: number[] = [];
+  const qyA: number[] = [];
+  const qzA: number[] = [];
+  const next: number[] = [];
+  const heads = new Map<number, number>();
+  const hash = (x: number, y: number, z: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) >>> 0;
   for (let i = 0; i < n; i++) {
     const x = tri[3 * i], y = tri[3 * i + 1], z = tri[3 * i + 2];
-    const k = `${Math.round(x * inv)},${Math.round(y * inv)},${Math.round(z * inv)}`;
-    let id = map.get(k);
-    if (id === undefined) { id = pos.length / 3; map.set(k, id); pos.push(x, y, z); }
+    const qx = Math.round(x * inv), qy = Math.round(y * inv), qz = Math.round(z * inv);
+    const h = hash(qx, qy, qz);
+    let id = -1;
+    for (let at = heads.get(h) ?? -1; at >= 0; at = next[at]) {
+      if (qxA[at] === qx && qyA[at] === qy && qzA[at] === qz) { id = at; break; }
+    }
+    if (id < 0) {
+      id = pos.length / 3;
+      qxA.push(qx); qyA.push(qy); qzA.push(qz);
+      next.push(heads.get(h) ?? -1);
+      heads.set(h, id);
+      pos.push(x, y, z);
+    }
     idx[i] = id;
   }
   return { positions: new Float32Array(pos), indices: idx };

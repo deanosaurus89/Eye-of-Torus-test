@@ -56,7 +56,7 @@ import { constructionIsNominal } from '../core/construct';
 
 import { NurbsParams } from '../core/nurbs';
 
-import { defaultOrient, nominalOnCad, nominalReexParams, planeLockedToNormal, pointsNearNominal, refitMeasuredCurve, splitCurveIndices, type CurveSideOpt } from '../core/cadnominal';
+import { defaultOrient, nominalOnCad, nominalReexParams, planeLockedToNormal, pointsNearNominal, radiusGap, refitMeasuredCurve, splitCurveIndices, type CurveSideOpt } from '../core/cadnominal';
 
 import type { FitMode, ConMode, FeatureView, Preview, V3 } from './types';
 import { MW } from './mw';
@@ -493,7 +493,15 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     for (const i of r.indices) gathered.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
     const band = curve && opt.planeMode === 'ring' ? Math.max(opt.band, MW.state.opts.ring?.width ?? 2) : opt.band;
     const side = sideOpt({ ...opt, band });
-    const split = curve ? splitCurveIndices(fit, pos, nrm, r.indices, side) : { feat: [...r.indices] as number[], plane: [] as number[] };
+    let split = curve ? splitCurveIndices(fit, pos, nrm, r.indices, side) : { feat: [...r.indices] as number[], plane: [] as number[] };
+    if (curve && split.feat.length < opt.minPoints) {
+      const n = pos.length / 3;
+      const step = Math.max(1, Math.floor(n / 400000));
+      const sample: number[] = [];
+      for (let i = 0; i < n; i += step) sample.push(i);
+      const loose = splitCurveIndices(fit, pos, nrm, sample, { ...side, maxAngleDeg: 180, band: Math.max(side.band, side.maxDist, 1), maxDist: Math.max(side.maxDist, 1), ring: Math.max(side.ring, side.maxDist, 1) });
+      if (loose.feat.length > split.feat.length) split = loose;
+    }
     const featIdx = split.feat;
     const planeIdx = split.plane;
     const pts = curve
@@ -521,7 +529,10 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     MW.state.usedPts.add(f.id);
     (f as { supportIdx?: Uint32Array }).supportIdx = Uint32Array.from(planeIdx);
     MW.refreshNominals?.(f);
-    if (!silent) MW.toast(tt('{0}: measured extracted ({1} points).', f.name, r.indices.length));
+    const gap = curve && enough ? radiusGap(fit.radius, measured.radius) : null;
+    if (!silent) MW.toast(gap != null
+      ? tt('{0}: measured radius {1} mm is {2} mm off the nominal {3} mm.', f.name, (f.measured?.radius ?? 0).toFixed(2), gap.toFixed(2), (fit.radius ?? 0).toFixed(2))
+      : tt('{0}: measured extracted ({1} points).', f.name, f.pointCount));
     MW.renderAll(); MW.scheduleAutosave();
     return true;
   } catch (e: any) {

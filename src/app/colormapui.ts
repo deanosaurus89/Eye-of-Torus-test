@@ -1,8 +1,8 @@
 // Scan-to-CAD color map. Distances are computed once; the color scale only remaps them.
-import { averageDistances, COLOR_SCALES, colorStats, deviationHistogram, distributionCurve, scaleColor, type OutColor } from '../core/colormap';
+import { averageDistancesAt, COLOR_SCALES, colorStats, deviationHistogram, distributionCurve, scaleColor, type OutColor } from '../core/colormap';
+import { progressBegin, progressEnd, progressUpdate } from '../progress';
 import { buildCadBvh, writeBvhDistances, type CadMesh } from '../core/cmapfast';
 import type { MeshBVH } from 'three-mesh-bvh/src/core/MeshBVH.js';
-import type { Vec3 } from '../core/linalg';
 import { cad } from '../cadui';
 import { t as tt } from '../i18n';
 import { MW } from './mw';
@@ -78,7 +78,10 @@ async function meshDistances(maxDist: number): Promise<Float32Array> {
   const chunk = 20000;
   for (let i = 0; i < n; i += chunk) {
     writeBvhDistances(live.positions, pack.bvh, pack.mesh, maxDist, full, i, Math.min(n, i + chunk));
-    MW.status(tt('Color map… {0}%', Math.round(100 * Math.min(n, i + chunk) / Math.max(n, 1))));
+    const frac = Math.min(n, i + chunk) / Math.max(n, 1);
+    progressUpdate({ label: tt('Color map'), frac });
+    MW.status(tt('Color map… {0}%', Math.round(100 * frac)));
+    if (MW.jobCancel) return full;
     await new Promise((r) => setTimeout(r, 0));
   }
   distCache.set(key, full);
@@ -94,18 +97,24 @@ MW.createColorMap = async function createColorMap() {
   if (!hasCad) { MW.toast(tt('Import a CAD model first.')); return; }
   const maxDist = 3;
   const t0 = performance.now();
-  MW.status(tt('Color map…'));
-  await new Promise((r) => setTimeout(r, 0));
-  const dist = await meshDistances(maxDist);
-  const stats = colorStats(dist, 0.1);
-  const rec: ColorMapRec = { id: MW.nextColorMap++, name: tt('Color map {0}', MW.colorMaps.length + 1), visible: true, maxDist, tol: 0.1, vmin: Math.min(-1, stats.min), vmax: Math.max(1, stats.max), scale: 'classic', dist };
-  MW.checkpoint(tt('Color map {0}', rec.name));
-  (MW.colorMaps as ColorMapRec[]).forEach((m) => { m.visible = false; });
-  MW.colorMaps.push(rec);
-  MW.colorDist.set(rec.id, dist);
-  MW.renderAll();
-  MW.colorTimings = { ...(MW.colorTimings ?? {}), e2eMs: performance.now() - t0 };
-  MW.status(tt('Color map: {0} points, mean {1} mm.', stats.n, stats.mean.toFixed(3)));
+  MW.jobCancel = false;
+  progressBegin(tt('Color map'));
+  try {
+    MW.status(tt('Color map…'));
+    await new Promise((r) => setTimeout(r, 0));
+    const dist = await meshDistances(maxDist);
+    if (MW.jobCancel) { MW.status(tt('Cancelled.')); return; }
+    const stats = colorStats(dist, 0.1);
+    const rec: ColorMapRec = { id: MW.nextColorMap++, name: tt('Color map {0}', MW.colorMaps.length + 1), visible: true, maxDist, tol: 0.1, vmin: Math.min(-1, stats.min), vmax: Math.max(1, stats.max), scale: 'classic', dist };
+    MW.checkpoint(tt('Color map {0}', rec.name));
+    (MW.colorMaps as ColorMapRec[]).forEach((m) => { m.visible = false; });
+    MW.colorMaps.push(rec);
+    MW.colorDist.set(rec.id, dist);
+    await ensureShown(rec);
+    MW.renderAll();
+    MW.colorTimings = { ...(MW.colorTimings ?? {}), e2eMs: performance.now() - t0 };
+    MW.status(tt('Color map: {0} points, mean {1} mm.', stats.n, stats.mean.toFixed(3)));
+  } finally { progressEnd(); }
 };
 
 /** Test hook: use the loaded scan triangles as a CAD shell so a colour-map timing needs no extra file. */
@@ -122,16 +131,40 @@ function shownDistances(map: ColorMapRec & { shown?: Float32Array; shownFor?: Fl
   if (!raw) return null;
   if (MW.colorView.mode !== 'average') return raw;
   if (map.shown && map.shownFor === raw && map.shownRadius === MW.colorView.radius) return map.shown;
+  return raw;
+}
+
+async function ensureShown(map: ColorMapRec & { shown?: Float32Array; shownFor?: Float32Array; shownRadius?: number }): Promise<Float32Array | null> {
+  const raw = map.dist ?? MW.colorDist.get(map.id);
+  if (!raw) return null;
+  if (MW.colorView.mode !== 'average') return raw;
+  if (map.shown && map.shownFor === raw && map.shownRadius === MW.colorView.radius) return map.shown;
   const live = MW.meshArrays?.();
   if (!live || live.positions.length / 3 !== raw.length) return raw;
-  const pts: Vec3[] = new Array(raw.length);
-  const p = live.positions;
-  for (let i = 0; i < raw.length; i++) pts[i] = [p[3 * i], p[3 * i + 1], p[3 * i + 2]];
-  map.shown = averageDistances(pts, raw, MW.colorView.radius);
+  const radius = MW.colorView.radius;
+  let shown: Float32Array;
+  if (raw.length >= 100000) {
+    progressBegin(tt('Smoothing color map'));
+    try {
+      const positions = live.positions.slice();
+      const dist = raw.slice();
+      const r = await MW.engine.call<{ dist: Float32Array }>({ op: 'smoothDist', positions, dist, radius }, [positions.buffer, dist.buffer]);
+      shown = r.dist;
+    } finally { progressEnd(); }
+  } else shown = averageDistancesAt(live.positions, raw, radius);
+  map.shown = shown;
   map.shownFor = raw;
-  map.shownRadius = MW.colorView.radius;
-  return map.shown;
+  map.shownRadius = radius;
+  return shown;
 }
+
+MW.ensureColorSmooth = async function ensureColorSmooth() {
+  const map = (MW.colorMaps as ColorMapRec[]).find((m) => m.visible) as ColorMapRec & { shown?: Float32Array };
+  if (!map) return;
+  map.shown = undefined;
+  await ensureShown(map);
+  MW.renderScene();
+};
 
 MW.recomputeColorMaps = async function recomputeColorMaps() {
   const maps = MW.colorMaps as ColorMapRec[];
@@ -147,6 +180,7 @@ MW.recomputeColorMaps = async function recomputeColorMaps() {
       m.dist = dist;
       (m as { shown?: Float32Array }).shown = undefined;
       MW.colorDist.set(m.id, dist);
+      await ensureShown(m);
     }
   } finally {
     MW.colorBusy = false;

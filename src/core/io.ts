@@ -29,12 +29,30 @@ export function parseSTL(buf: ArrayBuffer, name = 'STL'): MeshData {
     if (out.length === 0) throw new Error('STL contains no triangles');
     tri = new Float32Array(out);
   }
-  const asPoints = stlPointCloud(tri);
+  const asPoints = stlLooksLikePoints(tri) ? stlPointCloud(tri) : null;
   if (asPoints) return { name, positions: asPoints, indices: new Uint32Array(0) };
   const w = weld(tri);
   const mesh: MeshData = { name, positions: w.positions, indices: w.indices };
   computeNormals(mesh);
   return mesh;
+}
+
+/** A real mesh is not a point cloud. Sample first; only a mostly degenerate sample pays for a full pass. */
+function stlLooksLikePoints(tri: Float32Array): boolean {
+  const n = tri.length / 9;
+  if (n < 1) return false;
+  const sample = Math.min(n, 2000);
+  const step = Math.max(1, Math.floor(n / sample));
+  let seen = 0, deg = 0;
+  for (let t = 0; t < n && seen < sample; t += step) {
+    const i = t * 9;
+    const ax = tri[i + 3] - tri[i], ay = tri[i + 4] - tri[i + 1], az = tri[i + 5] - tri[i + 2];
+    const bx = tri[i + 6] - tri[i], by = tri[i + 7] - tri[i + 1], bz = tri[i + 8] - tri[i + 2];
+    const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+    if (cx * cx + cy * cy + cz * cz < 1e-16) deg++;
+    seen++;
+  }
+  return seen > 0 && deg / seen >= 0.5;
 }
 
 /** Scaniverse point STL: each “triangle” is one point, stored three times (area 0). */

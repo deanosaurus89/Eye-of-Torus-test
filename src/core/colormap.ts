@@ -202,46 +202,104 @@ export function distributionCurve(bins: number[]): number[] {
 }
 
 /**
- * Per-vertex Gaussian smooth. The grid only finds neighbours; the weight is the
- * Euclidean distance from this vertex, so two vertices in one cell do not share a colour.
+ * Per-vertex Gaussian smooth. Positions are a flat xyz array. The grid only finds
+ * neighbours; the weight is the Euclidean distance, so one cell does not share a colour.
+ * At most 24 neighbours are used, so a multi-million-point scan stays near a second.
  */
-export function averageDistances(points: Vec3[], dist: Float32Array, radius: number): Float32Array {
-  const out = new Float32Array(dist.length);
+export function averageDistancesAt(positions: Float32Array, dist: Float32Array, radius: number, onProgress?: (frac: number) => void): Float32Array {
+  const n = dist.length;
+  const out = new Float32Array(n);
   out.set(dist);
-  if (!(radius > 0) || points.length !== dist.length) return out;
+  if (!(radius > 0) || positions.length < n * 3) return out;
   const cell = Math.max(radius / 2, 0.2);
-  const key = (x: number, y: number, z: number) => `${x}|${y}|${z}`;
-  const grid = new Map<string, number[]>();
-  for (let i = 0; i < points.length; i++) {
+  const ix = new Int32Array(n);
+  const iy = new Int32Array(n);
+  const iz = new Int32Array(n);
+  const finite = new Uint8Array(n);
+  let nFinite = 0;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < n; i++) {
     if (!Number.isFinite(dist[i])) continue;
-    const p = points[i];
-    const k = key(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
-    const a = grid.get(k); if (a) a.push(i); else grid.set(k, [i]);
+    const x = positions[3 * i], y = positions[3 * i + 1], z = positions[3 * i + 2];
+    const a = Math.floor(x / cell), b = Math.floor(y / cell), c = Math.floor(z / cell);
+    ix[i] = a; iy[i] = b; iz[i] = c; finite[i] = 1; nFinite++;
+    if (a < x0) x0 = a; if (b < y0) y0 = b; if (c < z0) z0 = c;
+    if (a > x1) x1 = a; if (b > y1) y1 = b; if (c > z1) z1 = c;
   }
+  if (!nFinite) return out;
+  const nx = (x1 - x0 + 1) | 0, ny = (y1 - y0 + 1) | 0, nz = (z1 - z0 + 1) | 0;
+  const nCell = nx * ny * nz;
+  const flat = nCell > 0 && nCell < 8_000_000;
+  const count = flat ? new Int32Array(nCell) : null;
+  const sparse = flat ? null : new Map<number, number[]>();
+  const pack = (a: number, b: number, c: number) => {
+    const X = a - x0, Y = b - y0, Z = c - z0;
+    if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) return -1;
+    return X + nx * (Y + ny * Z);
+  };
+  const hash = (a: number, b: number, c: number) => (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) | 0;
+  if (flat && count) {
+    for (let i = 0; i < n; i++) if (finite[i]) count[pack(ix[i], iy[i], iz[i])]++;
+  } else {
+    for (let i = 0; i < n; i++) {
+      if (!finite[i]) continue;
+      const k = hash(ix[i], iy[i], iz[i]);
+      const a = sparse!.get(k); if (a) a.push(i); else sparse!.set(k, [i]);
+    }
+  }
+  const off = flat && count ? new Int32Array(nCell + 1) : null;
+  const ids = flat ? new Int32Array(nFinite) : null;
+  if (flat && count && off && ids) {
+    for (let i = 0; i < nCell; i++) off[i + 1] = off[i] + count[i];
+    const cursor = off.slice();
+    for (let i = 0; i < n; i++) if (finite[i]) ids[cursor[pack(ix[i], iy[i], iz[i])]++] = i;
+  }
+  const bucket = (a: number, b: number, c: number): ArrayLike<number> | null => {
+    if (flat && off && ids) {
+      const k = pack(a, b, c);
+      if (k < 0) return null;
+      const start = off[k], end = off[k + 1];
+      return start === end ? null : ids.subarray(start, end);
+    }
+    return sparse!.get(hash(a, b, c)) ?? null;
+  };
   const sigma2 = 2 * (radius / 2) * (radius / 2);
   const r2 = radius * radius;
-  for (let i = 0; i < points.length; i++) {
-    if (!Number.isFinite(dist[i])) continue;
-    const p = points[i];
-    const ix = Math.floor(p[0] / cell), iy = Math.floor(p[1] / cell), iz = Math.floor(p[2] / cell);
-    let sum = dist[i], wsum = 1;
-    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) {
-      const bucket = grid.get(key(ix + dx, iy + dy, iz + dz));
-      if (!bucket) continue;
-      const stride = Math.max(1, Math.ceil(bucket.length / 8));
-      for (let j = 0; j < bucket.length; j += stride) {
-        const id = bucket[j];
+  const offs: [number, number, number][] = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) offs.push([dx, dy, dz]);
+  offs.sort((a, b) => a[0] * a[0] + a[1] * a[1] + a[2] * a[2] - (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]));
+  const report = Math.max(1, Math.floor(n / 20));
+  for (let i = 0; i < n; i++) {
+    if (onProgress && i % report === 0) onProgress(i / n);
+    if (!finite[i]) continue;
+    const px = positions[3 * i], py = positions[3 * i + 1], pz = positions[3 * i + 2];
+    let sum = dist[i], wsum = 1, used = 0;
+    for (const [dx, dy, dz] of offs) {
+      if (used >= 24) break;
+      const cellPts = bucket(ix[i] + dx, iy[i] + dy, iz[i] + dz);
+      if (!cellPts) continue;
+      const stride = Math.max(1, Math.ceil(cellPts.length / 4));
+      for (let j = 0; j < cellPts.length && used < 24; j += stride) {
+        const id = cellPts[j];
         if (id === i) continue;
-        const q = points[id];
-        const dd = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
-        if (dd > r2) continue;
+        const qx = positions[3 * id], qy = positions[3 * id + 1], qz = positions[3 * id + 2];
+        const dd = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2;
+        if (dd > r2 || dd === 0) continue;
         const w = Math.exp(-dd / sigma2);
-        sum += w * dist[id]; wsum += w;
+        sum += w * dist[id]; wsum += w; used++;
       }
     }
     if (wsum) out[i] = sum / wsum;
   }
+  onProgress?.(1);
   return out;
+}
+
+/** Per-vertex Gaussian smooth. The grid only finds neighbours. */
+export function averageDistances(points: Vec3[], dist: Float32Array, radius: number): Float32Array {
+  const pos = new Float32Array(points.length * 3);
+  for (let i = 0; i < points.length; i++) { const p = points[i]; pos[3 * i] = p[0]; pos[3 * i + 1] = p[1]; pos[3 * i + 2] = p[2]; }
+  return averageDistancesAt(pos, dist, radius);
 }
 
 /** One ramp per color map. `classic` is the blue–green–red ramp in colorOf. */

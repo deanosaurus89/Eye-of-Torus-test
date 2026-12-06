@@ -148,7 +148,7 @@ try {
     const m = A.colorMaps().find((x) => x.visible);
     if (m.tol !== 5) return { ok: false, why: 'tol ' + m.tol };
     m.dist = new Float32Array(m.dist.length);
-    m.dist[0] = 1.2; m.shown = undefined;
+    m.dist[0] = 1.2; m.vmin = -5; m.vmax = 5; m.shown = undefined; m.shownFor = undefined;
     const field = document.querySelector('#cad-colorbar [data-cm="tol"]');
     const fire = (v) => { field.value = v; field.dispatchEvent(new Event('input', { bubbles: true })); return [A.viewer.colors[0], A.viewer.colors[1], A.viewer.colors[2]]; };
     const tight = fire('0.1');

@@ -73,7 +73,7 @@ function captureDoc(): Doc {
     activeAlign: MW.activeAlign ?? 0,
     alignPose: MW.alignPose ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     nextAlign: MW.nextAlign ?? 1,
-    colorMaps: MW.colorMapRecords?.(true) ?? [],
+    colorMaps: MW.colorMapRecords?.(false) ?? [],
     nextColorMap: MW.nextColorMap ?? 1,
   });
 }

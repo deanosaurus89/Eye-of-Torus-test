@@ -131,7 +131,7 @@ MW.ANCHOR_N = { Punkt: 1, Linie: 2, Ebene: 3, Kreis: 3, Kugel: 4, Zylinder: 4, K
 MW.$ = (<T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T);
 
 MW.engine = new Engine();
-MW.engine.onProgress = (label) => progressUpdate({ label });
+MW.engine.onProgress = (label, frac) => progressUpdate({ label, frac });
 
 MW.viewer = new Viewer(MW.$('#scene'));
 MW.viewer.afterModel = () => MW.applyInterior();
@@ -846,7 +846,7 @@ document.querySelector('#btn-an-off')?.addEventListener('click', MW.analyzeOff);
 document.querySelector('#btn-cad-cmap')?.addEventListener('click', () => { void MW.createColorMap?.(); });
 document.querySelector('#btn-home-cmap')?.addEventListener('click', () => { void MW.createColorMap?.(); });
 document.querySelector<HTMLSelectElement>('#cm-mode')?.addEventListener('change', (e) => { MW.colorView.mode = (e.target as HTMLSelectElement).value === 'raw' ? 'raw' : 'average'; MW.renderScene(); });
-document.querySelector<HTMLInputElement>('#cm-radius')?.addEventListener('change', (e) => { const v = Number((e.target as HTMLInputElement).value); if (v > 0) { MW.colorView.radius = v; MW.saveViewPrefs?.(); MW.renderScene(); } });
+document.querySelector<HTMLInputElement>('#cm-radius')?.addEventListener('change', (e) => { const v = Number((e.target as HTMLInputElement).value); if (v > 0) { MW.colorView.radius = v; MW.saveViewPrefs?.(); void MW.ensureColorSmooth?.(); } });
 
 document.querySelector('#btn-an-whisk')?.addEventListener('click', () => { MW.state.an.whisk = !MW.state.an.whisk; MW.renderAll(); });
 

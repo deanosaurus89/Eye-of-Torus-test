@@ -9,6 +9,7 @@ import { autoFit, fitType, FitResult, GeomType, modelNormal, normalFilter, Norma
 import type { Vec3 } from './core/linalg';
 import { autoExtract, circleInPlane, curveFromPlaneAndWall, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane, fitOnAssignedPlane, mergeAuxWall } from './core/aux';
 import { computeNormals } from './core/mesh';
+import { averageDistancesAt } from './core/colormap';
 import { NurbsParams, boundaryLoop, evalSurface, fitFreeform } from './core/nurbs';
 import { buildBVH, compareToOriginal } from './core/polyedit';
 import { Vector3 } from 'three';
@@ -67,6 +68,7 @@ function setMesh(positions: Float32Array, indices: Uint32Array, remap: (Uint32Ar
 export type Req =
   | { op: 'load'; name: string; buffer: ArrayBuffer }
   | { op: 'loadRaw'; name: string; positions: Float32Array; indices: Uint32Array }
+  | { op: 'smoothDist'; positions: Float32Array; dist: Float32Array; radius: number }
   | { op: 'setMesh'; positions: Float32Array; indices: Uint32Array; remap: (Uint32Array | null)[]; chains?: number[][]; kinds?: string[] }
   | { op: 'curvesDetect'; opts?: DetectOptions & CleanOptions; layout?: LayoutOptions }
   | { op: 'curvePath'; verts: number[]; closed?: boolean }
@@ -151,12 +153,14 @@ function doFit(idx: Uint32Array, type: GeomType | 'auto'): { fit: FitResult; can
 self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
   const { id, req } = e.data;
   const t0 = performance.now();
-  const step = (label: string) => { (self as any).postMessage({ id, progress: label }); };
+  const step = (label: string, frac?: number) => { (self as any).postMessage({ id, progress: frac == null ? label : { label, frac } }); };
   try {
     let result: any, transfer: Transferable[] = [];
     if (req.op === 'load' || req.op === 'loadRaw') {
+      step('Reading the file', 0.05);
       if (req.op === 'load') { mesh = parseByName(req.name, req.buffer); const sc = (req as any).scale ?? 1; if (sc !== 1) { for (let i = 0; i < mesh.positions.length; i++) mesh.positions[i] *= sc; if (mesh.indices.length) computeNormals(mesh); } }
       else { mesh = { name: req.name, positions: req.positions, indices: req.indices }; if (mesh.indices.length) computeNormals(mesh); }
+      step('Preparing the mesh', 0.7);
       topo = mesh.indices.length ? new MeshTopology(mesh) : null;
       orig = { positions: mesh.positions.slice(), indices: mesh.indices.slice() }; origBVH = null; eg = null; ebvh = null;
       const b = bounds(mesh);
@@ -164,6 +168,10 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       const normals = mesh.vertexNormals ? mesh.vertexNormals.slice() : null;
       result = { name: mesh.name, positions, indices, normals, bounds: b, vertexCount: positions.length / 3, triCount: indices.length / 3 };
       transfer = [positions.buffer, indices.buffer, ...(normals ? [normals.buffer] : [])];
+    } else if (req.op === 'smoothDist') {
+      const dist = averageDistancesAt(req.positions, req.dist, req.radius, (frac) => step('Smoothing', frac));
+      result = { dist };
+      transfer = [dist.buffer];
     } else if (req.op === 'curvesDetect') {
       const { g, bvh } = curveCtx(); const cs = detectCurves(mesh!, req.opts ?? {}, g, bvh).map(slim);
       result = { curves: cs, layout: layoutOut(cs.map((c) => c.chain), req.layout) };

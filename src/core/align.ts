@@ -302,17 +302,34 @@ export function icpPointToPlane(src: Vec3[], tgt: { p: Vec3; n: Vec3 }[], opt: I
   let pose = start ? start.slice() : eye();
   let rms = 0, max = 0, used = 0;
   const locks = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz'].map((k) => !!opt.lock?.[k as 'tx']);
+  const cell = Math.max(opt.maxDist, 0.5);
+  const bins = new Map<number, number[]>();
+  const pack = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
+  tgt.forEach((t, i) => {
+    const k = pack(Math.floor(t.p[0] / cell), Math.floor(t.p[1] / cell), Math.floor(t.p[2] / cell));
+    const a = bins.get(k); if (a) a.push(i); else bins.set(k, [i]);
+  });
+  const nearest = (p: Vec3) => {
+    const ix = Math.floor(p[0] / cell), iy = Math.floor(p[1] / cell), iz = Math.floor(p[2] / cell);
+    let best = 1e18, q = tgt[0];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const bucket = bins.get(pack(ix + dx, iy + dy, iz + dz));
+      if (!bucket) continue;
+      for (const i of bucket) {
+        const t = tgt[i];
+        const d = (p[0] - t.p[0]) ** 2 + (p[1] - t.p[1]) ** 2 + (p[2] - t.p[2]) ** 2;
+        if (d < best) { best = d; q = t; }
+      }
+    }
+    return { best, q };
+  };
   for (let iter = 0; iter < (opt.iters ?? 15); iter++) {
     const AtA = Array.from({ length: 6 }, () => new Array<number>(6).fill(0));
     const Atb = new Array<number>(6).fill(0);
     let sse = 0, n = 0, mx = 0;
     for (const p0 of moving) {
       const p = transformPoint(pose, p0);
-      let best = 1e18, q = tgt[0];
-      for (const t of tgt) {
-        const d = (p[0] - t.p[0]) ** 2 + (p[1] - t.p[1]) ** 2 + (p[2] - t.p[2]) ** 2;
-        if (d < best) { best = d; q = t; }
-      }
+      const { best, q } = nearest(p);
       const dist = Math.sqrt(best);
       if (dist > opt.maxDist) continue;
       const nn = unit(q.n);

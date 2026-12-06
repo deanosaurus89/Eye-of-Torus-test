@@ -5,11 +5,16 @@ export class Engine {
   private w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private seq = 0;
   private pending = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
-  onProgress: (label: string) => void = () => {};
+  onProgress: (label: string, frac?: number) => void = () => {};
   private bind() {
     this.w.onmessage = (e) => {
       const p = this.pending.get(e.data.id); if (!p) return;
-      if (typeof e.data.progress === 'string') { this.onProgress(e.data.progress); return; }
+      if (e.data.progress != null && e.data.result === undefined && e.data.error == null) {
+        const prog = e.data.progress;
+        if (typeof prog === 'string') this.onProgress(prog);
+        else this.onProgress(prog.label ?? '', prog.frac);
+        return;
+      }
       this.pending.delete(e.data.id);
       e.data.error ? p.rej(new Error(e.data.error)) : p.res(e.data.result);
     };

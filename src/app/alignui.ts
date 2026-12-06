@@ -7,6 +7,7 @@ import { norm, sub } from '../core/linalg';
 import { cad, cadPickHit, cadRoot } from '../cadui';
 import { splitClose, splitHoldScan, splitOn, splitOpen, splitPick, splitScanMeshes, splitTags } from './splitscene';
 import { t as tt } from '../i18n';
+import { progressBegin, progressEnd, progressUpdate } from '../progress';
 import { mwApp } from './appapi';
 import { MW } from './mw';
 
@@ -175,6 +176,7 @@ async function storeAlign(name: string, delta: Mat4, kind: AlignRec['kind'], not
   MW.alignPose = rec.matrix.slice();
   MW.activeAlign = rec.id;
   MW.renderDialog();
+  MW.renderTable();
   await MW.recomputeColorMaps?.();
   MW.renderAll();
   MW.status(note);
@@ -361,26 +363,33 @@ MW.alignFromPairs = async function alignFromPairs(pairs: Pair[]) {
   await storeAlign(tt('N-point {0}', MW.nextAlign), delta, 'points', tt('N-point: {0} pairs, RMS {1} mm.', ready.length, rms.toFixed(3)));
 };
 
-function cloudOfMesh(): Vec3[] {
+function cloudOfMesh(want = 8000): Vec3[] {
   const live = MW.meshArrays();
   const n = live.positions.length / 3;
-  const step = Math.max(1, Math.floor(n / 800));
+  const step = Math.max(1, Math.floor(n / want));
   const out: Vec3[] = [];
   for (let i = 0; i < n; i += step) out.push([live.positions[3 * i], live.positions[3 * i + 1], live.positions[3 * i + 2]]);
   return out;
 }
 
-function cloudOfCad(): { p: Vec3; n: Vec3 }[] {
-  const out: { p: Vec3; n: Vec3 }[] = [];
+function cloudOfCad(want = 12000): { p: Vec3; n: Vec3 }[] {
+  let trisAll = 0;
+  const faces: { p: Float32Array; ix: Uint32Array; tris: number }[] = [];
   for (const f of cad.faces) {
     if (f.dropped) continue;
     const tess = f.res?.tess ?? f.tess;
     const p = tess?.positions as Float32Array | undefined;
     const ix = tess?.indices as Uint32Array | undefined;
-    if (!p || !ix) continue;
+    if (!p || !ix?.length) continue;
     const tris = ix.length / 3;
-    const step = Math.max(1, Math.floor(tris / 500));
-    for (let t = 0; t < tris; t += step) {
+    faces.push({ p, ix, tris });
+    trisAll += tris;
+  }
+  const stepAll = Math.max(1, Math.floor(trisAll / want));
+  const out: { p: Vec3; n: Vec3 }[] = [];
+  for (const f of faces) {
+    for (let t = 0; t < f.tris; t += stepAll) {
+      const ix = f.ix, p = f.p;
       const a = ix[3 * t], b = ix[3 * t + 1], c = ix[3 * t + 2];
       const pa: Vec3 = [p[3 * a], p[3 * a + 1], p[3 * a + 2]];
       const pb: Vec3 = [p[3 * b], p[3 * b + 1], p[3 * b + 2]];
@@ -408,12 +417,24 @@ MW.runIcp = async function runIcp() {
   for (const k of Object.keys(m.lock) as (keyof AlignMode['lock'])[]) if (m.lock[k]) lock[k] = true;
   let pose = eye();
   let last: { matrix: number[]; rms: number; max: number; n: number } = { matrix: pose, rms: 0, max: 0, n: 0 };
-  MW.status(tt('Best-fit running…'));
-  for (let i = 0; i < m.iters; i++) {
-    last = icpPointToPlane(src, tgt, { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose);
-    pose = last.matrix;
-    if (i % 2 === 1) await new Promise((r) => setTimeout(r, 0));
-  }
+  MW.jobCancel = false;
+  progressBegin(tt('Best fit'));
+  try {
+    const passes = Math.max(1, m.iters);
+    for (let i = 0; i < passes; i++) {
+      if (MW.jobCancel) return;
+      last = icpPointToPlane(src, tgt, { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose);
+      pose = last.matrix;
+      progressUpdate({ label: tt('Best fit'), frac: (i + 1) / (passes + 1), step: i + 1, steps: passes + 1 });
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    if (!MW.jobCancel) {
+      progressUpdate({ label: tt('Best fit, refine'), frac: 0.9, step: passes + 1, steps: passes + 1 });
+      last = icpPointToPlane(cloudOfMesh(20000), cloudOfCad(20000), { maxDist: m.maxDist, iters: 3, lock, step: 1 }, pose);
+      pose = last.matrix;
+    }
+  } finally { progressEnd(); }
+  if (MW.jobCancel) { MW.status(tt('Cancelled.')); return; }
   const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} points.', last.rms.toFixed(3), last.max.toFixed(3), last.n);
   await storeAlign(tt('Best-fit {0}', MW.nextAlign), pose, 'icp', note);
 };
@@ -424,10 +445,15 @@ MW.runPca = async function runPca() {
   const src = cloudOfMesh();
   const dst = cloudOfCad();
   if (src.length < 10 || dst.length < 10) { MW.toast(tt('Need a mesh and a CAD model.')); return; }
+  MW.jobCancel = false;
+  progressBegin(tt('Auto pre-alignment'));
   MW.status(tt('Auto pre-alignment…'));
   await new Promise((r) => setTimeout(r, 0));
-  const fit = autoPrealign(src, dst);
-  await storeAlign(tt('Auto {0}', MW.nextAlign), fit.matrix, 'pca', tt('Auto pre-alignment: RMS {0} mm, {1} points.', fit.rms.toFixed(3), fit.n));
+  try {
+    const fit = autoPrealign(src, dst);
+    if (MW.jobCancel) { MW.status(tt('Cancelled.')); return; }
+    await storeAlign(tt('Auto {0}', MW.nextAlign), fit.matrix, 'pca', tt('Auto pre-alignment: RMS {0} mm, {1} points.', fit.rms.toFixed(3), fit.n));
+  } finally { progressEnd(); }
 };
 
 function elOf(fit: any, role: 'pri' | 'sec' | 'ter'): FrameEl | null {

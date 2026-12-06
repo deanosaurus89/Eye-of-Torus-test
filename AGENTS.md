@@ -49,6 +49,7 @@ After install, from the repository root:
 | `node e2e/interior-check.mjs` | Prints `interior: OK`. |
 | `node e2e/quickstart-scroll.mjs` | Prints `quickstart-scroll: OK`. |
 | `node e2e/model-lock.mjs` | Desktop and iPhone roundtrips identical, and the 0.27 project file loads identically. The only baseline difference is the known cone: control 13 measured `61.921458` against `61.92190267`, feature 7 fit fields, `n` `1977` against `1963`. Do not pass `--baseline`. Needs `dist/` and `beispielteil.stl.gz`. |
+| `BENCH=1 npx vitest run tests/bench-large.test.ts --disableConsoleIntercept` | Times STL import, colour smoothing, best fit and shell join. `BENCH_STL` and `BENCH_STEP` point at local files. `BENCH_TRIS` sets the generated STL size (default 1,000,000). Generated files stay in `/tmp` and are not committed. |
 
 `tests/fixtures/step/mini.stp` is a tiny tracked STEP box used by the CAD check. `beispielteil.stl.gz`, `multifeature.stl.gz` and `inseldemo.stl.gz` are tracked under `tests/fixtures/samples/` for tests only. Load sample and `public/samples` stay the form demo. `pruefplatte.stl.gz`, `freiform.stl.gz` and `flansch.stl.gz` stay gitignored in that folder. The browser checks look in `tests/fixtures/samples/`, then under `public/samples/`. Vitest skips a case when its mesh is absent, and the browser checks print a skip line and exit 0. Martin's private scans stay in `tests/fixtures/real/` and `private-testdata/`, which are gitignored. Do not add those private scans, or any reduced copy of them.
 

@@ -352,6 +352,13 @@ export function pointsNearNominal(nominal: FitResult, pts: Vec3[], maxDist: numb
   return pts.filter((p) => distanceToNominal(nominal, p) <= maxDist);
 }
 
+/** Measured radius is implausible when it leaves the nominal by more than 0.5 mm and 15 %. */
+export function radiusGap(nominalR: number | undefined, measuredR: number | undefined): number | null {
+  if (!(nominalR != null && nominalR > 0) || !(measuredR != null && measuredR > 0)) return null;
+  const d = Math.abs(measuredR - nominalR);
+  return d > Math.max(0.5, 0.15 * nominalR) ? d : null;
+}
+
 /** A circle or slot from CAD is a hole unless the nominal says it is a pin. A line is a pin (outer). */
 export function defaultOrient(type: string): 'inner' | 'outer' {
   return type === 'Kreis' || type === 'Langloch' ? 'inner' : 'outer';

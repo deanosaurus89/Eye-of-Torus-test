@@ -92,14 +92,20 @@ MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: nu
   const face = cad.faces[faceId];
   const own = face ? MW.faceLoopsOf(face) : undefined;
   if (!face || MW.shellHalf || !nominalHighlightsFace(fit.type)) return { ids: [faceId], fit, loops: own };
+  const t0 = performance.now();
   const packed = cad.faces.filter((f) => !f.dropped).map((f) => ({ id: f.id, geom: f.geom ?? null, samples: shellSamples(f) }));
-  const ids = sameSurfaceIds(packed, faceId, fit, false);
+  const ids = sameSurfaceIds(packed, faceId, fit, false, 200);
+  if (performance.now() - t0 > 200) return { ids: [faceId], fit, loops: own };
   let loops: Vec3[][] = [];
   let joined = fit;
+  let verts = 0;
   for (const id of ids) {
+    if (performance.now() - t0 > 250 || verts > 4000) return { ids, fit: { ...joined, closedSolid: ids.length > 1 }, loops: loops.length ? loops : own };
     const other = cad.faces[id];
     if (!other) continue;
-    loops = joinLoops(loops, MW.faceLoopsOf(other));
+    const part = MW.faceLoopsOf(other);
+    verts += part.reduce((s, L) => s + L.length, 0);
+    loops = joinLoops(loops, part);
     const analytic = other.geom && other.geom.type !== 'NURBS' ? other.geom : fitAsAnalytic(joined);
     if (id !== faceId && analytic) joined = joinedFit(joined, analytic, loops);
   }

@@ -145,28 +145,68 @@ function normalsCoherent(fit: FitResult, pts: Vec3[], nrm?: Vec3[]): boolean {
   return n < 4 || Math.max(pos, neg) / n >= 0.7;
 }
 
-/** Faces of one cylinder, cone, sphere or torus. A click includes every adjacent face of that surface, sewn or not. */
-export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResult, half = false): number[] {
+function aabbOf(pts: Vec3[]) {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const p of pts) {
+    if (p[0] < x0) x0 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[2] < z0) z0 = p[2];
+    if (p[0] > x1) x1 = p[0]; if (p[1] > y1) y1 = p[1]; if (p[2] > z1) z1 = p[2];
+  }
+  return { x0, y0, z0, x1, y1, z1 };
+}
+
+/**
+ * Faces of one cylinder, cone, sphere or torus. A click includes every adjacent face of that surface, sewn or not.
+ * `budgetMs` stops the search and returns the faces already accepted, so a part with thousands of faces cannot hang the click.
+ */
+export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResult, half = false, budgetMs = 200): number[] {
   const ids = [seed];
   if (half) return ids;
   if (fit.type !== 'Zylinder' && fit.type !== 'Kegel' && fit.type !== 'Kugel' && fit.type !== 'Torus') return ids;
   const tol = Math.max(4, 0.15 * (fit.radius || 8));
+  const cell = Math.max(tol * 2, 1);
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const meta = faces.map((f) => {
+    const samples = faceSamples(f);
+    return { f, samples, box: aabbOf(samples) };
+  });
+  const bins = new Map<number, number[]>();
+  const pack = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
+  const cover = (box: ReturnType<typeof aabbOf>, pad: number, visit: (k: number) => void) => {
+    const x0 = Math.floor((box.x0 - pad) / cell), x1 = Math.floor((box.x1 + pad) / cell);
+    const y0 = Math.floor((box.y0 - pad) / cell), y1 = Math.floor((box.y1 + pad) / cell);
+    const z0 = Math.floor((box.z0 - pad) / cell), z1 = Math.floor((box.z1 + pad) / cell);
+    let n = 0;
+    for (let ix = x0; ix <= x1 && n < 64; ix++) for (let iy = y0; iy <= y1 && n < 64; iy++) for (let iz = z0; iz <= z1 && n < 64; iz++) { visit(pack(ix, iy, iz)); n++; }
+  };
+  const big: number[] = [];
+  meta.forEach((m, i) => {
+    const nx = Math.floor((m.box.x1) / cell) - Math.floor(m.box.x0 / cell) + 1;
+    const ny = Math.floor((m.box.y1) / cell) - Math.floor(m.box.y0 / cell) + 1;
+    const nz = Math.floor((m.box.z1) / cell) - Math.floor(m.box.z0 / cell) + 1;
+    if (nx * ny * nz > 64) { big.push(i); return; }
+    cover(m.box, 0, (k) => { const a = bins.get(k); if (a) a.push(i); else bins.set(k, [i]); });
+  });
+  const byId = new Map(meta.map((m) => [m.f.id, m]));
   const used = new Set<number>([seed]);
   const q = [seed];
   let hint = fit;
   while (q.length) {
+    if ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0 > budgetMs) break;
     const id = q.pop()!;
-    const a = faces.find((f) => f.id === id);
+    const a = byId.get(id);
     if (!a) continue;
-    for (const f of faces) {
+    const cand = new Set<number>(big);
+    cover(a.box, tol, (k) => { const hit = bins.get(k); if (hit) for (const i of hit) cand.add(i); });
+    for (const i of cand) {
+      const f = meta[i].f;
       if (used.has(f.id)) continue;
-      if (!facesAdjacent(a, f, tol)) continue;
-      const samples = faceSamples(f);
+      if (!facesAdjacent(a.f, f, tol)) continue;
+      const samples = meta[i].samples;
       const named = !!(f.geom && canJoin(hint, f.geom, tol));
       const cloud = pointsOnShell(hint, samples, 0.5);
       if (!named && !cloud) {
-        const joint = jointShell(hint.type, hint, faceSamples(a), samples);
-        if (!joint || !normalsCoherent(joint, samples, f.normals) || !normalsCoherent(joint, faceSamples(a), a.normals)) continue;
+        const joint = jointShell(hint.type, hint, a.samples, samples);
+        if (!joint || !normalsCoherent(joint, samples, f.normals) || !normalsCoherent(joint, a.samples, a.f.normals)) continue;
         hint = { ...hint, normal: joint.normal, center: joint.center, radius: joint.radius, apex: joint.apex, halfAngle: joint.halfAngle };
       }
       used.add(f.id); ids.push(f.id); q.push(f.id);

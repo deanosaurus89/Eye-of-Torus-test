@@ -7,6 +7,12 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.87', date: '2026-12-06', items: [
+    'Large models stay on the full scan. Colour smoothing uses a number grid, runs once per map and alignment, and is cached so a redraw does not smooth again. A long smooth runs in the worker, with a progress bar and Cancel.',
+    'Best fit samples the scan and the CAD model, finds neighbours in a grid, then refines. Import, best fit, colour map and shell preview show the progress bar when they can take more than a moment.',
+    'Clicking a cylinder, cone, sphere or torus stops searching neighbouring faces after a short budget and falls back to the face you clicked, so a part with thousands of faces does not hang.',
+    'A circle that the angle test misses is searched again by distance. If the measured radius leaves the nominal, the toast says by how much. Undo no longer base64-encodes the colour-map distances.',
+  ] },
   { version: '2026.0.86', date: '2026-12-04', items: [
     'Reference, Data, Alignments, Color maps, Features and Coordinate Systems share one indent and one eye column. A color map eye shows or hides that map. Nominal and measured sit one level under the feature. Double-click the feature name to open Properties.',
     'Switching alignment keeps the current color map on the scan until the new distances are ready, then swaps. The CAD triangle index stays cached and is not rebuilt from the model.',

@@ -31,6 +31,7 @@ MW.busy = async function busy<T>(p: Promise<T>, label = tt('Computing …')): Pr
 }
 /** Stop the worker and put the mesh back so the next click works. */
 MW.cancelCompute = async function cancelCompute() {
+  MW.jobCancel = true;
   MW.engine.cancel();
   progressEnd();
   const g = MW.viewer.model?.geometry;

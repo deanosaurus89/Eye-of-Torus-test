@@ -120,7 +120,7 @@ MW.openOptions = function openOptions() {
   el.querySelector<HTMLInputElement>('#od-cad-on')!.onchange = (e) => MW.setCadTrans((e.target as HTMLInputElement).checked);
   MW.bindInterior(el);
   el.querySelector<HTMLInputElement>('#od-sdist')!.onchange = (e) => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v) && v > 0) { setSearchDistDefault(Math.min(20, Math.max(0.01, v))); MW.saveViewPrefs(); } };
-  el.querySelector<HTMLInputElement>('#od-cm-radius')!.onchange = (e) => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v) && v > 0) { MW.colorView.radius = Math.min(50, Math.max(0.1, v)); const field = document.querySelector<HTMLInputElement>('#cm-radius'); if (field) field.value = String(MW.colorView.radius); MW.saveViewPrefs(); MW.renderScene(); } };
+  el.querySelector<HTMLInputElement>('#od-cm-radius')!.onchange = (e) => { const v = Number((e.target as HTMLInputElement).value); if (isFinite(v) && v > 0) { MW.colorView.radius = Math.min(50, Math.max(0.1, v)); const field = document.querySelector<HTMLInputElement>('#cm-radius'); if (field) field.value = String(MW.colorView.radius); MW.saveViewPrefs(); void MW.ensureColorSmooth?.(); } };
   el.querySelector<HTMLInputElement>('#od-fb')!.onchange = (e) => { try { localStorage.setItem('mw3d-fb-layout', (e.target as HTMLInputElement).checked ? 'classic' : 'compact'); } catch { /* */ } MW.renderAll(); };
   el.querySelector<HTMLInputElement>('#od-tol')!.onchange = (e) => { MW.prefs.tolTables = (e.target as HTMLInputElement).checked; MW.saveViewPrefs(); MW.syncPrefsUI(); MW.renderAll(); };
   el.querySelector<HTMLButtonElement>('[data-ok]')!.onclick = () => el.remove();
