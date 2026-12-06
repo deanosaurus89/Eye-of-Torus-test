@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { averageDistances, averageDistancesAt } from '../src/core/colormap';
-import { radiusGap } from '../src/core/cadnominal';
+import { curvePointOk, radiusGap, sizedSearchDist } from '../src/core/cadnominal';
 import { weld } from '../src/core/mesh';
 import { sameSurfaceIds } from '../src/core/cadjoin';
 import { icpPointToPlane } from '../src/core/align';
@@ -19,10 +19,22 @@ describe('2026.0.87 large-model paths', () => {
     expect(b[0]).toBeCloseTo(a[0], 5);
   });
 
-  it('warns when a circle radius leaves the nominal', () => {
+  it('warns when a fitted radius leaves the nominal', () => {
     expect(radiusGap(6.02, 8.11)).toBeGreaterThan(0.5);
+    expect(radiusGap(0.3, 1.04)).toBeGreaterThan(0.3);
+    expect(radiusGap(8.5, 9.15)).toBeGreaterThan(0.5);
     expect(radiusGap(6.02, 6.1)).toBeNull();
-    expect(radiusGap(undefined, 4)).toBeNull();
+    expect(sizedSearchDist(0.3, 2)).toBeLessThan(0.6);
+    expect(sizedSearchDist(31, 2)).toBeLessThanOrEqual(2);
+    expect(sizedSearchDist(31, 2)).toBeGreaterThan(1);
+  });
+
+  it('keeps a point on a narrow arc when the normal faces the other way', () => {
+    const circle: FitResult = { type: 'Kreis', center: [0, 0, 0], normal: [0, 0, 1], radius: 31, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 8 };
+    const onArc: [number, number, number] = [31, 0, 0.2];
+    const opt = { maxDist: 2, band: 2, ring: 2, maxAngleDeg: 35, orient: 'inner' as const };
+    expect(curvePointOk(circle, onArc, [1, 0, 0], opt)).toBe(false);
+    expect(curvePointOk(circle, onArc, [1, 0, 0], { ...opt, ignoreSide: true })).toBe(true);
   });
 
   it('welds a repeated vertex without string keys', () => {

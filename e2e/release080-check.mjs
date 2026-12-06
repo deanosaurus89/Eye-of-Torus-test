@@ -82,21 +82,24 @@ try {
   await solve.click();
   await page.waitForFunction(() => window.__app.activeAlign !== 0 && window.__app.alignments.length >= 1, null, { timeout: 20000 });
   const moved = await page.evaluate((before) => {
-    const g = window.__app.viewer.model.geometry.getAttribute('position').array;
+    const A = window.__app;
+    const g = A.viewer.model.geometry.getAttribute('position').array;
+    const m = A.alignPoseCopy?.() || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const x = m[0] * g[0] + m[4] * g[1] + m[8] * g[2] + m[12];
     const note = document.querySelector('#dialog .align-rms')?.textContent || '';
-    return { x: g[0], dx: g[0] - before[0], note, active: window.__app.activeAlign };
+    return { x, dx: x - before[0], note, active: A.activeAlign };
   }, placed.before);
   if (Math.abs(moved.dx - 5) > 0.2) fail('Solve did not move the mesh ' + JSON.stringify(moved));
   if (!/RMS/.test(moved.note)) fail('Solve did not show the RMS ' + moved.note);
 
-  const beforeFit = await page.evaluate(() => window.__app.viewer.model.geometry.getAttribute('position').array[0]);
+  const beforeFit = await page.evaluate(() => { const A = window.__app; const g = A.viewer.model.geometry.getAttribute('position').array; const m = A.alignPoseCopy(); return m[0] * g[0] + m[4] * g[1] + m[8] * g[2] + m[12]; });
   await page.click('#dialog [data-pre="auto"]');
   await page.waitForFunction((n) => window.__app.alignments.length > n, 1, { timeout: 30000 });
   await page.click('#dialog [data-icp]');
   await page.waitForFunction(() => /Best-fit|RMS/.test(document.querySelector('#dialog .align-rms')?.textContent || ''), null, { timeout: 30000 });
   await page.click('#dialog [data-orig]');
   await page.waitForFunction(() => window.__app.activeAlign === 0);
-  const back = await page.evaluate(() => window.__app.viewer.model.geometry.getAttribute('position').array[0]);
+  const back = await page.evaluate(() => { const A = window.__app; const g = A.viewer.model.geometry.getAttribute('position').array; const m = A.alignPoseCopy(); return m[0] * g[0] + m[4] * g[1] + m[8] * g[2] + m[12]; });
   if (Math.abs(back - placed.before[0]) > 0.3) fail('Original did not restore the scan ' + back + ' vs ' + placed.before[0]);
   await page.evaluate(() => document.querySelector('#q-undo').click());
   await page.waitForFunction(() => window.__app.activeAlign !== 0);

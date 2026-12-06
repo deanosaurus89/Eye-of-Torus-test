@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { NurbsInfo, evalCurve, evalSurface, insideTrim, tessellate } from './core/nurbs';
 import { TumbleControls } from './ui/tumblecontrols';
-import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh';
+import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree, MeshBVH } from 'three-mesh-bvh';
 import type { FitResult } from './core/fit';
 import { AxisAnalysis, axisColorScale, displayPoint, nominalFoot } from './core/axisan';
 import type { SearchRegion } from './core/reextract';
@@ -32,6 +32,7 @@ export class Viewer {
   camera: THREE.PerspectiveCamera;
   controls: TumbleControls;
   model: THREE.Mesh | THREE.Points | null = null;
+  private bvhGen = 0;
   colors: Float32Array | null = null;
   prims = new THREE.Group();
   /** Mesh vertices drawn as points (used / preview / brush). Not triangle colours. */
@@ -134,8 +135,22 @@ export class Viewer {
     if (indices.length) {
       geo.setIndex(new THREE.BufferAttribute(indices, 1));
       if (normals) geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3)); else geo.computeVertexNormals();
-      (geo as any).computeBoundsTree({ indirect: true }); // indirect: Dreiecksreihenfolge bleibt erhalten (Index = Worker-Index)
       this.model = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide }));
+      const nt = indices.length / 3;
+      const buildTree = () => { try { (geo as any).computeBoundsTree({ indirect: true }); } catch { /* picking waits until the tree exists */ } };
+      if (nt > 400000 && typeof Worker !== 'undefined') {
+        const gen = ++this.bvhGen;
+        const w = new Worker(new URL('./bvhworker.ts', import.meta.url), { type: 'module' });
+        const pos = (geo.getAttribute('position').array as Float32Array).slice();
+        const ix = new Uint32Array(geo.getIndex()!.array);
+        w.onmessage = (e: MessageEvent) => {
+          w.terminate();
+          if (gen !== this.bvhGen || this.model?.geometry !== geo || e.data?.error || !e.data?.data) return;
+          try { (geo as { boundsTree?: unknown }).boundsTree = MeshBVH.deserialize(e.data.data, geo, { setIndex: false }); }
+          catch { /* picking waits until the tree exists */ }
+        };
+        w.postMessage({ gen, positions: pos, indices: ix }, [pos.buffer, ix.buffer]);
+      } else buildTree();
     } else {
       this.model = new THREE.Points(geo, new THREE.PointsMaterial({ vertexColors: true, size: 2, sizeAttenuation: false }));
     }
@@ -254,7 +269,8 @@ export class Viewer {
   private firstVisibleHit(): THREE.Intersection | null {
     if (!this.model) return null;
     (this.ray as any).firstHitOnly = false;
-    const hits = this.ray.intersectObject(this.model, false);
+    let hits: THREE.Intersection[] = [];
+    try { hits = this.ray.intersectObject(this.model, false); } catch { return null; }
     const d = this.ray.ray.direction;
     const rd: Vec3 = [d.x, d.y, d.z];
     for (const h of hits) {

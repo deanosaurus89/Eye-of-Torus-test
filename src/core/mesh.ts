@@ -8,36 +8,53 @@ export interface MeshData {
   faceAreas?: Float32Array;
 }
 
-/** Merge duplicate vertices on a grid. The key is a number, not a string, so a multi-million triangle STL does not allocate one string per corner. */
+/** Merge duplicate vertices on a grid. Open addressing, integer keys, no per-vertex string or Map entry. */
 export function weld(tri: Float32Array, tol = 1e-5): { positions: Float32Array; indices: Uint32Array } {
   const n = tri.length / 3;
   const inv = 1 / tol;
   const idx = new Uint32Array(n);
-  const pos: number[] = [];
-  const qxA: number[] = [];
-  const qyA: number[] = [];
-  const qzA: number[] = [];
-  const next: number[] = [];
-  const heads = new Map<number, number>();
   const hash = (x: number, y: number, z: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) >>> 0;
+  let cap = 1024;
+  while (cap < Math.max(16, n / 3)) cap <<= 1;
+  let mask = cap - 1;
+  let qxA = new Int32Array(cap);
+  let qyA = new Int32Array(cap);
+  let qzA = new Int32Array(cap);
+  let idA = new Int32Array(cap);
+  let used = new Uint8Array(cap);
+  const pos = new Float32Array(n * 3);
+  let nv = 0;
+  const rehash = () => {
+    const ncap = cap << 1;
+    const nmask = ncap - 1;
+    const nqx = new Int32Array(ncap), nqy = new Int32Array(ncap), nqz = new Int32Array(ncap), nid = new Int32Array(ncap), nu = new Uint8Array(ncap);
+    for (let i = 0; i < cap; i++) {
+      if (!used[i]) continue;
+      let at = hash(qxA[i], qyA[i], qzA[i]) & nmask;
+      while (nu[at]) at = (at + 1) & nmask;
+      nu[at] = 1; nqx[at] = qxA[i]; nqy[at] = qyA[i]; nqz[at] = qzA[i]; nid[at] = idA[i];
+    }
+    cap = ncap; mask = nmask; qxA = nqx; qyA = nqy; qzA = nqz; idA = nid; used = nu;
+  };
   for (let i = 0; i < n; i++) {
     const x = tri[3 * i], y = tri[3 * i + 1], z = tri[3 * i + 2];
     const qx = Math.round(x * inv), qy = Math.round(y * inv), qz = Math.round(z * inv);
-    const h = hash(qx, qy, qz);
+    if (nv + 1 > cap * 0.65) rehash();
+    let at = hash(qx, qy, qz) & mask;
     let id = -1;
-    for (let at = heads.get(h) ?? -1; at >= 0; at = next[at]) {
-      if (qxA[at] === qx && qyA[at] === qy && qzA[at] === qz) { id = at; break; }
+    while (used[at]) {
+      if (qxA[at] === qx && qyA[at] === qy && qzA[at] === qz) { id = idA[at]; break; }
+      at = (at + 1) & mask;
     }
     if (id < 0) {
-      id = pos.length / 3;
-      qxA.push(qx); qyA.push(qy); qzA.push(qz);
-      next.push(heads.get(h) ?? -1);
-      heads.set(h, id);
-      pos.push(x, y, z);
+      id = nv;
+      used[at] = 1; qxA[at] = qx; qyA[at] = qy; qzA[at] = qz; idA[at] = id;
+      pos[3 * nv] = x; pos[3 * nv + 1] = y; pos[3 * nv + 2] = z;
+      nv++;
     }
     idx[i] = id;
   }
-  return { positions: new Float32Array(pos), indices: idx };
+  return { positions: pos.slice(0, nv * 3), indices: idx };
 }
 
 export function computeNormals(m: MeshData): void {

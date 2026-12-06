@@ -27,6 +27,7 @@ import { keepFirstDistanceControls, keepFirstAngleControls,
 import { idbGet, idbSet, packIndices, readProject, unpackIndex, writeProject } from '../project';
 
 
+import { invertRigid, transformPoint } from '../core/align';
 import { MW } from './mw';
 
 
@@ -43,6 +44,7 @@ MW.projectJSON = function projectJSON() {
       curves: MW.state.curves, nextCurve: MW.state.nextCurve, showLayout: MW.state.showLayout,
       csys: MW.state.csys, activeCs: MW.state.activeCs, nextCs: MW.state.nextCs, showCs: MW.state.showCs,
       alignments: MW.alignments ?? [], activeAlign: MW.activeAlign ?? 0, alignPose: MW.alignPose, nextAlign: MW.nextAlign ?? 1,
+      meshLocal: true,
       colorMaps: MW.colorMapRecords?.(true) ?? [], nextColorMap: MW.nextColorMap ?? 1,
     },
   };
@@ -54,14 +56,36 @@ MW.featureIndexBlob = function featureIndexBlob() {
   return packIndices(o);
 }
 
-MW.meshArrays = function meshArrays() {
+MW.localMesh = function localMesh() {
   const g = MW.viewer.model!.geometry;
   return { positions: g.getAttribute('position').array as Float32Array, indices: (g.index?.array ?? new Uint32Array(0)) as Uint32Array };
 }
 
+/** World positions. A rigid alignment is the model matrix, so the buffer stays in import coordinates. */
+MW.meshArrays = function meshArrays() {
+  const g = MW.viewer.model!.geometry;
+  const local = g.getAttribute('position').array as Float32Array;
+  const indices = (g.index?.array ?? new Uint32Array(0)) as Uint32Array;
+  const pose = MW.alignPose as number[] | undefined;
+  const moved = pose && pose.length === 16 && (Math.abs(pose[0] - 1) > 1e-12 || Math.abs(pose[5] - 1) > 1e-12 || Math.abs(pose[10] - 1) > 1e-12 || Math.abs(pose[12]) > 1e-12 || Math.abs(pose[13]) > 1e-12 || Math.abs(pose[14]) > 1e-12);
+  if (!moved) return { positions: local, indices };
+  if (MW.worldCache && MW.worldCachePose === pose) return { positions: MW.worldCache as Float32Array, indices };
+  const out = new Float32Array(local.length);
+  const m = pose!;
+  for (let i = 0; i < local.length; i += 3) {
+    const x = local[i], y = local[i + 1], z = local[i + 2];
+    out[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
+    out[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+    out[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+  }
+  MW.worldCache = out;
+  MW.worldCachePose = pose;
+  return { positions: out, indices };
+}
+
 MW.saveProject = async function saveProject() {
   if (!MW.state.data) { MW.toast('No project to save.'); return; }
-  const bin = writeProject(MW.projectJSON(), MW.meshArrays(), MW.featureIndexBlob());
+  const bin = writeProject(MW.projectJSON(), MW.localMesh(), MW.featureIndexBlob());
   const name = MW.state.data.name.replace(/\.[^.]+$/, '') + '.mw3d';
   const file = new File([bin as BlobPart], name, { type: 'application/octet-stream' });
   const nav = navigator as any;
@@ -94,7 +118,20 @@ MW.applyProject = async function applyProject(json: any, mesh: { positions: Floa
   MW.restoring = true;
   try {
     const meshName = safeName(json.mesh?.name, 'mesh');
-    const r = await MW.busy(MW.engine.call<any>({ op: 'loadRaw', name: meshName, positions: mesh.positions.slice(), indices: mesh.indices.slice() }));
+    const st0 = json.state ?? {};
+    const storedPose = Array.isArray(st0.alignPose) && st0.alignPose.length === 16 ? st0.alignPose as number[] : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const poseMoved = Math.abs(storedPose[0] - 1) > 1e-12 || Math.abs(storedPose[5] - 1) > 1e-12 || Math.abs(storedPose[10] - 1) > 1e-12 || Math.abs(storedPose[12]) > 1e-12 || Math.abs(storedPose[13]) > 1e-12 || Math.abs(storedPose[14]) > 1e-12;
+    let positions = mesh.positions;
+    if (!st0.meshLocal && poseMoved) {
+      const inv = invertRigid(storedPose);
+      const local = new Float32Array(positions.length);
+      for (let i = 0; i < positions.length; i += 3) {
+        const p = transformPoint(inv, [positions[i], positions[i + 1], positions[i + 2]]);
+        local[i] = p[0]; local[i + 1] = p[1]; local[i + 2] = p[2];
+      }
+      positions = local;
+    }
+    const r = await MW.busy(MW.engine.call<any>({ op: 'loadRaw', name: meshName, positions: positions.slice(), indices: mesh.indices.slice() }));
     MW.viewer.setModel(r.positions, r.indices, r.normals); MW.peReset();
     const st = json.state;
     MW.state.data = { name: safeName(r.name, meshName), vertexCount: r.vertexCount, triCount: r.triCount, diag: r.bounds.diag };
@@ -134,6 +171,8 @@ MW.applyProject = async function applyProject(json: any, mesh: { positions: Floa
     MW.state.sel = []; MW.state.mode = null; MW.state.preview = null; MW.state.openReport = null; MW.ptsCache.clear();
     MW.$('#projname').textContent = r.name; MW.$('#stats').textContent = `${r.vertexCount.toLocaleString('en-US')} points · ${r.triCount.toLocaleString('en-US')} triangles`;
     MW.loadCount++; await MW.storeMeshForAutosave(r.name); MW.$('#restore-bar').classList.add('hidden');
+    MW.applyAlignMatrix?.();
+    void MW.engine.call({ op: 'poseMesh', matrix: (MW.alignPose as number[]).slice() }).catch(() => { /* no scan in the worker */ });
     MW.renderAll();
     if (st.camera) MW.viewer.setCamera(st.camera);
   } finally { MW.restoring = false; }
@@ -152,7 +191,7 @@ MW.openProjectFile = async function openProjectFile(buf: ArrayBuffer, name: stri
 MW.storeMeshForAutosave = async function storeMeshForAutosave(name: string) {
   if (!MW.viewer.model) return;
   MW.meshKey = name + ':' + Date.now();
-  try { const m = MW.meshArrays(); await idbSet('mesh', { key: MW.meshKey, name, positions: m.positions, indices: m.indices }); } catch (e) { console.warn('Autosave (mesh) not possible', e); }
+  try { const m = MW.localMesh(); await idbSet('mesh', { key: MW.meshKey, name, positions: m.positions, indices: m.indices }); } catch (e) { console.warn('Autosave (mesh) not possible', e); }
 }
 
 MW.scheduleAutosave = function scheduleAutosave() {

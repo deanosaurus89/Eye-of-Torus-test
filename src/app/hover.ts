@@ -77,6 +77,9 @@ MW.faceLoopsOf = function faceLoopsOf(face: { geom?: { loops?: Vec3[][] } | null
   // Exact CAD wires when they match the face. An untrimmed surface rectangle is replaced
   // by the mesh outline so the patch cannot grow past the face.
   const tess = face.res?.tess ?? face.tess;
+  // A face with tens of thousands of triangles does not walk its boundary here. That walk
+  // is what made a cylinder click take several seconds on a dense display mesh.
+  if (tess?.indices && tess.indices.length > 30000) return trimLoops(face.geom?.loops);
   return wiresForFace(trimLoops(face.geom?.loops), tess?.positions, tess?.indices);
 }
 

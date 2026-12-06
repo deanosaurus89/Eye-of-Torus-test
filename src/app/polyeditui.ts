@@ -21,7 +21,7 @@ import { MW } from './mw';
 
 MW.peReset = function peReset() { MW.pe.undo = []; MW.pe.edits = []; MW.pe.changed = false; MW.pe.dev = null; MW.pe.devStats = null; MW.pe.cmp = false; MW.pe.origTris = 0; MW.pe.live = ''; }
 
-MW.curMesh = function curMesh() { const m = MW.meshArrays(); return { positions: m.positions.slice(), indices: m.indices.slice() }; }
+MW.curMesh = function curMesh() { const m = MW.localMesh(); return { positions: m.positions.slice(), indices: m.indices.slice() }; }
 
 MW.peExit = function peExit() { if (MW.pe.running) MW.polyEngine.cancel(); MW.pe.tool = null; MW.peClearSel(); MW.curveDraft = []; MW.viewer.showCursor(null, 1); if (MW.isPhone()) MW.togglePanel('dialog', false); MW.renderAll(); }
 

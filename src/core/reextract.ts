@@ -168,7 +168,7 @@ export function inRegion(R: SearchRegion, q: Vec3): boolean {
   }
 }
 
-export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLike<number> | null, current: Uint32Array, p0: ReexParams, seedPts: Vec3[] = [], tris: ArrayLike<number> | null = null, auxPlane: FitResult | null = null): ReexResult {
+export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLike<number> | null, current: Uint32Array, p0: ReexParams, seedPts: Vec3[] = [], tris: ArrayLike<number> | null = null, auxPlane: FitResult | null = null, onProgress?: (frac: number) => void): ReexResult {
   // 0.32 fix: features with an aux plane (circle, slot, line) keep THEIR plane – the curve is fitted in it, never re-detected
   const inPl = auxPlane && (fit0.type === 'Kreis' || fit0.type === 'Langloch' || fit0.type === 'Linie') ? auxPlane : null;
   const fitT = (t: GeomType, Pp: Vec3[], Nn: Vec3[]): FitResult => !inPl ? fitType(t, Pp, Nn, false)
@@ -205,7 +205,11 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
   const ft = p.frozen && type === 'Ebene' ? frozenTester(p.frozen, p.maxDist, lateralOf(p) - (p.inset ?? 0), !!fset) : null; // exact frozen boundary (no raster)
   const cands: number[] = [];
   if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q)) cands.push(v); } cands.sort((a, b) => a - b); } // 0.35: frozen point set
-  else for (let v = 0; v < N; v++) { if (own && !own[v]) continue; const q = P3(pos, v); if ((ft ? ft(q) : inRegion(Rc, q)) && trimPass(p.trims, q)) cands.push(v); }
+  else for (let v = 0; v < N; v++) {
+    if (onProgress && v % 250000 === 0) onProgress(v / Math.max(N, 1));
+    if (own && !own[v]) continue; const q = P3(pos, v); if ((ft ? ft(q) : inRegion(Rc, q)) && trimPass(p.trims, q)) cands.push(v);
+  }
+  onProgress?.(1);
   let fit = fit0, idx = current, removed = 0, cand = 0, it = 0;
   for (it = 0; it < (p.iterations ?? 3); it++) {
     const sel: number[] = [];

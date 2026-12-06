@@ -1,7 +1,7 @@
 // Register „Nützliche Funktionen": CAD-Flächen (STEP/IGES) anzeigen, wählen, nicht-destruktiv beschneiden und exportieren.
 import { setActions } from './ctxpanel';
 import { esc } from './core/html';
-import { progressBegin, progressEnd, progressUpdate } from './progress';
+import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate } from './progress';
 import * as THREE from 'three';
 import type { Viewer } from './viewer';
 import type { CadReq } from './cadworker';
@@ -267,9 +267,19 @@ export async function cadOpen(file: File) {
     const bytes = new Uint8Array(await file.arrayBuffer()); const first = !eng.loaded;
     const r = await eng.call<any>({ op: 'load', bytes, name: file.name, tol: savedTess() ?? undefined }, (t) => { X.status(t); if (!/face \d/i.test(t)) X.toast(t); }, [bytes.buffer]);
     for (const m of meshes) if (m) { group.remove(m); m.geometry.dispose(); } for (const g of ghosts) if (g) group.remove(g); meshes = []; ghosts = [];
-    cad.name = file.name; cad.faces = r.faces.map((f: any) => ({ ...f, visible: true, res: null })); cad.sel.clear(); cad.ops = []; cad.undo = []; cad.redo = []; cad.errors = []; cad.tool = null; cad.draft = [];
-    for (const f of cad.faces) recogniseNurbs(f);
-    for (const f of cad.faces) buildFace(f); cadPaint();
+    cad.faces = r.faces.map((f: any) => ({ ...f, visible: true, res: null })); cad.sel.clear(); cad.ops = []; cad.undo = []; cad.redo = []; cad.errors = []; cad.tool = null; cad.draft = [];
+    progressBegin('Building faces');
+    await progressPaint();
+    for (let i = 0; i < cad.faces.length; i++) {
+      if (progressCancelled()) break;
+      const f = cad.faces[i];
+      if (f.type === 'NURBS') recogniseNurbs(f);
+      buildFace(f);
+      if (i % 30 === 0) { progressUpdate({ label: 'Building faces', frac: i / cad.faces.length, step: i + 1, steps: cad.faces.length }); await progressPaint(); }
+    }
+    progressEnd();
+    cad.name = file.name;
+    cadPaint();
     if (!X.hasMesh()) { const bs = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere()); X.viewer.center.copy(bs.center); X.viewer.radius = bs.radius; X.viewer.view('iso'); }
     const types: Record<string, number> = {}; for (const f of cad.faces) types[f.type] = (types[f.type] ?? 0) + 1;
     cad.lastLoad = { name: file.name, faces: cad.faces.length, types, ms: r.ms, total: performance.now() - t0, firstLoad: first, tris: cad.faces.reduce((s, f) => s + f.tess.indices.length / 3, 0) };

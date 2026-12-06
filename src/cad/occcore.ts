@@ -4,6 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { CadAnalytic, CadCurve } from './analytic';
 import { circleArc, classifyCurvePoints } from './curvetype';
+import { nurbsToAnalytic } from '../core/cadnominal';
 import { defaultDisplayDeflection, type TessTol } from './tesspolicy';
 type OC = any;
 export type V3 = [number, number, number];
@@ -30,6 +31,13 @@ export function readCAD(oc: OC, bytes: Uint8Array, name: string): any {
   const isStep = ext === 'stp' || ext === 'step';
   if (!isStep && ext !== 'igs' && ext !== 'iges') throw new Error('Only STEP (.stp/.step) or IGES (.igs/.iges)');
   const r = isStep ? new oc.STEPControl_Reader_1() : new oc.IGESControl_Reader_1();
+  try {
+    const S = oc.Interface_Static;
+    if (S?.SetIVal) {
+      S.SetIVal('read.precision.mode', 1);
+      S.SetIVal('read.stdsameparameter.mode', 0);
+    }
+  } catch { /* older builds omit these switches */ }
   const st = r.ReadFile(path); oc.FS.unlink(path);
   if (st !== oc.IFSelect_ReturnStatus.IFSelect_RetDone) throw new Error('File could not be read');
   r.TransferRoots(pr(oc)); const sh = r.OneShape(); r.delete?.();
@@ -374,7 +382,19 @@ export function loadDisplayFaces(oc: OC, shape: any, onProgress?: (i: number, n:
     const cls = faceClass(oc, f); const ac = meshAreaCenter(tess);
     const center = ac.area > 0 ? ac.center : (geom?.origin ?? [0, 0, 0]);
     const fitCloud = geom?.type === 'NURBS' ? nurbsSamples(oc, f) : null;
-    out.push({ id: i, type: cls.type, detail: cls.detail, area: ac.area, center, geom, tess, fitCloud });
+    if (geom?.type === 'NURBS' && fitCloud?.positions?.length) {
+      const pts: V3[] = [], nrm: V3[] = [];
+      const p = fitCloud.positions, nn = fitCloud.normals;
+      for (let k = 0; k < p.length; k += 3) {
+        pts.push([p[k], p[k + 1], p[k + 2]]);
+        nrm.push(nn && nn.length >= p.length ? [nn[k], nn[k + 1], nn[k + 2]] : [0, 0, 1]);
+      }
+      const known = nurbsToAnalytic(pts, nrm, geom.edges ?? [], geom.loops);
+      if (known) geom = known;
+    }
+    const type = (geom?.type && geom.type !== 'NURBS' ? geom.type : cls.type) as FaceType;
+    const detail = type !== cls.type ? 'Recognised from NURBS' : cls.detail;
+    out.push({ id: i, type, detail, area: ac.area, center, geom, tess, fitCloud });
   }
   return { faces: out, diag, defl };
 }

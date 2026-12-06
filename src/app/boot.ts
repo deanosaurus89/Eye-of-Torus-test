@@ -1357,7 +1357,7 @@ MW.$('#btn-curve-opts').onclick = () => { if (MW.pe.tool === 'curveopts') { MW.p
 MW.$('#btn-curve-layout').onclick = async () => { if (!MW.state.curves.length) { MW.toast('Detect or draw curves first.'); return; } MW.state.showLayout = !MW.state.showLayout; if (MW.state.showLayout) MW.pe.cmp = false; if (!MW.state.layout) await MW.updateLayout(); MW.renderAll(); };
 
 /** Test-Hilfe: Projekt speichern und sofort wieder öffnen (Persistenz-Prüfung). */
-assignMwApp({ roundtrip: async () => { const bin = writeProject(MW.projectJSON(), MW.meshArrays(), MW.featureIndexBlob()); const p = readProject(bin); await MW.applyProject(p.json, p.mesh, p.idx); return bin.length; } });
+assignMwApp({ roundtrip: async () => { const bin = writeProject(MW.projectJSON(), MW.localMesh(), MW.featureIndexBlob()); const p = readProject(bin); await MW.applyProject(p.json, p.mesh, p.idx); return bin.length; } });
 
 
 initCad({ viewer: MW.viewer, toast: MW.toast, status: MW.status, renderTree: MW.renderTree, renderDialog: MW.renderDialog, isPhone: MW.isPhone, togglePanel: (p, on) => MW.togglePanel(p, on), eyeBtn: MW.eyeBtn, hasMesh: () => !!MW.state.data, featureTool: () => MW.state.mode?.kind === 'fit' || MW.state.mode?.kind === 'anchor' || !!MW.alignMode, cadOpacity: () => ({ on: MW.cadTrans.on, amt: MW.cadTrans.amt }), setCadOpacityUi: (on, amt) => MW.setCadTrans(on, amt) });

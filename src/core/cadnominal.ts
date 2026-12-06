@@ -352,11 +352,21 @@ export function pointsNearNominal(nominal: FitResult, pts: Vec3[], maxDist: numb
   return pts.filter((p) => distanceToNominal(nominal, p) <= maxDist);
 }
 
-/** Measured radius is implausible when it leaves the nominal by more than 0.5 mm and 15 %. */
+/** Measured size is implausible when it leaves the nominal by more than 0.3 mm and 5 %. */
 export function radiusGap(nominalR: number | undefined, measuredR: number | undefined): number | null {
   if (!(nominalR != null && nominalR > 0) || !(measuredR != null && measuredR > 0)) return null;
   const d = Math.abs(measuredR - nominalR);
-  return d > Math.max(0.5, 0.15 * nominalR) ? d : null;
+  return d > Math.max(0.3, 0.05 * nominalR) ? d : null;
+}
+
+/**
+ * Search distance for a sized feature. A 2 mm band around a 0.3 mm pin also
+ * contains the neighbouring wall, and the fitted radius grows. Keep the band
+ * inside a fraction of the nominal size, and never wider than the user's max distance.
+ */
+export function sizedSearchDist(nominalR: number | undefined, maxDist: number): number {
+  if (!(nominalR != null && nominalR > 0)) return maxDist;
+  return Math.min(maxDist, Math.max(0.35, Math.min(nominalR * 0.5, 1.25)));
 }
 
 /** A circle or slot from CAD is a hole unless the nominal says it is a pin. A line is a pin (outer). */
@@ -370,6 +380,8 @@ export interface CurveSideOpt {
   ring: number;
   maxAngleDeg: number;
   orient: 'inner' | 'outer';
+  /** When false, a point near the curve is kept even if its normal faces the other way. */
+  ignoreSide?: boolean;
 }
 
 function axisOf(nominal: FitResult): Vec3 {
@@ -388,6 +400,7 @@ export function curvePointOk(nominal: FitResult, p: Vec3, normal: Vec3 | null, o
   const along = dot(rel, axis);
   if (Math.abs(along) > opt.maxDist) return false;
   if (Math.abs(signedDistance(nominal, p)) > opt.band) return false;
+  if (opt.ignoreSide) return true;
   if (!normal || norm(normal) < 1e-6) return true;
   const n = unit(normal);
   const nAxial = dot(n, axis);

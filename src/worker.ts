@@ -37,6 +37,7 @@ let mesh: MeshData | null = null;
 let topo: MeshTopology | null = null;
 /** Unverändertes Original (für Farbvergleich und „Original wiederherstellen“). */
 let orig: { positions: Float32Array; indices: Uint32Array } | null = null;
+let origNormals: Float32Array | null = null;
 let origBVH: ReturnType<typeof buildBVH> | null = null;
 let eg: EdgeGraph | null = null, ebvh: ReturnType<typeof buildBVH> | null = null;
 const curveCtx = () => { if (!eg) { eg = new EdgeGraph(mesh!); ebvh = buildBVH({ positions: mesh!.positions, indices: mesh!.indices }); } return { g: eg, bvh: ebvh! }; };
@@ -69,6 +70,7 @@ export type Req =
   | { op: 'load'; name: string; buffer: ArrayBuffer }
   | { op: 'loadRaw'; name: string; positions: Float32Array; indices: Uint32Array }
   | { op: 'smoothDist'; positions: Float32Array; dist: Float32Array; radius: number }
+  | { op: 'poseMesh'; matrix: number[] }
   | { op: 'setMesh'; positions: Float32Array; indices: Uint32Array; remap: (Uint32Array | null)[]; chains?: number[][]; kinds?: string[] }
   | { op: 'curvesDetect'; opts?: DetectOptions & CleanOptions; layout?: LayoutOptions }
   | { op: 'curvePath'; verts: number[]; closed?: boolean }
@@ -162,12 +164,34 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       else { mesh = { name: req.name, positions: req.positions, indices: req.indices }; if (mesh.indices.length) computeNormals(mesh); }
       step('Preparing the mesh', 0.7);
       topo = mesh.indices.length ? new MeshTopology(mesh) : null;
-      orig = { positions: mesh.positions.slice(), indices: mesh.indices.slice() }; origBVH = null; eg = null; ebvh = null;
+      orig = { positions: mesh.positions.slice(), indices: mesh.indices.slice() }; origNormals = mesh.vertexNormals ? mesh.vertexNormals.slice() : null; origBVH = null; eg = null; ebvh = null;
       const b = bounds(mesh);
       const positions = mesh.positions.slice(), indices = mesh.indices.slice();
       const normals = mesh.vertexNormals ? mesh.vertexNormals.slice() : null;
       result = { name: mesh.name, positions, indices, normals, bounds: b, vertexCount: positions.length / 3, triCount: indices.length / 3 };
       transfer = [positions.buffer, indices.buffer, ...(normals ? [normals.buffer] : [])];
+    } else if (req.op === 'poseMesh') {
+      if (!mesh || !orig) throw new Error('No mesh');
+      const m = req.matrix;
+      const src = orig.positions;
+      const dst = mesh.positions;
+      for (let i = 0; i < src.length; i += 3) {
+        const x = src[i], y = src[i + 1], z = src[i + 2];
+        dst[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
+        dst[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+        dst[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      }
+      const vn = mesh.vertexNormals;
+      const on = origNormals;
+      if (vn && on) {
+        for (let i = 0; i < on.length; i += 3) {
+          const x = on[i], y = on[i + 1], z = on[i + 2];
+          vn[i] = m[0] * x + m[4] * y + m[8] * z;
+          vn[i + 1] = m[1] * x + m[5] * y + m[9] * z;
+          vn[i + 2] = m[2] * x + m[6] * y + m[10] * z;
+        }
+      }
+      result = { ok: true };
     } else if (req.op === 'smoothDist') {
       const dist = averageDistancesAt(req.positions, req.dist, req.radius, (frac) => step('Smoothing', frac));
       result = { dist };
@@ -274,7 +298,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
     } else if (req.op === 'nurbs') {
       result = doNurbs(req);
     } else if (req.op === 'reex') {
-      const r = reextract(req.fit, mesh!.positions, mesh!.vertexNormals ?? null, req.indices, req.params, req.seedPts ?? [], mesh!.indices, req.auxPlane ?? null);
+      const r = reextract(req.fit, mesh!.positions, mesh!.vertexNormals ?? null, req.indices, req.params, req.seedPts ?? [], mesh!.indices, req.auxPlane ?? null, (frac) => step('Extract', frac));
       result = { ...r, fit: { ...r.fit, residuals: undefined } };
     } else if (req.op === 'curvePair') {
       if (!topo) throw new Error('A curve in an auxiliary plane needs a polygon model.');

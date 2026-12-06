@@ -7,7 +7,7 @@ import { norm, sub } from '../core/linalg';
 import { cad, cadPickHit, cadRoot } from '../cadui';
 import { splitClose, splitHoldScan, splitOn, splitOpen, splitPick, splitScanMeshes, splitTags } from './splitscene';
 import { t as tt } from '../i18n';
-import { progressBegin, progressEnd, progressUpdate } from '../progress';
+import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate } from '../progress';
 import { mwApp } from './appapi';
 import { MW } from './mw';
 
@@ -87,46 +87,28 @@ function xformFeatures(m: Mat4) {
   }
 }
 
-function applyRigid(delta: Mat4) {
-  const model = MW.viewer.model;
+function applyPoseMatrix(pose: number[]) {
+  const model = MW.viewer?.model as { matrixAutoUpdate: boolean; matrix: { fromArray: (a: number[]) => void }; updateMatrixWorld: (force?: boolean) => void } | null;
   if (!model) return;
-  const geo = model.geometry;
-  const pos = geo.getAttribute('position');
-  const arr = pos.array as Float32Array;
-  for (let i = 0; i < arr.length; i += 3) {
-    const p = transformPoint(delta, [arr[i], arr[i + 1], arr[i + 2]]);
-    arr[i] = p[0]; arr[i + 1] = p[1]; arr[i + 2] = p[2];
-  }
-  pos.needsUpdate = true;
-  const nrm = geo.getAttribute('normal');
-  if (nrm) {
-    const a = nrm.array as Float32Array;
-    for (let i = 0; i < a.length; i += 3) {
-      const d = transformDir(delta, [a[i], a[i + 1], a[i + 2]]);
-      a[i] = d[0]; a[i + 1] = d[1]; a[i + 2] = d[2];
-    }
-    nrm.needsUpdate = true;
-  }
-  geo.computeBoundingSphere();
-  const tree = (geo as { boundsTree?: { refit?: () => void } }).boundsTree;
-  try { tree?.refit?.(); } catch { /* the next full load rebuilds the pick tree */ }
+  model.matrixAutoUpdate = false;
+  model.matrix.fromArray(pose);
+  model.updateMatrixWorld(true);
+  MW.worldCache = null;
 }
 
-async function moveMesh(delta: Mat4) {
+/** Show `absolute` on the scan. Vertices stay in import coordinates; the GPU uses the matrix. */
+async function moveBy(delta: Mat4, absolute: number[]) {
   if (!MW.viewer?.model || !MW.state.data) return;
-  // Move the vertices in place so the colour buffer stays until the new map is ready.
-  applyRigid(delta);
-  const live = MW.meshArrays();
-  void MW.engine.call({ op: 'loadRaw', name: MW.state.data.name, positions: live.positions.slice(), indices: live.indices.slice() }).catch(() => { /* the next extract waits on this worker */ });
+  applyPoseMatrix(absolute);
+  void MW.engine.call({ op: 'poseMesh', matrix: absolute.slice() }).catch(() => { /* the next extract waits on this worker */ });
   splitHoldScan();
-}
-
-/** Apply `delta` to the live mesh and measured features. Caller already took the undo snapshot. */
-async function moveBy(delta: Mat4) {
-  await moveMesh(delta);
   xformFeatures(delta);
   MW.ptsCache?.clear?.();
 }
+
+MW.applyAlignMatrix = function applyAlignMatrix() {
+  applyPoseMatrix(MW.alignPose ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+};
 
 function nearly(a: number[], b: number[]) {
   if (a.length !== b.length) return false;
@@ -140,9 +122,12 @@ MW.activateAlign = async function activateAlign(id: number) {
   if (!target) return;
   if (MW.activeAlign === id && nearly(MW.alignPose, target)) return;
   const name = id === 0 ? tt('Original') : MW.alignments.find((a: AlignRec) => a.id === id)?.name;
-  MW.checkpoint(tt('Activate {0}', name), true);
+  MW.checkpoint(tt('Activate {0}', name));
   const t0 = performance.now();
-  await moveBy(mul(target, invertRigid(MW.alignPose)));
+  progressBegin(tt('Alignment'));
+  await progressPaint();
+  try {
+  await moveBy(mul(target, invertRigid(MW.alignPose)), target);
   MW.alignPose = target.slice();
   MW.activeAlign = id;
   MW.renderTree();
@@ -151,14 +136,15 @@ MW.activateAlign = async function activateAlign(id: number) {
   MW.colorTimings = { ...(MW.colorTimings ?? {}), e2eMs: performance.now() - t0 };
   MW.renderAll();
   MW.status(id === 0 ? tt('Original mesh. Measured features moved back with it.') : tt('Alignment “{0}” is active.', name));
+  } finally { progressEnd(); }
 };
 
 MW.deleteAlign = async function deleteAlign(id: number) {
   const rec = MW.alignments.find((a: AlignRec) => a.id === id);
   if (!rec) return;
-  MW.checkpoint(tt('Delete {0}', rec.name), MW.activeAlign === id);
+  MW.checkpoint(tt('Delete {0}', rec.name));
   if (MW.activeAlign === id) {
-    await moveBy(invertRigid(MW.alignPose));
+    await moveBy(invertRigid(MW.alignPose), eye());
     MW.alignPose = eye();
     MW.activeAlign = 0;
     await MW.recomputeColorMaps?.();
@@ -169,10 +155,10 @@ MW.deleteAlign = async function deleteAlign(id: number) {
 
 async function storeAlign(name: string, delta: Mat4, kind: AlignRec['kind'], note: string) {
   if (MW.alignMode) MW.alignMode.last = note;
-  MW.checkpoint(tt('Alignment {0}', name), true);
+  MW.checkpoint(tt('Alignment {0}', name));
   const rec: AlignRec = { id: MW.nextAlign++, name, matrix: mul(delta, MW.alignPose), kind, note };
   MW.alignments.push(rec);
-  await moveBy(delta);
+  await moveBy(delta, rec.matrix);
   MW.alignPose = rec.matrix.slice();
   MW.activeAlign = rec.id;
   MW.renderDialog();
@@ -364,11 +350,19 @@ MW.alignFromPairs = async function alignFromPairs(pairs: Pair[]) {
 };
 
 function cloudOfMesh(want = 8000): Vec3[] {
-  const live = MW.meshArrays();
-  const n = live.positions.length / 3;
+  const model = MW.viewer?.model;
+  if (!model) return [];
+  const g = model.geometry.getAttribute('position').array as Float32Array;
+  const n = g.length / 3;
   const step = Math.max(1, Math.floor(n / want));
+  const m = MW.alignPose as number[] | undefined;
+  const moved = !!m && m.length === 16 && (Math.abs(m[0] - 1) > 1e-12 || Math.abs(m[5] - 1) > 1e-12 || Math.abs(m[10] - 1) > 1e-12 || Math.abs(m[12]) > 1e-12 || Math.abs(m[13]) > 1e-12 || Math.abs(m[14]) > 1e-12);
   const out: Vec3[] = [];
-  for (let i = 0; i < n; i += step) out.push([live.positions[3 * i], live.positions[3 * i + 1], live.positions[3 * i + 2]]);
+  for (let i = 0; i < n; i += step) {
+    const x = g[3 * i], y = g[3 * i + 1], z = g[3 * i + 2];
+    if (!moved || !m) out.push([x, y, z]);
+    else out.push([m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]]);
+  }
   return out;
 }
 
@@ -410,28 +404,34 @@ function cloudOfCad(want = 12000): { p: Vec3; n: Vec3 }[] {
 MW.runIcp = async function runIcp() {
   const m = MW.alignMode as AlignMode | null;
   if (!m) return;
+  MW.jobCancel = false;
+  progressBegin(tt('Best fit'));
+  await progressPaint();
+  if (MW.jobCancel) { progressEnd(); MW.status(tt('Cancelled.')); return; }
   const src = cloudOfMesh();
   const tgt = cloudOfCad();
-  if (src.length < 10 || tgt.length < 10) { MW.toast(tt('Need a mesh and a CAD model.')); return; }
+  if (src.length < 10 || tgt.length < 10) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
   const lock: Record<string, boolean> = {};
   for (const k of Object.keys(m.lock) as (keyof AlignMode['lock'])[]) if (m.lock[k]) lock[k] = true;
   let pose = eye();
   let last: { matrix: number[]; rms: number; max: number; n: number } = { matrix: pose, rms: 0, max: 0, n: 0 };
-  MW.jobCancel = false;
-  progressBegin(tt('Best fit'));
   try {
     const passes = Math.max(1, m.iters);
     for (let i = 0; i < passes; i++) {
-      if (MW.jobCancel) return;
+      if (MW.jobCancel || progressCancelled()) return;
       last = icpPointToPlane(src, tgt, { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose);
       pose = last.matrix;
       progressUpdate({ label: tt('Best fit'), frac: (i + 1) / (passes + 1), step: i + 1, steps: passes + 1 });
       await new Promise((r) => setTimeout(r, 0));
     }
     if (!MW.jobCancel) {
-      progressUpdate({ label: tt('Best fit, refine'), frac: 0.9, step: passes + 1, steps: passes + 1 });
-      last = icpPointToPlane(cloudOfMesh(20000), cloudOfCad(20000), { maxDist: m.maxDist, iters: 3, lock, step: 1 }, pose);
-      pose = last.matrix;
+      for (let k = 0; k < 3; k++) {
+        if (MW.jobCancel) break;
+        progressUpdate({ label: tt('Best fit, refine'), frac: 0.7 + 0.1 * k, step: passes + 1, steps: passes + 1 });
+        await new Promise((r) => setTimeout(r, 0));
+        last = icpPointToPlane(cloudOfMesh(20000), cloudOfCad(20000), { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose);
+        pose = last.matrix;
+      }
     }
   } finally { progressEnd(); }
   if (MW.jobCancel) { MW.status(tt('Cancelled.')); return; }
@@ -442,13 +442,14 @@ MW.runIcp = async function runIcp() {
 MW.runPca = async function runPca() {
   if (!MW.state.data) { MW.toast(tt('Import a polygon model first.')); return; }
   if (!cad.faces.some((f) => !f.dropped)) { MW.toast(tt('Import a CAD model first.')); return; }
-  const src = cloudOfMesh();
-  const dst = cloudOfCad();
-  if (src.length < 10 || dst.length < 10) { MW.toast(tt('Need a mesh and a CAD model.')); return; }
   MW.jobCancel = false;
   progressBegin(tt('Auto pre-alignment'));
+  await progressPaint();
+  if (MW.jobCancel) { progressEnd(); MW.status(tt('Cancelled.')); return; }
+  const src = cloudOfMesh();
+  const dst = cloudOfCad();
+  if (src.length < 10 || dst.length < 10) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
   MW.status(tt('Auto pre-alignment…'));
-  await new Promise((r) => setTimeout(r, 0));
   try {
     const fit = autoPrealign(src, dst);
     if (MW.jobCancel) { MW.status(tt('Cancelled.')); return; }

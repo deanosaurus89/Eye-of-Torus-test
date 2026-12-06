@@ -45,7 +45,7 @@ MW.histLock = false;
 
 function liveMesh(): { positions: Float32Array; indices: Uint32Array } | null {
   if (!MW.viewer?.model) return null;
-  return MW.meshArrays();
+  return MW.localMesh();
 }
 
 function captureDoc(): Doc {
@@ -158,12 +158,14 @@ async function applySnap(snap: Snap) {
     MW.restoreColorMaps?.(d.colorMaps, d.nextColorMap);
     MW.state.data = d.data ? { ...d.data } : null;
     if (MW.state.data && MW.viewer.model) {
-      const m = MW.meshArrays();
+      const m = MW.localMesh();
       MW.state.data.vertexCount = m.positions.length / 3;
       MW.state.data.triCount = m.indices.length / 3;
       MW.$('#stats').textContent = `${MW.state.data.vertexCount.toLocaleString('en-US')} points · ${MW.state.data.triCount.toLocaleString('en-US')} triangles`;
     }
     MW.ptsCache.clear();
+    MW.applyAlignMatrix?.();
+    void MW.engine.call({ op: 'poseMesh', matrix: (MW.alignPose as number[]).slice() }).catch(() => { /* no scan in the worker */ });
     MW.renderAll();
     MW.renderCsIndicator();
   } finally {

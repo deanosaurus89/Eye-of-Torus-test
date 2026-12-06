@@ -56,9 +56,10 @@ import { constructionIsNominal } from '../core/construct';
 
 import { NurbsParams } from '../core/nurbs';
 
-import { defaultOrient, nominalOnCad, nominalReexParams, planeLockedToNormal, pointsNearNominal, radiusGap, refitMeasuredCurve, splitCurveIndices, type CurveSideOpt } from '../core/cadnominal';
+import { defaultOrient, distanceToNominal, nominalOnCad, nominalReexParams, planeLockedToNormal, pointsNearNominal, radiusGap, refitMeasuredCurve, sizedSearchDist, splitCurveIndices, type CurveSideOpt } from '../core/cadnominal';
 
 import type { FitMode, ConMode, FeatureView, Preview, V3 } from './types';
+import { progressBegin, progressEnd, progressPaint, progressUpdate } from '../progress';
 import { MW } from './mw';
 
 
@@ -482,24 +483,45 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     if (!aux) { if (!silent) MW.toast(tt('Choose an existing plane.')); return false; }
   }
   try {
-    const params = nominalReexParams(fit, opt.maxDist);
+    const searchDist = sizedSearchDist(fit.radius, opt.maxDist);
+    const params = nominalReexParams(fit, searchDist);
     params.maxAngleDeg = opt.maxAngleDeg;
     params.margin = curve && opt.planeMode === 'ring' ? Math.max(opt.margin, MW.state.opts.ring?.width ?? 2) : opt.margin;
-    const r = await MW.busy(MW.engine.call<any>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: curve && opt.planeMode !== 'plane' ? null : aux }));
-    const g = MW.viewer.model.geometry;
-    const pos = g.getAttribute('position').array as ArrayLike<number>;
-    const nrm = (g.getAttribute('normal')?.array as ArrayLike<number> | undefined) ?? null;
+    progressBegin(tt('Extract'));
+    await progressPaint();
+    let r: { indices: ArrayLike<number>; fit: FitResult };
+    try {
+      r = await MW.engine.call<any>({ op: 'reex', fit, indices: new Uint32Array(0), params, seedPts: f.soll!.seed?.length ? f.soll!.seed : [fit.center], auxPlane: curve && opt.planeMode !== 'plane' ? null : aux });
+    } catch {
+      r = { indices: new Uint32Array(0), fit: { ...fit, residuals: undefined } };
+    }
+    const livePts = MW.meshArrays();
+    const pos = livePts.positions as ArrayLike<number>;
+    const nrm = (MW.viewer.model.geometry.getAttribute('normal')?.array as ArrayLike<number> | undefined) ?? null;
+    const idx = Array.from(r.indices as ArrayLike<number>);
     const gathered: import('../core/linalg').Vec3[] = [];
-    for (const i of r.indices) gathered.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
+    for (const i of idx) gathered.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
     const band = curve && opt.planeMode === 'ring' ? Math.max(opt.band, MW.state.opts.ring?.width ?? 2) : opt.band;
     const side = sideOpt({ ...opt, band });
-    let split = curve ? splitCurveIndices(fit, pos, nrm, r.indices, side) : { feat: [...r.indices] as number[], plane: [] as number[] };
+    let split = curve ? splitCurveIndices(fit, pos, nrm, idx, side) : { feat: idx, plane: [] as number[] };
     if (curve && split.feat.length < opt.minPoints) {
-      const n = pos.length / 3;
-      const step = Math.max(1, Math.floor(n / 400000));
-      const sample: number[] = [];
-      for (let i = 0; i < n; i += step) sample.push(i);
-      const loose = splitCurveIndices(fit, pos, nrm, sample, { ...side, maxAngleDeg: 180, band: Math.max(side.band, side.maxDist, 1), maxDist: Math.max(side.maxDist, 1), ring: Math.max(side.ring, side.maxDist, 1) });
+      progressUpdate({ label: tt('Extract'), frac: 0.5 });
+      const n = (pos.length / 3) | 0;
+      const reach = Math.max(side.maxDist, side.band, 1);
+      const near: number[] = [];
+      const c = fit.center;
+      const limit = ((fit.radius ?? 0) + reach) ** 2;
+      const report = Math.max(1, Math.floor(n / 8));
+      for (let i = 0; i < n; i++) {
+        if (MW.jobCancel) break;
+        if (i % 200000 === 0) await new Promise((res) => setTimeout(res, 0));
+        if (i % report === 0) progressUpdate({ label: tt('Extract'), frac: 0.5 + 0.4 * i / n });
+        const dx = pos[3 * i] - c[0], dy = pos[3 * i + 1] - c[1], dz = pos[3 * i + 2] - c[2];
+        if (dx * dx + dy * dy + dz * dz > limit) continue;
+        const p: [number, number, number] = [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
+        if (distanceToNominal(fit, p) <= reach) near.push(i);
+      }
+      const loose = splitCurveIndices(fit, pos, nrm, near, { ...side, ignoreSide: true, band: reach, maxDist: reach, ring: Math.max(side.ring, reach) });
       if (loose.feat.length > split.feat.length) split = loose;
     }
     const featIdx = split.feat;
@@ -529,9 +551,9 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     MW.state.usedPts.add(f.id);
     (f as { supportIdx?: Uint32Array }).supportIdx = Uint32Array.from(planeIdx);
     MW.refreshNominals?.(f);
-    const gap = curve && enough ? radiusGap(fit.radius, measured.radius) : null;
+    const gap = enough ? radiusGap(fit.radius, measured.radius ?? f.measured?.radius) : null;
     if (!silent) MW.toast(gap != null
-      ? tt('{0}: measured radius {1} mm is {2} mm off the nominal {3} mm.', f.name, (f.measured?.radius ?? 0).toFixed(2), gap.toFixed(2), (fit.radius ?? 0).toFixed(2))
+      ? tt('{0}: measured radius {1} mm is {2} mm off the nominal {3} mm.', f.name, (measured.radius ?? f.measured?.radius ?? 0).toFixed(2), gap.toFixed(2), (fit.radius ?? 0).toFixed(2))
       : tt('{0}: measured extracted ({1} points).', f.name, f.pointCount));
     MW.renderAll(); MW.scheduleAutosave();
     return true;
@@ -539,7 +561,7 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     const m = String(e?.message ?? e);
     if (!silent) MW.toast(m.includes('Too few') ? tt('Too few scan points within the max distance and max angle. Increase them, or check the alignment.') : tt('Extract failed: {0}', m));
     return false;
-  }
+  } finally { progressEnd(); }
 };
 
 MW.previewExtraction = async function previewExtraction(f: FeatureView) {
