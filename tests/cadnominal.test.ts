@@ -109,8 +109,10 @@ describe('Ist from a nominal plane', () => {
     pos.push(100, 100, 0); nrm.push(0, 0, 1);
     const seed = [[0, 0, 0], [10, 0, 0], [0, 10, 0], [10, 10, 0]] as [number, number, number][];
     const r = extractFromNominal(fit, seed, new Float32Array(pos), new Float32Array(nrm), null, null, 1);
-    expect(r.indices.length).toBeGreaterThanOrEqual(30);
+    // The 0.2 mm bumps sit on a perfect plane, so the 3σ filter drops them. The far point stays out.
+    expect(r.indices.length).toBeGreaterThanOrEqual(28);
     expect(r.indices.length).toBeLessThan(pos.length / 3);
+    expect([...r.indices].includes(36)).toBe(false);
     expect(r.fit.type).toBe('Ebene');
     expect(Math.abs(r.fit.normal[2])).toBeGreaterThan(0.99);
     expect(Math.abs(r.fit.center[2])).toBeLessThan(0.3);

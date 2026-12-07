@@ -139,13 +139,15 @@ function cloudAabb(pos: ArrayLike<number>): { mn: number[]; mx: number[]; span: 
 export function wireOversized(loop: Vec3[], meshPos: ArrayLike<number>): boolean {
   const w = loopSpan(loop), m = cloudAabb(meshPos);
   if (!(m.span > 1) || loop.length < 3) return false;
-  const pad = Math.max(3, 0.08 * m.span);
-  if (w > m.span * 1.45 + pad) return true;
+  // A few millimetres of chord error is the mesh. 14 mm of extra rectangle is not the face,
+  // even on a large part where 8 % of the span would still hide that overhang.
+  const pad = 4;
+  if (w > m.span + pad * 2) return true;
   const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
   for (const p of loop) for (let k = 0; k < 3; k++) { if (p[k] < mn[k]) mn[k] = p[k]; if (p[k] > mx[k]) mx[k] = p[k]; }
   let far = 0;
   for (let k = 0; k < 3; k++) {
-    const extra = Math.max(0, m.mn[k] - pad - mn[k]) + Math.max(0, mx[k] - m.mx[k] - pad);
+    const extra = Math.max(0, m.mn[k] - mn[k]) + Math.max(0, mx[k] - m.mx[k]);
     if (extra > pad) far++;
   }
   return far >= 2;

@@ -389,7 +389,7 @@ export async function icpPointToPlaneLive(src: Vec3[], tgt: { p: Vec3; n: Vec3 }
     const Atb = new Array<number>(6).fill(0);
     let sse = 0, n = 0, mx = 0, seen = 0;
     for (const p0 of moving) {
-      if ((seen++ & 1023) === 0) {
+      if ((seen++ & 255) === 0) {
         await new Promise((r) => setTimeout(r, 0));
         if (stop()) return { matrix: pose, rms, max, n: used, stopped: true };
       }

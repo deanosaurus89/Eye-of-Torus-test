@@ -6,6 +6,7 @@ import { MeshData, bounds } from './core/mesh';
 import { MeshTopology, brushSelect, gather } from './core/region';
 import { FitCrit, applyCrit, critSupported, formByCrit } from './core/chebyshev';
 import { autoFit, fitType, FitResult, GeomType, modelNormal, normalFilter, NormalFilter, signedDistance } from './core/fit';
+import { setFitAbort } from './core/linalg';
 import type { Vec3 } from './core/linalg';
 import { autoExtract, circleInPlane, curveFromPlaneAndWall, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane, fitOnAssignedPlane, mergeAuxWall } from './core/aux';
 import { computeNormals } from './core/mesh';
@@ -47,15 +48,24 @@ function poseClose(a: number[] | null, b: number[]): boolean {
   return true;
 }
 
-function ensureWorld(matrix?: number[]) {
-  if (!mesh || !orig || !matrix || matrix.length !== 16) return;
-  if (poseClose(appliedPose, matrix) && orig.positions.length >= 3) {
-    const x = orig.positions[0], y = orig.positions[1], z = orig.positions[2], m = matrix;
+function poseSampleMatches(matrix: number[]): boolean {
+  if (!poseClose(appliedPose, matrix) || !mesh || !orig || orig.positions.length < 9) return false;
+  const src = orig.positions, dst = mesh.positions, n = (src.length / 3) | 0, m = matrix;
+  // Vertex 0 alone is not enough: a rotation about that point, or a colour-map path that
+  // left the buffer in import coordinates, still has to be rewritten.
+  for (const i of [0, (n / 2) | 0, n - 1]) {
+    const o = 3 * i, x = src[o], y = src[o + 1], z = src[o + 2];
     const wx = m[0] * x + m[4] * y + m[8] * z + m[12];
     const wy = m[1] * x + m[5] * y + m[9] * z + m[13];
     const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
-    if (Math.abs(mesh.positions[0] - wx) < 1e-3 && Math.abs(mesh.positions[1] - wy) < 1e-3 && Math.abs(mesh.positions[2] - wz) < 1e-3) return;
+    if (Math.abs(dst[o] - wx) > 1e-3 || Math.abs(dst[o + 1] - wy) > 1e-3 || Math.abs(dst[o + 2] - wz) > 1e-3) return false;
   }
+  return true;
+}
+
+function ensureWorld(matrix?: number[]) {
+  if (!mesh || !orig || !matrix || matrix.length !== 16) return;
+  if (poseSampleMatches(matrix)) return;
   const src = orig.positions, dst = mesh.positions, m = matrix;
   for (let i = 0; i < src.length; i += 3) {
     const x = src[i], y = src[i + 1], z = src[i + 2];
@@ -320,8 +330,11 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       result = doNurbs(req);
     } else if (req.op === 'reex') {
       if (req.matrix) ensureWorld(req.matrix);
-      const r = reextract(req.fit, mesh!.positions, mesh!.vertexNormals ?? null, req.indices, req.params, req.seedPts ?? [], mesh!.indices, req.auxPlane ?? null, (frac) => step('Extract', frac), stopFlag);
-      result = { ...r, fit: { ...r.fit, residuals: undefined } };
+      setFitAbort(() => !!(stopFlag && stopFlag[0]));
+      try {
+        const r = reextract(req.fit, mesh!.positions, mesh!.vertexNormals ?? null, req.indices, req.params, req.seedPts ?? [], mesh!.indices, req.auxPlane ?? null, (frac) => step('Extract', frac), stopFlag);
+        result = { ...r, fit: { ...r.fit, residuals: undefined } };
+      } finally { setFitAbort(null); }
     } else if (req.op === 'curvePair') {
       if (!topo) throw new Error('A curve in an auxiliary plane needs a polygon model.');
       const r = curveFromPlaneAndWall(mesh!, topo, req.planeTri, req.planePoint, req.wallTri, req.wallPoint, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR });

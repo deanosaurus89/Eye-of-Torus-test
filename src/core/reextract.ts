@@ -17,7 +17,7 @@ import { fitInPlane } from './aux';
 import { FrozenBoundary, frozenCells, frozenTester } from './frozen';
 import { inNominalArc, surfaceAxial } from './trim';
 import { fitIndexed } from './fitall';
-import { inFaceTrim, prepareFaceTrim } from './trimface';
+import { inFaceTrim, inPlaneMesh, prepareFaceTrim, preparePlaneMesh } from './trimface';
 
 export interface ReexParams {
   /** search distance ± [mm]: normal thickness of the search region (and band for All inside boundary) */
@@ -53,6 +53,9 @@ export interface ReexParams {
   fillBand?: number;
   /** CAD face loops. Accepted points must lie within maxDist of this trimmed patch, not the infinite solid. */
   faceLoops?: Vec3[][];
+  /** CAD face triangles. A plane search follows this mesh, not an oversized wire or the seed box. */
+  facePos?: ArrayLike<number> | null;
+  faceIdx?: ArrayLike<number> | null;
 }
 /** 0.39 (Martin): Suchabstand 1 mm als Standard für die Extraktion (Optionen › Extraktion) */
 export const REEX_DEFAULT: ReexParams = { maxDist: 1, sigma: 3, maxAngleDeg: 30, margin: 0, iterations: 3 };
@@ -85,7 +88,7 @@ export function trimPass(trims: ZoneTrim[] | undefined, q: Vec3): boolean {
     if (t.keep ? !ins : ins) return false; }
   return true;
 }
-export interface ReexResult { fit: FitResult; indices: Uint32Array; removedSigma: number; candidates: number; iterations: number; region: SearchRegion; removedAngle?: number; removedDist?: number; searched?: number }
+export interface ReexResult { fit: FitResult; indices: Uint32Array; removedSigma: number; candidates: number; iterations: number; region: SearchRegion; removedAngle?: number; removedDist?: number; searched?: number; /** filters kept fewer points than a fit needs; indices are that short set, not the search */ short?: boolean }
 
 /** Geometry of the search region – also used for the transparent preview body. */
 export type SearchRegion =
@@ -163,9 +166,12 @@ export function inRegion(R: SearchRegion, q: Vec3): boolean {
     case 'shell': { const t = dot(sub(q, R.c), R.a); return t >= R.t0 && t <= R.t1 && Math.abs(signedDistance(R.fit, q)) <= R.d; }
     case 'sphere': return Math.abs(norm(sub(q, R.c)) - R.r) <= R.d;
     case 'torus': return Math.abs(signedDistance(R.fit, q)) <= R.d;
-    case 'band': { const f = R.fit, a = unit(f.normal), w = sub(q, f.center), t = dot(w, a); if (t < R.t0 || t > R.t1) return false;
+    case 'band': { const f = R.fit, a = unit(f.normal), w = sub(q, f.center), t = dot(w, a);
+      // The stored window is the seed span plus the lateral margin. A circle whose seeds all
+      // lie in its plane has a zero-thickness window, so expand it by the search distance.
+      if (t < R.t0 - R.d || t > R.t1 + R.d) return false;
       const r = sub(w, scale(a, t));
-      if (R.type === 'Kreis') return Math.abs(norm(r) - f.radius!) <= R.d && inNominalArc(f, q);
+      if (R.type === 'Kreis') return Math.abs(norm(r) - (f.radius ?? 0)) <= R.d && inNominalArc(f, q);
       const dx = unit(f.direction!), y = unit(cross(a, dx));
       return Math.abs(stadiumDist(dot(r, dx), dot(r, y), f.length! / 2 - f.radius!, f.radius!)) <= R.d; }
     case 'tube': { const w = sub(q, R.c), t = dot(w, R.a); return t >= R.t0 && t <= R.t1 && norm(sub(w, scale(R.a, t))) <= R.d; }
@@ -208,44 +214,42 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
   const fset = pointLock || (p.frozenIdx && p.frozenIdx.length >= 3 && lateralOf(p) <= 1e-9 && (type === 'Ebene' ? !!p.frozen : true)) ? p.frozenIdx : null;
   const ft = p.frozen && type === 'Ebene' ? frozenTester(p.frozen, p.maxDist, lateralOf(p) - (p.inset ?? 0), !!fset) : null; // exact frozen boundary (no raster)
   const face = prepareFaceTrim(fit0, p.faceLoops);
-  const accept = (q: Vec3) => inFaceTrim(face, q, p.maxDist);
+  const mesh = preparePlaneMesh(fit0, p.facePos, p.faceIdx, p.maxDist);
+  const accept = (q: Vec3) => mesh ? inPlaneMesh(mesh, q, p.maxDist) : inFaceTrim(face, q, p.maxDist);
+  // The face mesh wins. A wire is next. The seed box is only used when the face has neither,
+  // and a point the filters reject is not put back by a second pass.
+  const inSearch = (q: Vec3) => (mesh || face.kind !== 'none') ? accept(q) : (ft ? ft(q) : inRegion(Rc, q));
   const fromNominal = current.length < 3;
-  const loose: number[] = [];
-  const tight: number[] = [];
-  const take = (v: number, q: Vec3) => {
-    loose.push(v);
-    if (accept(q)) tight.push(v);
-  };
-  if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q)) take(v, q); } loose.sort((a, b) => a - b); tight.sort((a, b) => a - b); }
+  const cands: number[] = [];
+  if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q) && (face.kind === 'none' || accept(q))) cands.push(v); } cands.sort((a, b) => a - b); }
   else for (let v = 0; v < N; v++) {
-    if ((v & 4095) === 0) {
+    if ((v & 511) === 0) {
       if (stop && stop[0]) throw new Error('Cancelled');
       if (onProgress) onProgress(v / Math.max(N, 1));
     }
     if (own && !own[v]) continue;
     const q = P3(pos, v);
-    if ((ft ? ft(q) : inRegion(Rc, q)) && trimPass(p.trims, q)) take(v, q);
+    if (inSearch(q) && trimPass(p.trims, q)) cands.push(v);
   }
-  // A trim that rejects the whole face (a wire in the wrong place) must not report 0 points
-  // when the max-distance region itself contains the scan. A trim that keeps the face wins,
-  // so points far from that face stay out.
-  const cands = tight.length >= 5 ? tight : loose;
   onProgress?.(1);
-  // Nominal extraction, every type: search by distance to the trimmed nominal, then
-  // filter against the fitted geometry until the accepted set stops changing.
+  // Nominal extraction, every type. The nominal is the start value. Filters run against the
+  // current fit, then the survivors are refitted, until the set is stable. A filter that leaves
+  // too few points is the result — the unfiltered cloud is not put back.
   if (fromNominal && !fset && !p.fill && !p.frozen) {
     if (stop && stop[0]) throw new Error('Cancelled');
-    if (cands.length < 5) throw new Error('Too few points within the distance/angle criteria');
     const asVec = (vs: number[]) => vs.map((v) => P3(pos, v));
     const nnOf = (vs: number[]) => nrm ? vs.map((v) => [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]] as Vec3) : vs.map(() => fit0.normal);
     const fitKept = (keep: number[]): FitResult => {
+      if (keep.length < 3) return { ...fit0, n: keep.length, residuals: undefined };
       if (type === 'Kreis' && !inPl) return fitCircle3D(asVec(keep));
       if (inPl) return fitT(type, asVec(keep), nnOf(keep));
       return fitIndexed(type, pos, nrm, Uint32Array.from(keep), fit0.normal);
     };
-    let fit = fitKept(cands);
-    let idx = Uint32Array.from(cands);
-    let removedAngle = 0, removedSigma = 0, removedDist = 0, it = 0;
+    const empty = (short: boolean): ReexResult => ({ fit: { ...fit0, n: cands.length, residuals: undefined }, indices: Uint32Array.from(cands), removedSigma: 0, removedAngle: 0, removedDist: 0, searched: cands.length, candidates: cands.length, iterations: 0, region: dispR, short });
+    if (cands.length < 3) return empty(true);
+    let fit: FitResult = { ...fit0, residuals: undefined };
+    let idx = new Uint32Array(0);
+    let removedAngle = 0, removedSigma = 0, removedDist = 0, it = 0, short = false;
     const limit = Math.min(5, Math.max(1, p.iterations ?? 5));
     for (; it < limit; it++) {
       if (stop && stop[0]) throw new Error('Cancelled');
@@ -260,35 +264,50 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
           const ln = Math.hypot(nx, ny, nz);
           if (ln > 1e-8) {
             const mn = modelNormal(fit, q);
-            if (Math.abs((nx * mn[0] + ny * mn[1] + nz * mn[2]) / ln) < cosA) { nAng++; continue; }
+            const md = Math.hypot(mn[0], mn[1], mn[2]);
+            if (md > 1e-8 && Math.abs((nx * mn[0] + ny * mn[1] + nz * mn[2]) / (ln * md)) < cosA) { nAng++; continue; }
           }
         }
         const d = signedDistance(fit, q);
-        if (!fset && Math.abs(d) > p.maxDist) { nDist++; continue; }
+        if (Math.abs(d) > p.maxDist) { nDist++; continue; }
         pass.push(v); res.push(d);
       }
       let keep = pass, nSig = 0;
-      if (outl && pass.length >= 5) {
-        let mu = 0; for (const d of res) mu += d; mu /= res.length;
-        let s2 = 0; for (const d of res) { const e = d - mu; s2 += e * e; }
-        const sd = Math.sqrt(s2 / res.length);
-        if (sd > 0) {
+      if (outl && pass.length >= 3) {
+        const sorted = res.slice().sort((a, b) => a - b);
+        const mid = sorted[sorted.length >> 1] ?? 0;
+        const dev = res.map((d) => Math.abs(d - mid)).sort((a, b) => a - b);
+        const mad = dev[dev.length >> 1] ?? 0;
+        const scale = 1.4826 * mad;
+        const cut = scale > 1e-9 ? p.sigma * scale : 0;
+        if (cut > 0) {
           keep = [];
           for (let i = 0; i < pass.length; i++) {
-            if (Math.abs(res[i] - mu) <= p.sigma * sd) keep.push(pass[i]);
+            if (Math.abs(res[i] - mid) <= cut) keep.push(pass[i]);
+            else nSig++;
+          }
+        } else if (res.some((d) => Math.abs(d - mid) > 1e-6)) {
+          keep = [];
+          for (let i = 0; i < pass.length; i++) {
+            if (Math.abs(res[i] - mid) <= 1e-6) keep.push(pass[i]);
             else nSig++;
           }
         }
       }
       removedAngle = nAng; removedSigma = nSig; removedDist = nDist;
-      if (keep.length < 5) break;
       const nIdx = Uint32Array.from(keep);
+      if (keep.length < 5) {
+        fit = fitKept(keep);
+        idx = nIdx;
+        short = true;
+        break;
+      }
       const same = nIdx.length === idx.length && nIdx.every((v, i) => v === idx[i]);
       fit = { ...fitKept(keep), type, n: keep.length };
       idx = nIdx;
-      if (same) { it++; break; }
+      if (same) break;
     }
-    return { fit, indices: idx, removedSigma, removedAngle, removedDist, searched: cands.length, candidates: cands.length, iterations: it + 1, region: dispR };
+    return { fit: { ...fit, type, n: idx.length }, indices: idx, removedSigma, removedAngle, removedDist, searched: cands.length, candidates: cands.length, iterations: it + 1, region: dispR, short };
   }
   let fit = fit0, idx = current, removed = 0, cand = 0, it = 0;
   for (it = 0; it < (p.iterations ?? 3); it++) {

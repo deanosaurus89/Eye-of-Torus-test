@@ -75,6 +75,11 @@ export function solve(A: number[][], b: number[]): number[] | null {
  * Levenberg-Marquardt für nichtlineare kleinste Quadrate.
  * residuals(x, out) füllt out (Länge m) mit Residuen. Jacobi-Matrix numerisch (Vorwärtsdifferenz).
  */
+/** Set by the worker so a long fit can see Cancel between iterations. Null in tests. */
+let abortFit: (() => boolean) | null = null;
+export function setFitAbort(fn: (() => boolean) | null) { abortFit = fn; }
+export function fitAborted(): boolean { return !!abortFit?.(); }
+
 export function levenbergMarquardt(
   residuals: (x: number[], out: Float64Array) => void, x0: number[], m: number,
   opts: { maxIter?: number; tol?: number } = {},
@@ -87,6 +92,7 @@ export function levenbergMarquardt(
   let cost = 0; for (let i = 0; i < m; i++) cost += r[i] * r[i];
   let lambda = 1e-3, it = 0;
   for (; it < maxIter; it++) {
+    if (abortFit?.()) throw new Error('Cancelled');
     for (let j = 0; j < n; j++) {
       const h = 1e-7 * Math.max(1, Math.abs(x[j]));
       const xp = x.slice(); xp[j] += h;

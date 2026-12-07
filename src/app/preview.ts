@@ -455,6 +455,38 @@ MW.commitNominal = function commitNominal(p: Preview) {
 
 const CURVE_EXTRACT = new Set(['Kreis', 'Langloch', 'Linie', 'Linienzug']);
 
+/** Triangles of the CAD faces this nominal came from. The extract follows them, in the active alignment. */
+function faceMeshOf(f: FeatureView): { positions: Float32Array; indices: Uint32Array } | null {
+  const soll = f.soll as { faceId?: number; faceIds?: number[] } | undefined;
+  const ids = soll?.faceIds?.length ? soll.faceIds : soll?.faceId != null ? [soll.faceId] : [];
+  const parts: { p: ArrayLike<number>; ix: ArrayLike<number> }[] = [];
+  let nv = 0, nt = 0;
+  for (const id of ids) {
+    const face = cad.faces[id] as { dropped?: boolean; tess?: { positions?: ArrayLike<number>; indices?: ArrayLike<number> }; res?: { tess?: { positions?: ArrayLike<number>; indices?: ArrayLike<number> } } } | undefined;
+    if (!face || face.dropped) continue;
+    const tess = face.res?.tess ?? face.tess;
+    const p = tess?.positions, ix = tess?.indices;
+    if (!p || !ix || ix.length < 3 || p.length < 9) continue;
+    parts.push({ p, ix });
+    nv += Math.floor(p.length / 3);
+    nt += Math.floor(ix.length / 3);
+  }
+  if (!parts.length || nt > 400000 || nv < 3) return null;
+  if (parts.length === 1 && parts[0].p instanceof Float32Array && parts[0].ix instanceof Uint32Array) {
+    return { positions: parts[0].p, indices: parts[0].ix };
+  }
+  const positions = new Float32Array(nv * 3);
+  const indices = new Uint32Array(nt * 3);
+  let vp = 0, ip = 0, base = 0;
+  for (const part of parts) {
+    const count = Math.floor(part.p.length / 3);
+    positions.set(part.p instanceof Float32Array ? part.p : Float32Array.from(part.p), vp);
+    for (let i = 0; i < part.ix.length; i++) indices[ip + i] = part.ix[i] + base;
+    vp += count * 3; ip += part.ix.length; base += count;
+  }
+  return { positions, indices };
+}
+
 MW.measuredExtractOpts = function measuredExtractOpts(f: FeatureView) {
   const saved = (f as { extract?: { maxDist?: number; maxAngleDeg?: number; angleOn?: boolean; sigma?: number; sigmaOn?: boolean; margin?: number; band?: number; ring?: number; minPoints?: number; planeMode?: string; planeId?: number; orient?: string } }).extract;
   const mode = saved?.planeMode === 'ring' || saved?.planeMode === 'plane' ? saved.planeMode : 'auto';
@@ -490,6 +522,9 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
   }
   try {
     MW.jobCancel = false;
+    progressBegin(tt('Extract'));
+    await progressPaint();
+    if (MW.jobCancel || progressCancelled()) throw new Error('Cancelled');
     const searchDist = opt.maxDist;
     const params = nominalReexParams(fit, searchDist);
     params.maxAngleDeg = opt.maxAngleDeg;
@@ -500,17 +535,17 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     const seedPts = f.soll!.seed?.length ? f.soll!.seed : [fit.center];
     const loops = loopsForSearch(f.soll?.loops, seedPts);
     if (loops?.length) params.faceLoops = loops;
-    progressBegin(tt('Extract'));
-    await progressPaint();
+    const mesh = curve ? null : faceMeshOf(f);
+    if (mesh) { params.facePos = mesh.positions; params.faceIdx = mesh.indices; }
     const pose = ((MW.alignPose as number[] | undefined)?.length === 16 ? MW.alignPose : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]).slice();
     const ask = () => MW.engine.call<any>({
       op: 'reex', fit, indices: new Uint32Array(0), params, seedPts, matrix: pose, auxPlane: aux,
     });
     const cancelled = (e: unknown) => /cancel/i.test(String((e as { message?: string })?.message ?? e));
-    let r: { indices: ArrayLike<number>; fit: FitResult; searched?: number; removedAngle?: number; removedSigma?: number; removedDist?: number } | null = null;
+    let r: { indices: ArrayLike<number>; fit: FitResult; searched?: number; removedAngle?: number; removedSigma?: number; removedDist?: number; short?: boolean } | null = null;
     try { r = await ask(); }
     catch (e) { if (cancelled(e)) throw e; }
-    if (!r?.indices || r.indices.length < 5) {
+    if (!r?.indices) {
       if (!silent) MW.toast(tt('Too few scan points within the max distance and max angle. Increase them, or check the alignment.'));
       return false;
     }
@@ -556,9 +591,15 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     if (curve && featIdx.length < opt.minPoints) MW.extractMiss.push(tt('No points found for feature points'));
     if (curve && !planeIdx.length) MW.extractMiss.push(tt('No points found for the support plane'));
     if (MW.jobCancel || progressCancelled()) throw new Error('Cancelled');
-    (f as { extractStats?: { searched: number; removedAngle: number; removedSigma: number; removedDist: number; kept: number } }).extractStats = {
-      searched: r.searched ?? featIdx.length, removedAngle: r.removedAngle ?? 0, removedSigma: r.removedSigma ?? 0, removedDist: r.removedDist ?? 0, kept: featIdx.length,
+    const short = !!r.short || featIdx.length < opt.minPoints;
+    (f as { extractStats?: { searched: number; removedAngle: number; removedSigma: number; removedDist: number; kept: number; short?: boolean } }).extractStats = {
+      searched: r.searched ?? featIdx.length, removedAngle: r.removedAngle ?? 0, removedSigma: r.removedSigma ?? 0, removedDist: r.removedDist ?? 0, kept: featIdx.length, short,
     };
+    if (short) {
+      if (!silent) MW.toast(tt('Extract kept {0} points (need at least {1}). Search {2}, angle removed {3}, sigma removed {4}, distance removed {5}. Loosen a filter and extract again.', featIdx.length, opt.minPoints, r.searched ?? featIdx.length, r.removedAngle ?? 0, r.removedSigma ?? 0, r.removedDist ?? 0));
+      // A short filtered set is not a fit, and it does not replace a previous one.
+      if (r.short || featIdx.length < 3) { MW.renderAll(); return false; }
+    }
     if (!quiet) MW.checkpoint(tt('Extract {0}', f.name));
     if (enough) { f.measured = measured; if (fit.type !== 'Linienzug') f.type = f.measured!.type; (f as { alignId?: number }).alignId = MW.activeAlign ?? 0; }
     const used = Uint32Array.from(featIdx.length ? featIdx : []);

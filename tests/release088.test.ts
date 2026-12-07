@@ -193,9 +193,10 @@ describe('2026.0.88 features on a large aligned scan', () => {
     const bogus: Vec3[][] = [[[1000, 1000, 0], [1010, 1000, 0], [1010, 1010, 0], [1000, 1010, 0]]];
     const nominal: FitResult = { type: 'Ebene', center: [10, 10, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
     const seeds = loops[0];
-    const missed = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), faceLoops: bogus, angleOn: false }, seeds);
-    expect(missed.indices.length).toBeGreaterThan(10);
-    const trimmed = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), faceLoops: loops, angleOn: false }, seeds);
+    const missed = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), faceLoops: bogus, angleOn: false, sigmaOn: false }, seeds);
+    expect(missed.short).toBe(true);
+    expect(missed.indices.length).toBeLessThan(5);
+    const trimmed = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), faceLoops: loops, angleOn: false, sigmaOn: false }, seeds);
     const kept = Array.from(trimmed.indices);
     expect(kept.length).toBeGreaterThan(10);
     expect(kept).not.toContain(far);
@@ -279,6 +280,98 @@ describe('2026.0.88 features on a large aligned scan', () => {
     const r = reextract(nominal, new Float32Array(xyz), new Float32Array(nrm), new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: true, maxAngleDeg: 20, sigmaOn: true, sigma: 3 }, seeds);
     expect(r.indices.length).toBeGreaterThan(60);
     expect(Math.abs((r.fit.radius ?? 0) - R)).toBeLessThan(0.02);
+  });
+
+  it('does not put the unfiltered cloud back when the angle filter keeps almost nothing', () => {
+    const xyz: number[] = [];
+    const nrm: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      xyz.push(i * 0.5, 0, 0);
+      nrm.push(1, 0, 0);
+    }
+    const nominal: FitResult = { type: 'Ebene', center: [10, 0, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
+    const r = reextract(nominal, new Float32Array(xyz), new Float32Array(nrm), new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: true, maxAngleDeg: 20, sigmaOn: false }, [[0, 0, 0], [20, 0, 0], [20, 1, 0], [0, 1, 0]]);
+    expect(r.searched).toBe(40);
+    expect(r.removedAngle).toBe(40);
+    expect(r.indices.length).toBe(0);
+    expect(r.short).toBe(true);
+    expect(r.indices.length).not.toBe(r.searched);
+  });
+
+  it('finds circle points that sit off the nominal plane', () => {
+    const R = 31;
+    const xyz: number[] = [];
+    const seeds: Vec3[] = [];
+    for (let i = 0; i < 120; i++) {
+      const a = (i / 120) * Math.PI * 2;
+      xyz.push(R * Math.cos(a), R * Math.sin(a), 1.2);
+      if (i % 10 === 0) seeds.push([R * Math.cos(a), R * Math.sin(a), 0]);
+    }
+    const nominal: FitResult = { type: 'Kreis', center: [0, 0, 0], normal: [0, 0, 1], radius: R, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 8 };
+    const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), margin: 0, angleOn: false, sigmaOn: false }, seeds);
+    expect(r.indices.length).toBe(120);
+    expect(Math.abs((r.fit.radius ?? 0) - R)).toBeLessThan(0.05);
+  });
+
+  it('sigma drops a coaxial ring that the angle filter cannot see', () => {
+    const R = 10;
+    const xyz: number[] = [];
+    const nrm: number[] = [];
+    const push = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => { xyz.push(x, y, z); nrm.push(nx, ny, nz); };
+    for (let i = 0; i < 80; i++) {
+      const a = (i / 80) * Math.PI * 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      for (const z of [-2, 0, 2]) push(R * c, R * s, z, c, s, 0);
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      push((R + 1.2) * c, (R + 1.2) * s, 0, c, s, 0);
+    }
+    const seeds: Vec3[] = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      seeds.push([R * Math.cos(a), R * Math.sin(a), -2]);
+      seeds.push([R * Math.cos(a), R * Math.sin(a), 2]);
+    }
+    const nominal: FitResult = { type: 'Zylinder', center: [0, 0, 0], normal: [0, 0, 1], radius: R, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 8 };
+    const r = reextract(nominal, new Float32Array(xyz), new Float32Array(nrm), new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: true, maxAngleDeg: 20, sigmaOn: true, sigma: 3 }, seeds);
+    expect(r.removedSigma ?? 0).toBeGreaterThan(0);
+    expect(Math.abs((r.fit.radius ?? 0) - R)).toBeLessThan(0.02);
+  });
+
+  it('keeps points on the face mesh and drops a coplanar point the oversized wire would allow', () => {
+    const positions = new Float32Array([0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0]);
+    const indices = new Uint32Array([0, 1, 2, 0, 2, 3]);
+    const xyz: number[] = [];
+    for (let x = 1; x <= 9; x += 2) for (let y = 1; y <= 9; y += 2) xyz.push(x, y, 0.11);
+    const outside = xyz.length / 3;
+    xyz.push(24, 5, 0.05);
+    const wire: Vec3[][] = [[[-20, -20, 0], [40, -20, 0], [40, 40, 0], [-20, 40, 0]]];
+    const nominal: FitResult = { type: 'Ebene', center: [5, 5, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
+    const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), {
+      ...nominalReexParams(nominal, 2), faceLoops: wire, facePos: positions, faceIdx: indices, angleOn: false, sigmaOn: false,
+    }, [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]]);
+    const kept = Array.from(r.indices);
+    expect(kept.length).toBeGreaterThan(10);
+    expect(kept).not.toContain(outside);
+    expect(r.short).not.toBe(true);
+  });
+
+  it('finds a plane only after the scan is posed into the nominal frame', () => {
+    const pose = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 10, 1];
+    const local: number[] = [];
+    for (let x = 0; x <= 10; x += 2) for (let y = 0; y <= 10; y += 2) local.push(x, y, 0.11);
+    const nominal: FitResult = { type: 'Ebene', center: [5, 5, 10], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
+    const loops: Vec3[][] = [[[0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10]]];
+    const params = { ...nominalReexParams(nominal, 2), faceLoops: loops, angleOn: false, sigmaOn: false };
+    const seeds: Vec3[] = [[0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10]];
+    const missed = reextract(nominal, new Float32Array(local), null, new Uint32Array(0), params, seeds);
+    expect(missed.short).toBe(true);
+    expect(missed.indices.length).toBeLessThan(5);
+    const hit = reextract(nominal, applyPose(new Float32Array(local), pose), null, new Uint32Array(0), params, seeds);
+    expect(hit.indices.length).toBe(local.length / 3);
+    expect(hit.short).not.toBe(true);
   });
 
   it('builds whisker geometry for a small cylinder that has no point index', () => {

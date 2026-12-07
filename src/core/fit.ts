@@ -1,5 +1,5 @@
 // Ausgleichsrechnung (kleinste Quadrate) für Regelgeometrien + automatische Typwahl.
-import { Vec3, add, basis, cross, dot, eigSym3, levenbergMarquardt, norm, scale, sub, unit } from './linalg';
+import { Vec3, add, basis, cross, dot, eigSym3, fitAborted, levenbergMarquardt, norm, scale, sub, unit } from './linalg';
 
 export type GeomType = 'Ebene' | 'Kreis' | 'Zylinder' | 'Langloch' | 'Kegel' | 'Kugel' | 'Torus' | 'Punkt' | 'Linie' | 'Linienzug' | 'Freiformfläche' | 'Abstand' | 'Winkel';
 
@@ -203,6 +203,7 @@ export function fitCylinder(p: Vec3[], axisHint: Vec3): FitResult {
     const d = tiltAxis(d0, x[0], x[1]);
     const c = add(c0, add(scale(u, x[2]), scale(v, x[3])));
     for (let i = 0; i < p.length; i++) {
+      if ((i & 4095) === 0 && fitAborted()) throw new Error('Cancelled');
       const w = sub(p[i], c); const t = dot(w, d);
       o[i] = Math.hypot(w[0] - t * d[0], w[1] - t * d[1], w[2] - t * d[2]) - x[4];
     }
