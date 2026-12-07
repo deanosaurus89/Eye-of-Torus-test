@@ -370,7 +370,8 @@ export function radiusGap(nominalR: number | undefined, measuredR: number | unde
  */
 export function sizedSearchDist(nominalR: number | undefined, maxDist: number): number {
   if (!(nominalR != null && nominalR > 0)) return maxDist;
-  return Math.min(maxDist, Math.max(0.35, Math.min(nominalR * 0.5, 1.25)));
+  // A band wider than a few tenths of a millimetre around a circle takes the neighbouring face and moves the radius.
+  return Math.min(maxDist, Math.max(0.15, Math.min(nominalR * 0.05, 0.35)));
 }
 
 /** A circle or slot from CAD is a hole unless the nominal says it is a pin. A line is a pin (outer). */

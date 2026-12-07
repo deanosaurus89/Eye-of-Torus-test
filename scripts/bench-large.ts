@@ -8,10 +8,10 @@ import { averageDistancesAt } from '../src/core/colormap';
 import { icpPointToPlane } from '../src/core/align';
 import { sameSurfaceIds } from '../src/core/cadjoin';
 import { buildCadBvh, writeBvhDistances } from '../src/core/cmapfast';
-import { trimmedSurface } from '../src/core/trim';
+import { analyticShell, trimmedSurface } from '../src/core/trim';
 import { lookupTrim } from '../src/core/trimcache';
 import { colorMapPayload } from '../src/core/colormap';
-import { uniformStride, FIT_POINT_CAP } from '../src/core/fitcap';
+import { fitPlaneIndexed } from '../src/core/fitall';
 import { whiskerLength } from '../src/core/exag';
 import type { FitResult } from '../src/core/fit';
 
@@ -176,11 +176,25 @@ if ('dist' in saved[0]) throw new Error('autosave kept colour distances');
 row('Switch re-trim (old path)', uncachedSwitchMs, TARGET_OP, 'one full-mesh trim, before the cache');
 const cachedOk = row('Cached alignment switch', cachedSwitchMs, TARGET_OP, `trim builds ${trimBuilds}, no colour base64, no GPU upload`);
 row('Autosave colour record', saveMs, 100, `${bigDist.length.toLocaleString('en-US')} distances left out`);
-const fitSrc = Array.from({ length: Math.min(nv, 489_685) }, (_, i) => i);
-const tFit = performance.now();
-const fitted = uniformStride(fitSrc);
-const fitMs = performance.now() - tFit;
-row('Extract fit sample', fitMs, TARGET_OP, `${fitSrc.length.toLocaleString('en-US')} points → ${fitted.length.toLocaleString('en-US')} (cap ${FIT_POINT_CAP})`);
+for (const count of [500_000, 1_000_000]) {
+  const pos = new Float64Array(count * 3);
+  const idx = new Uint32Array(count);
+  for (let i = 0; i < count; i++) {
+    idx[i] = i;
+    pos[3 * i] = (i % 1000) * 0.05;
+    pos[3 * i + 1] = ((i / 1000) | 0) * 0.05;
+    pos[3 * i + 2] = i === count - 1 ? 1 : 0;
+  }
+  const tFit = performance.now();
+  const fitted = fitPlaneIndexed(pos, idx);
+  const fitMs = performance.now() - tFit;
+  if (fitted.form < 0.5) throw new Error(`full-point plane fit of ${count} missed the extreme`);
+  row(`Full-point plane fit ${count.toLocaleString('en-US')}`, fitMs, TARGET_OP, `form ${fitted.form.toFixed(4)}, every point`);
+}
+const cyl: FitResult = { type: 'Zylinder', center: [0, 0, 0], normal: [0, 0, 1], radius: 10, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
+const tShell = performance.now();
+analyticShell(cyl, mesh.positions, new Uint32Array([0, 1, 2, 3]), 72, { span: 'wall' });
+row('Cylinder shell draw', performance.now() - tShell, TARGET_OP, `${nv.toLocaleString('en-US')} vertices, strided past 200,000`);
 const spike = Math.abs(whiskerLength(1, 50, 2));
 if (spike > 2) throw new Error('whisker longer than the feature');
 if (trimBuilds !== 1) throw new Error(`alignment switch rebuilt the trim ${trimBuilds} times`);

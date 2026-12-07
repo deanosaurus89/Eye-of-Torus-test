@@ -1210,7 +1210,7 @@ MW.renderScene = function renderScene() {
   MW.viewer.clearPrims();
   const p = MW.ovm().on('preview') ? MW.state.preview : null;
   MW.renderCurves();
-  if (MW.state.an.on && MW.state.an.whisk && MW.state.an.res?.pos && MW.state.an.res.dir) { const g = MW.anRange(MW.state.an.res); MW.viewer.addArrows(MW.state.an.res.pos, MW.state.an.res.dir, MW.state.an.res.dev, MW.state.an.exag, g.h, g.c); }
+  if (MW.state.an.on && MW.state.an.whisk && MW.state.an.res?.pos && MW.state.an.res.dir && MW.state.an.res.dev) { const g = MW.anRange(MW.state.an.res); MW.viewer.addArrows(MW.state.an.res.pos, MW.state.an.res.dir, MW.state.an.res.dev, MW.state.an.exag, g.h, g.c); }
   { const R = MW.showZone && MW.ovm().on('zone') ? reexPreview(MW.zoneAlive) : null; if (R) MW.viewer.addRegion(R); }
   if (MW.showZone && p?.zone) MW.viewer.addRegion(p.zone);
   if (MW.state.an.on && MW.state.an.res?.cpos) { const v = MW.state.an.res.cpos; MW.viewer.addCirclePos(v, Math.max(1, MW.state.an.axLoc), MW.state.an.axLab.dev ? `${tt('deviation')} Ø ${MW.fmt(v.val, 4)}${v.status === 'IO' ? ' ✔' : v.status === 'NIO' ? ' ✘' : ''}` : '', true, { zone: MW.state.an.axLab.zone ? `${tt('zone')} Ø ${MW.fmt(v.tol, 4)}` : '', nom: MW.state.an.axLab.nom ? tt('nominal (TED)') : '' }); }

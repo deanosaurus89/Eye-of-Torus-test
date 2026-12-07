@@ -187,7 +187,7 @@ MW.createColorMap = async function createColorMap() {
     MW.colorMaps.push(rec);
     MW.colorDist.set(rec.id, dist);
     MW.renderAll();
-    void ensureShown(rec).then(() => MW.renderScene());
+    void ensureShown(rec).then(() => { if (rec.visible) MW.renderScene(); });
     MW.colorTimings = { ...(MW.colorTimings ?? {}), e2eMs: performance.now() - t0 };
     MW.status(tt('Color map: {0} points, mean {1} mm.', stats.n, stats.mean.toFixed(3)));
   } finally { progressEnd(); }
@@ -269,7 +269,7 @@ MW.recomputeColorMaps = async function recomputeColorMaps() {
   if (maps.some((m) => m.visible)) MW.renderScene();
   for (const m of maps) {
     if (!m.visible || (m as { shown?: Float32Array }).shown) continue;
-    void ensureShown(m).then(() => { if (MW.activeAlign === align) MW.renderScene(); });
+    void ensureShown(m).then(() => { if (m.visible && MW.activeAlign === align) MW.renderScene(); });
   }
 };
 
@@ -310,16 +310,29 @@ MW.recolorActiveMap = function recolorActiveMap() {
   if (st) st.textContent = `${tt('Min')} ${stats.min.toFixed(3)} · ${tt('Max')} ${stats.max.toFixed(3)} · ${tt('Mean')} ${stats.mean.toFixed(3)} · σ ${stats.std.toFixed(3)} · ${stats.inside.toFixed(0)}% ${tt('in tol')}`;
 };
 
+let colorPaintKey = '';
 MW.applyColorMap = function applyColorMap() {
   const map = (MW.colorMaps as ColorMapRec[]).find((m) => m.visible);
   const bar = document.getElementById('cad-colorbar');
-  if (!map) { bar?.remove(); return; }
+  if (!map) { colorPaintKey = ''; bar?.remove(); return; }
   const dist = shownDistances(map);
   const colors = MW.viewer?.colors as Float32Array | null;
   if (!dist || !colors || dist.length !== colors.length / 3) return;
   const view = MW.colorView;
   const paint = { under: view.under, over: view.over, steps: view.steps, ends: 'limits' as const };
   const scale = map.scale || 'classic';
+  let sig = 0;
+  for (let i = 0; i < dist.length; i += 8192) sig += dist[i];
+  const key = `${map.id}|${map.vmin}|${map.vmax}|${map.tol}|${scale}|${view.under}|${view.over}|${view.steps}|${dist.length}|${sig}`;
+  if (key === colorPaintKey) {
+    const legend = document.getElementById('cad-colorbar');
+    if (legend) {
+      legend.classList.toggle('open', !!view.scaleOpen);
+      legend.classList.toggle('collapsed', !view.legendOpen);
+    }
+    return;
+  }
+  colorPaintKey = key;
   const next = new Float32Array(colors);
   for (let i = 0; i < dist.length; i++) {
     const rgb = scaleColor(scale, dist[i], map.vmin, map.vmax, map.tol, paint);
@@ -327,6 +340,7 @@ MW.applyColorMap = function applyColorMap() {
     next[3 * i] = rgb[0]; next[3 * i + 1] = rgb[1]; next[3 * i + 2] = rgb[2];
   }
   colors.set(next);
+  MW.viewer.markColors();
   const stats = colorStats(dist, map.tol);
   const nBin = Math.max(8, view.steps || 12);
   const hist = deviationHistogram(dist, map.vmin, map.vmax, nBin);

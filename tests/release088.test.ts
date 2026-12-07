@@ -3,11 +3,15 @@ import { radiusGap } from '../src/core/cadnominal';
 import { sameSurfaceIds } from '../src/core/cadjoin';
 import { edgeSegments } from '../src/core/cadedge';
 import { whiskerLength } from '../src/core/exag';
-import { uniformStride, FIT_POINT_CAP } from '../src/core/fitcap';
 import { icpPointToPlane } from '../src/core/align';
 import { asNode, nodeToJSON } from '../src/core/featuremodel';
-import type { FitResult } from '../src/core/fit';
+import { fitPlane, type FitResult } from '../src/core/fit';
+import { fitPlaneIndexed } from '../src/core/fitall';
+import { nominalReexParams, sizedSearchDist } from '../src/core/cadnominal';
+import { reextract } from '../src/core/reextract';
+import { analyticShell } from '../src/core/trim';
 import { applyPose } from '../src/core/trimcache';
+import type { Vec3 } from '../src/core/linalg';
 
 describe('2026.0.88 features on a large aligned scan', () => {
   it('warns on a small radius that leaves the nominal', () => {
@@ -72,12 +76,108 @@ describe('2026.0.88 features on a large aligned scan', () => {
     expect(same[0]).toBe(0);
   });
 
-  it('fits a uniform sample and recovers the same shift on a small and a larger cloud', () => {
-    const rows = Array.from({ length: 50_000 }, (_, i) => i);
-    const sample = uniformStride(rows);
-    expect(sample.length).toBeLessThanOrEqual(FIT_POINT_CAP);
-    expect(sample[0]).toBe(0);
-    expect(sample[sample.length - 1]).toBeLessThan(50_000);
+  it('fits every point, including one extreme that a stride would skip', () => {
+    const n = 20002;
+    const pos = new Float64Array(n * 3);
+    const idx = new Uint32Array(n);
+    const pts: Vec3[] = [];
+    for (let i = 0; i < n; i++) {
+      idx[i] = i;
+      const x = (i % 200) * 0.1, y = Math.floor(i / 200) * 0.1, z = i === n - 1 ? 1 : 0;
+      pos[3 * i] = x; pos[3 * i + 1] = y; pos[3 * i + 2] = z;
+      pts.push([pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]]);
+    }
+    const ref = fitPlane(pts);
+    const got = fitPlaneIndexed(pos, idx);
+    expect(got.form).toBe(ref.form);
+    expect(got.rms).toBe(ref.rms);
+    expect(got.center[0]).toBe(ref.center[0]);
+    expect(got.center[1]).toBe(ref.center[1]);
+    expect(got.center[2]).toBe(ref.center[2]);
+    expect(got.normal[0]).toBe(ref.normal[0]);
+    expect(got.normal[1]).toBe(ref.normal[1]);
+    expect(got.normal[2]).toBe(ref.normal[2]);
+    const skipped = new Uint32Array(n / 2);
+    for (let i = 0; i < skipped.length; i++) skipped[i] = i * 2;
+    const sub = fitPlaneIndexed(pos, skipped);
+    expect(got.form).toBeGreaterThan(0.5);
+    expect(sub.form).toBeLessThan(got.form * 0.5);
+    const nominal: FitResult = { type: 'Ebene', center: [0, 0, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
+    const extracted = reextract(nominal, pos, null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: false, iterations: 2 }, [[0, 0, 0], [20, 0, 0], [20, 10, 0], [0, 10, 0]]);
+    expect(Array.from(extracted.indices)).toContain(n - 1);
+    expect(extracted.fit.form).toBeGreaterThan(0.5);
+  });
+
+  it('keeps points on the trimmed face and drops a neighbouring surface', () => {
+    const loops: Vec3[][] = [[[0, 0, 0], [10, 0, 0], [10, 4, 0], [4, 4, 0], [4, 10, 0], [0, 10, 0]]];
+    const xyz: number[] = [];
+    const add = (x: number, y: number, z: number) => { xyz.push(x, y, z); return xyz.length / 3 - 1; };
+    for (let x = 0; x <= 10; x++) for (let y = 0; y <= 4; y++) add(x, y, 0);
+    for (let x = 0; x <= 4; x++) for (let y = 5; y <= 10; y++) add(x, y, 0);
+    const intruder = add(8, 8, 0);
+    const wall = add(2, 2, 5);
+    const onFace = add(2, 2, 0.2);
+    const nominal: FitResult = { type: 'Ebene', center: [5, 5, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
+    const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), faceLoops: loops, angleOn: false, iterations: 2 }, loops[0]);
+    const kept = Array.from(r.indices);
+    expect(kept).not.toContain(intruder);
+    expect(kept).not.toContain(wall);
+    expect(kept).toContain(onFace);
+    expect(kept.length).toBeGreaterThan(20);
+  });
+
+  it('fits a circle of radius 6.02 from the edge and not the ring beside it', () => {
+    const R = 6.02;
+    const xyz: number[] = [];
+    const seeds: Vec3[] = [];
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2;
+      const x = R * Math.cos(a) + 0.01 * Math.sin(3 * a), y = R * Math.sin(a);
+      xyz.push(x, y, 0);
+      seeds.push([x, y, 0]);
+      xyz.push(7.5 * Math.cos(a), 7.5 * Math.sin(a), 0);
+    }
+    const nominal: FitResult = { type: 'Kreis', center: [0, 0, 0], normal: [0, 0, 1], radius: R, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 72 };
+    const plane: FitResult = { type: 'Ebene', center: [0, 0, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 3 };
+    const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, sizedSearchDist(R, 2)), angleOn: false, iterations: 2 }, seeds, null, plane);
+    expect(r.indices.length).toBe(72);
+    expect(Math.abs((r.fit.radius ?? 0) - R)).toBeLessThan(0.1);
+  });
+
+  it('rejects the opposite wall of a partial cylinder', () => {
+    const R = 10;
+    const loop: Vec3[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const a = -Math.PI / 2 + (i / 24) * Math.PI;
+      loop.push([R * Math.cos(a), R * Math.sin(a), 0]);
+    }
+    for (let i = 24; i >= 0; i--) {
+      const a = -Math.PI / 2 + (i / 24) * Math.PI;
+      loop.push([R * Math.cos(a), R * Math.sin(a), 8]);
+    }
+    const xyz: number[] = [];
+    const add = (x: number, y: number, z: number) => { xyz.push(x, y, z); return xyz.length / 3 - 1; };
+    const front: number[] = [];
+    for (let i = 0; i <= 8; i++) {
+      const a = -Math.PI / 3 + (i / 8) * (2 * Math.PI / 3);
+      front.push(add(R * Math.cos(a), R * Math.sin(a), 4));
+    }
+    const back = add(-R, 0, 4);
+    const nominal: FitResult = { type: 'Zylinder', center: [0, 0, 4], normal: [0, 0, 1], radius: R, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 8 };
+    const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), faceLoops: [loop], angleOn: false, iterations: 1 }, loop);
+    const kept = Array.from(r.indices);
+    for (const id of front) expect(kept).toContain(id);
+    expect(kept).not.toContain(back);
+  });
+
+  it('builds whisker geometry for a small cylinder that has no point index', () => {
+    const fit: FitResult = { type: 'Zylinder', center: [0, 0, 0], normal: [0, 0, 1], radius: 0.3, length: 0.4, rms: 0, form: 0.05, maxPos: 0.05, maxNeg: 0, n: 0 };
+    const shell = analyticShell(fit, new Float32Array(0), undefined, 24, { span: 'wall' });
+    expect(shell.tri.length).toBeGreaterThan(0);
+    expect(shell.edges).toBeDefined();
+  });
+
+  it('recovers the same shift on a small and a larger cloud', () => {
     const cloud = (n: number) => {
       const src: [number, number, number][] = [];
       const tgt: { p: [number, number, number]; n: [number, number, number] }[] = [];

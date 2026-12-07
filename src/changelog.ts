@@ -7,9 +7,10 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
-  { version: '2026.0.88', date: '2026-12-06', items: [
+  { version: '2026.0.88', date: '2026-12-07', items: [
     'A feature is extracted in the alignment that is active at that moment, and that alignment is stored on the feature. Used points, the fitted geometry and deviation whiskers stay on the scan after the alignment moves.',
-    'Extract and Smart Detect fit at most 20,000 evenly spaced points. The full set that passed the distance test is still stored. The progress bar shows before the work starts, and Cancel stops it without reloading the scan.',
+    'The fit and the form use every accepted point. A short sample is only a start value. Accepted points lie within the max distance of the trimmed face, so a neighbouring surface is not included. The progress bar shows before the work starts, and Cancel stops it without reloading the scan.',
+    'A circle is fitted from points on its edge. The search band stays narrow, so the radius is not pulled onto the face beside the edge. A colour map does not make the next extraction return no points.',
     'Clicking a cylinder keeps that cylinder. A neighbouring hole with a different radius is not joined in. CAD edges are separate segments, so a wire no longer draws a chord across the part.',
     'Deviation whiskers scale with the feature size, so a small feature with a large deviation does not throw spikes across the view. A radius that leaves its nominal by more than 0.3 mm or 15 % is reported, including a small pin.',
   ] },

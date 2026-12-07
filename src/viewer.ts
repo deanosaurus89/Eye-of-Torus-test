@@ -310,6 +310,7 @@ export class Viewer {
   }
   /** Analyse-Whisker: Linie je Punkt entlang der Elementnormalen, Länge = Abweichung × Überhöhung, Farbe wie Farbkarte. */
   addWhiskers(pos: Float32Array, dir: Float32Array, dev: Float32Array, exag: number, r: number, maxN = 6000) {
+    if (!pos || !dir || !dev?.length) return;
     const n = dev.length, step = Math.max(1, Math.ceil(n / maxN)), v: number[] = [], col: number[] = [];
     const size = cloudSize(pos, Math.max(1, Math.floor(n / 400)));
     for (let i = 0; i < n; i += step) {
@@ -323,6 +324,7 @@ export class Viewer {
   }
   /** Analyse-Pfeile: dicke, farbcodierte Vektoren (InstancedMesh, Schaft + Spitze) je Punkt entlang der Normalen. */
   addArrows(pos: Float32Array, dir: Float32Array, dev: Float32Array, exag: number, r: number, c0 = 0, maxN = 4000) {
+    if (!pos || !dir || !dev?.length) return;
     const n = dev.length, step = Math.max(1, Math.ceil(n / maxN)), m = Math.ceil(n / step);
     const size = cloudSize(pos, Math.max(1, Math.floor(n / 400)));
     let sp = 0; { let ext = 0; for (let i = 0; i < n; i += step) ext = Math.max(ext, Math.abs(whiskerLength(dev[i], exag, size))); sp = Math.max(this.radius / 900, Math.min(this.radius / 120, ext / 10 || this.radius / 300)); }
@@ -353,10 +355,12 @@ export class Viewer {
   /** Trimmed feature geometry: fitted surface over the selected triangles + boundary contour.
    *  `edgeColor` overrides the contour colour (selection boundaries use a darker shade of the fill). */
   addTrimmed(tri: Float32Array, edges: Float32Array, color: number, selected: boolean, edgeColor?: number, opacity?: number) {
+    if (!tri?.length) return;
+    const edgeBuf = edges?.length ? edges : new Float32Array(0);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(tri, 3));
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: opacity ?? (selected ? 0.35 : 0.2), side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     m.renderOrder = selected ? 4 : 2; m.raycast = () => {}; this.prims.add(m);
-    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(edges, 3));
+    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(edgeBuf, 3));
     const l = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: edgeColor ?? (selected ? 0xff2bd6 : color), depthTest: !selected })); l.renderOrder = 6; this.prims.add(l);
   }
   /** Closed loop as straight segments (no curve smoothing). */
@@ -453,9 +457,9 @@ export class Viewer {
       if (lab.req) this.addText(mid.clone().addScaledVector(side, -an.zone * locEx / 2).addScaledVector(d, -L * 0.3).toArray(), lab.req, '#c26200');
     }
     // envelope: minimum-zone cylinder enclosing the derived median line (Ø = straightness), drawn with the same form scale
-    if (show.env !== false && an.envAxis && an.centers.length >= 2 && an.straightness > 0) {
-      const ep = V(displayPoint(an, an.envAxis.p, formEx, locEx)), ed = V(an.envAxis.d).normalize(), R = (an.straightness / 2) * Math.max(1, formEx || 1);
-      const g = new THREE.CylinderGeometry(R, R, an.length * 1.05, 40, 4, true);
+    if (show.env !== false && an.envAxis && an.centers.length >= 2 && an.straightness > 1e-9 && an.length > 1e-6) {
+      const ep = V(displayPoint(an, an.envAxis.p, formEx, locEx)), ed = V(an.envAxis.d).normalize(), R = Math.max(1e-4, (an.straightness / 2) * Math.max(1, formEx || 1));
+      const g = new THREE.CylinderGeometry(R, R, Math.max(1e-4, an.length * 1.05), 40, 4, true);
       const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x8e44ad, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false }));
       const wire = new THREE.LineSegments(new THREE.EdgesGeometry(g, 1), new THREE.LineBasicMaterial({ color: 0x8e44ad, transparent: true, opacity: 0.7, depthTest: false }));
       for (const o of [mesh, wire]) { o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ed); o.position.copy(ep); o.renderOrder = 6; o.raycast = () => {}; this.prims.add(o); }
@@ -499,9 +503,9 @@ export class Viewer {
       let o: THREE.Object3D | null = null;
       switch (f.type) {
         case 'Ebene': { const z = Math.max(s * 0.25, 5); o = mk(new THREE.PlaneGeometry(z, z), color); o.quaternion.copy(qz); o.position.copy(c).addScaledVector(n, d); break; }
-        case 'Zylinder': { const R = Math.max(1e-6, f.radius! + d); o = mk(new THREE.CylinderGeometry(R, R, f.length || f.radius!, 48, 1, true), color); o.quaternion.copy(q); o.position.copy(c); break; }
-        case 'Kugel': { const R = Math.max(1e-6, f.radius! + d); o = mk(new THREE.SphereGeometry(R, 32, 20), color); o.position.copy(c); break; }
-        case 'Kreis': { const R = Math.max(1e-6, f.radius! + d), w = Math.max(f.radius! * 0.04, 0.05); o = mk(new THREE.RingGeometry(R - w / 2, R + w / 2, 72), color); o.quaternion.copy(qz); o.position.copy(c); break; }
+        case 'Zylinder': { const rad = Math.max(1e-4, (f.radius ?? 0) + d); const len = Math.max(1e-4, f.length || rad); o = mk(new THREE.CylinderGeometry(rad, rad, len, 48, 1, true), color); o.quaternion.copy(q); o.position.copy(c); break; }
+        case 'Kugel': { const R = Math.max(1e-4, (f.radius ?? 0) + d); o = mk(new THREE.SphereGeometry(R, 32, 20), color); o.position.copy(c); break; }
+        case 'Kreis': { const rad = Math.max(1e-4, (f.radius ?? 0) + d), w = Math.max(rad * 0.04, 0.05); o = mk(new THREE.RingGeometry(Math.max(1e-4, rad - w / 2), rad + w / 2, 72), color); o.quaternion.copy(qz); o.position.copy(c); break; }
         case 'Linie': { if (d <= 0) break; const L = f.length || s * 0.1; o = mk(new THREE.CylinderGeometry(d, d, L, 24, 1, true), 0xff8020); o.quaternion.copy(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...f.direction!).normalize())); o.position.copy(c); break; }
       }
       if (o) { o.renderOrder = 3; out.push(o); }
@@ -512,6 +516,7 @@ export class Viewer {
   /** Freiformfläche: halbtransparente Fläche + Isolinien, Randkurven (kräftig), optional Kontrollnetz. */
   addFreeform(nb: NurbsInfo, color: number, selected: boolean, net: boolean) {
     const t = tessellate(nb as any, 40);
+    if (!t?.positions || !t?.indices) return;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(t.positions, 3)); g.setIndex(new THREE.BufferAttribute(t.indices, 1));
     const surf = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: selected ? 0.18 : 0.1, side: THREE.DoubleSide, depthWrite: false }));
     surf.renderOrder = 2; this.prims.add(surf);

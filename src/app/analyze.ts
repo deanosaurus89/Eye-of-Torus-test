@@ -47,7 +47,7 @@ MW.ctrlAnalysisKind = function ctrlAnalysisKind(c: Control): 'axis' | 'form' | '
   const f = MW.state.features.find((x) => x.id === c.featureIds[0]); if (!f || !f.measured) return null;
   if (c.kind === 'Position' && isPattern(f)) return 'axis'; // bolt-circle pattern: axis view of every hole
   if (c.kind === 'Position' && (f.type === 'Kreis' || f.type === 'Langloch') && !isPattern(f) && c.datumIds?.length) return 'cpos'; // centre point in a Ø zone ⟂ aux plane
-  if (!f.indices.length) return null;
+  if (!f.indices?.length) return null;
   if ((f.type === 'Zylinder' || f.type === 'Kegel') && MW.AXIS_CTRL.includes(c.kind)) return 'axis';
   if ((isZoneControl(c.kind) || isDatumControl(c.kind)) && f.type !== 'Abstand' && f.type !== 'Winkel') return 'form';
   return null;

@@ -9,7 +9,7 @@
 import { t as tt } from '../i18n';
 
 
-import { progressBegin, progressEnd, setProgressCancel } from '../progress';
+import { progressBegin, progressEnd, progressPaint, setProgressCancel } from '../progress';
 
 
 import { MW } from './mw';
@@ -25,9 +25,11 @@ MW.toast = function toast(t: string) {
   MW.status(t);
 }
 
-MW.busy = async function busy<T>(p: Promise<T>, label = tt('Computing …')): Promise<T> {
+MW.busy = async function busy<T>(p: Promise<T> | (() => Promise<T>), label = tt('Computing …')): Promise<T> {
   progressBegin(label);
-  try { return await p; } finally { progressEnd(); }
+  await progressPaint();
+  const job = typeof p === 'function' ? p() : p;
+  try { return await job; } finally { progressEnd(); }
 }
 /** Ask the running calculation to stop. The scan in the worker stays loaded. */
 MW.cancelCompute = async function cancelCompute() {

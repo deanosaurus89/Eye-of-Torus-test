@@ -56,7 +56,7 @@ function trimSpec(f: FeatureView, kind: string): TrimSpec {
   const seals = (f.fp?.seals?.length ?? 0) + (f.frozen?.sealed?.length ?? 0);
   return {
     cad: kind + '|' + (f.cadFace ?? '') + '|' + (fit.center?.map(numKey).join(',') ?? '') + '|' + numKey(fit.radius) + '|' + numKey(fit.length) + '|' + numKey(fit.halfAngle),
-    indices: f.indices.length,
+    indices: f.indices?.length ?? 0,
     seals,
     zone: (f.fp?.zoneSrc ?? '') + '|' + (f.type ?? ''),
   };
@@ -67,9 +67,10 @@ MW.curveTrimFor = function curveTrimFor(f: FeatureView) {
   const e = lookupTrim(MW.curveCache as Map<number, import('../core/trimcache').TrimEntry>, f.id, trimSpec(f, 'curve'), alignPose(), () => {
     const buf = MW.viewer.model?.geometry.getAttribute('position')?.array as Float32Array | undefined;
     const pts: Vec3[] = [];
-    if (buf) {
-      const step = Math.max(1, Math.ceil(f.indices.length / 6000));
-      for (let i = 0; i < f.indices.length; i += step) { const v = f.indices[i]; pts.push([buf[3 * v], buf[3 * v + 1], buf[3 * v + 2]]); }
+    const ix = f.indices;
+    if (buf && ix?.length) {
+      const step = Math.max(1, Math.ceil(ix.length / 6000));
+      for (let i = 0; i < ix.length; i += step) { const v = ix[i]; pts.push([buf[3 * v], buf[3 * v + 1], buf[3 * v + 2]]); }
     }
     const seg = pts.length ? trimmedCurve(localFit(f.measured!), pts) : null;
     return { tri: seg ?? new Float32Array(0), edges: new Float32Array(0) };
@@ -112,7 +113,8 @@ MW.shellFor = function shellFor(f: FeatureView) {
   return lookupTrim(MW.shellCache as Map<number, import('../core/trimcache').TrimEntry>, f.id, trimSpec(f, cone ? 'cone' : 'wall'), alignPose(), () => {
     const pos = MW.viewer.model!.geometry.getAttribute('position').array as Float32Array;
     const fit = localFit(f.measured!);
-    const r = cone ? coneDisplayShell(fit, pos, f.indices) : cylinderDisplayShell(fit, pos, f.indices);
+    const ix = f.indices ?? new Uint32Array(0);
+    const r = cone ? coneDisplayShell(fit, pos, ix) : cylinderDisplayShell(fit, pos, ix);
     return { tri: r.tri, edges: r.edges };
   });
 }
@@ -174,7 +176,7 @@ MW.previewLoops = function previewLoops(p: { fit: FitResult; indices: Uint32Arra
 
 MW.featPoints = function featPoints(fid: number): Vec3[] | null {
   const hit = MW.ptsCache.get(fid); if (hit) return hit;
-  const f = MW.state.features.find((x) => x.id === fid); if (!f || !f.indices.length || !MW.viewer.model) return null;
+  const f = MW.state.features.find((x) => x.id === fid); if (!f?.indices?.length || !MW.viewer.model) return null;
   const pos = MW.viewer.model.geometry.getAttribute('position').array as Float32Array;
   const step = Math.max(1, Math.ceil(f.indices.length / 6000)), raw = new Float32Array(Math.ceil(f.indices.length / step) * 3);
   let w = 0;

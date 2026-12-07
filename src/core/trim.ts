@@ -112,6 +112,10 @@ export interface ShellOpt {
   axial1?: number;
 }
 /** Axial extent [mm] along the fitted axis of mesh vertices within `band` of the surface, or null when too few. */
+function meshStep(nv: number): number {
+  return nv <= 200_000 ? 1 : Math.ceil(nv / 200_000);
+}
+
 export function surfaceAxial(f: FitResult, pos: ArrayLike<number>, band = SURFACE_SPAN_BAND): [number, number] | null {
   const n = unit(f.normal), c = f.center; let t0 = Infinity, t1 = -Infinity, k = 0;
   for (let i = 0; i < pos.length / 3; i++) {
@@ -129,7 +133,8 @@ export function surfaceAxial(f: FitResult, pos: ArrayLike<number>, band = SURFAC
  * `span: 'surface'` uses the whole mesh frustum of a cone. Edges are clean circles/arcs at t0 and t1 (+ the two axial
  * lines of an open wall) – no polygonal outline of the mesh selection.
  */
-export function analyticShell(f: FitResult, pos: ArrayLike<number>, verts: Uint32Array, bins = 72, opt?: ShellOpt): { tri: Float32Array; edges: Float32Array; closed: boolean; t0: number; t1: number; a0: number; a1: number } {
+export function analyticShell(f: FitResult, pos: ArrayLike<number>, verts: Uint32Array | null | undefined, bins = 72, opt?: ShellOpt): { tri: Float32Array; edges: Float32Array; closed: boolean; t0: number; t1: number; a0: number; a1: number } {
+  if (!verts) verts = new Uint32Array(0);
   const n = unit(f.normal), c = f.center, [u, v] = basis(n), occ = new Uint8Array(bins);
   const ts: number[] = [], surf = opt?.span === 'surface', wall = opt?.span === 'wall', band = opt?.band ?? SURFACE_SPAN_BAND;
   const mark = (p: Vec3, angular: boolean) => {
@@ -142,8 +147,9 @@ export function analyticShell(f: FitResult, pos: ArrayLike<number>, verts: Uint3
     const a = Math.atan2(dot(q, v), dot(q, u)); occ[Math.min(bins - 1, Math.floor(((a + Math.PI) / (2 * Math.PI)) * bins))] = 1;
   };
   const at = (k: number): Vec3 => [pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]];
+  const nv = (pos.length / 3) | 0, step = meshStep(nv);
   if (surf) {
-    for (let k = 0; k < pos.length / 3; k++) { const p = at(k); if (Math.abs(signedDistance(f, p)) > band) continue; mark(p, true); }
+    for (let k = 0; k < nv; k += step) { const p = at(k); if (Math.abs(signedDistance(f, p)) > band) continue; mark(p, true); }
     if (ts.length < 8) { ts.length = 0; occ.fill(0); for (let i = 0; i < verts.length; i++) mark(at(verts[i]), true); }
   } else for (let i = 0; i < verts.length; i++) mark(at(verts[i]), !wall);
   ts.sort((a, b) => a - b);
@@ -152,7 +158,7 @@ export function analyticShell(f: FitResult, pos: ArrayLike<number>, verts: Uint3
   if (wall) {
     occ.fill(0);
     let hit = 0;
-    for (let k = 0; k < pos.length / 3; k++) {
+    for (let k = 0; k < nv; k += step) {
       const p = at(k);
       if (Math.abs(signedDistance(f, p)) > band) continue;
       const t = (p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1] + (p[2] - c[2]) * n[2];
@@ -171,9 +177,9 @@ export function analyticShell(f: FitResult, pos: ArrayLike<number>, verts: Uint3
   let best = 0, bestEnd = -1, run = 0;
   for (let i = 0; i < 2 * bins; i++) { if (!occ[i % bins]) { run++; if (run > best && run <= bins) { best = run; bestEnd = i; } } else run = 0; }
   const closed = best <= 2; // ≤ 10° gap (scan holes, sparse lines) counts as a closed wall
-  const step = (2 * Math.PI) / bins;
+  const ang = (2 * Math.PI) / bins;
   let a0 = -Math.PI, a1 = Math.PI;
-  if (!closed) { a0 = -Math.PI + ((bestEnd + 1) % bins) * step; a1 = a0 + (bins - best) * step; }
+  if (!closed) { a0 = -Math.PI + ((bestEnd + 1) % bins) * ang; a1 = a0 + (bins - best) * ang; }
   const R = (t: number) => f.type === 'Kegel' ? Math.max(0, f.radius! + t * Math.tan(f.halfAngle ?? 0)) : f.radius!;
   const P = (a: number, t: number): Vec3 => { const r = R(t), ca = Math.cos(a) * r, sa = Math.sin(a) * r; return [c[0] + n[0] * t + u[0] * ca + v[0] * sa, c[1] + n[1] * t + u[1] * ca + v[1] * sa, c[2] + n[2] * t + u[2] * ca + v[2] * sa]; };
   const na = Math.max(8, Math.round(((a1 - a0) / (2 * Math.PI)) * 96)), nt = 4, tri: number[] = [], ed: number[] = [];

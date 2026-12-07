@@ -775,8 +775,8 @@ MW.ctrlTitle = (c: Control) => { const f = MW.state.features.find((x) => x.id ==
 MW.AN_SOURCES = {
   form: async () => {
     const C = MW.state.an.ctrl != null ? MW.state.controls.find((c) => c.id === MW.state.an.ctrl) : undefined;
-    let fs = MW.state.features.filter((f) => (C ? f.id === C.featureIds[0] : MW.state.sel.includes(f.id)) && f.type !== 'Abstand' && f.indices.length);
-    if (!fs.length) fs = MW.state.features.filter((f) => !MW.state.hidden.has(f.id) && f.type !== 'Abstand' && f.indices.length);
+    let fs = MW.state.features.filter((f) => (C ? f.id === C.featureIds[0] : MW.state.sel.includes(f.id)) && f.type !== 'Abstand' && !!f.indices?.length);
+    if (!fs.length) fs = MW.state.features.filter((f) => !MW.state.hidden.has(f.id) && f.type !== 'Abstand' && !!f.indices?.length);
     if (!fs.length) { MW.toast(tt('No features to analyze – create a feature first.')); return null; }
     const parts = await MW.busy(Promise.all(fs.map((f) => MW.engine.call<any>({ op: 'dev', indices: f.indices, fit: f.measured! }))));
     const n = parts.reduce((a, r) => a + r.dev.length, 0), idx = new Uint32Array(n), dev = new Float32Array(n), pos = new Float32Array(3 * n), dir = new Float32Array(3 * n);
@@ -799,8 +799,8 @@ MW.AN_SOURCES = {
   axis: async () => {
     const C = MW.state.an.ctrl != null ? MW.state.controls.find((c) => c.id === MW.state.an.ctrl) : undefined;
     const pat = C ? MW.state.features.find((f) => f.id === C.featureIds[0] && isPattern(f)) : undefined;
-    let fs = pat ? pat.cons!.refs.map((id) => MW.state.features.find((f) => f.id === id)).filter((f): f is FeatureView => !!f?.measured && !!f.indices.length) : C ? MW.state.features.filter((f) => f.id === C.featureIds[0]) : MW.state.features.filter((f) => MW.state.sel.includes(f.id) && (f.type === 'Zylinder' || f.type === 'Kegel') && f.indices.length);
-    if (!fs.length) fs = MW.state.features.filter((f) => !MW.state.hidden.has(f.id) && (f.type === 'Zylinder' || f.type === 'Kegel') && f.indices.length).slice(0, 1);
+    let fs = pat ? (pat.cons?.refs ?? []).map((id) => MW.state.features.find((f) => f.id === id)).filter((f): f is FeatureView => !!f?.measured && !!f.indices?.length) : C ? MW.state.features.filter((f) => f.id === C.featureIds[0] && !!f.indices?.length) : MW.state.features.filter((f) => MW.state.sel.includes(f.id) && (f.type === 'Zylinder' || f.type === 'Kegel') && !!f.indices?.length);
+    if (!fs.length) fs = MW.state.features.filter((f) => !MW.state.hidden.has(f.id) && (f.type === 'Zylinder' || f.type === 'Kegel') && !!f.indices?.length).slice(0, 1);
     if (!fs.length) { MW.toast(tt('Axis analysis needs a cylinder or cone – create one first.')); return null; }
     const axes = fs.map((f) => MW.axisFor(f, C ?? null));
     MW.state.an.ids = fs.map((f) => f.id);

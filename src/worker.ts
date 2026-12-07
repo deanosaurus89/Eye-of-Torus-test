@@ -13,7 +13,6 @@ import { averageDistancesAt } from './core/colormap';
 import { NurbsParams, boundaryLoop, evalSurface, fitFreeform } from './core/nurbs';
 import { buildBVH, compareToOriginal } from './core/polyedit';
 import { Vector3 } from 'three';
-import { uniformStride } from './core/fitcap';
 import { EdgeGraph, detectCurves, layout as curveLayout, makeCurve, pathThrough, curveFromCtrl, splitCurve, joinCurves, CurveKind, DetectOptions, LayoutOptions, CleanOptions } from './core/curves';
 
 /** Freiformfläche aus Auswahl (Indizes) oder Klick (Regionenwachstum; Krümmungsband/Knickprüfung stoppen an Verrundungen). */
@@ -119,7 +118,7 @@ export type Req =
   | { op: 'aux'; tri: number; point: Vec3; maxAngleDeg: number; type: 'Kreis' | 'Langloch'; plane?: FitResult; ring?: { gap: number; width: number }; fill?: FillParams | null; seedR?: number }
   | { op: 'auxMerge'; tri: number; point: Vec3; maxAngleDeg: number; type: 'Kreis' | 'Langloch'; plane: FitResult; indices: Uint32Array; seedR?: number }
   | { op: 'dev'; indices: Uint32Array; fit: FitResult }
-  | { op: 'reex'; fit: FitResult; indices: Uint32Array; params: ReexParams; seedPts?: Vec3[]; auxPlane?: FitResult | null }
+  | { op: 'reex'; fit: FitResult; indices: Uint32Array; params: ReexParams; seedPts?: Vec3[]; auxPlane?: FitResult | null; matrix?: number[] }
   | { op: 'arm'; stop: Int32Array }
   | { op: 'auxLine'; tri: number; point: Vec3; maxAngleDeg: number; side: 0 | 1; plane?: FitResult; ring?: { gap: number; width: number }; fill?: FillParams | null };
 
@@ -130,21 +129,21 @@ function auxFill(r: { plane: FitResult; planeIdx: Uint32Array }, req: { plane?: 
   if (!req.fill || req.plane || req.ring || !r.planeIdx || r.planeIdx.length < 3) return null;
   const band = req.fill.band > 0 ? req.fill.band : autoBand(r.plane.rms);
   const f = fillOuterBoundary(mesh!.positions, mesh!.vertexNormals ?? null, r.planeIdx, r.plane, { ...req.fill, band }, mesh!.indices);
-  const { p, n } = gather(mesh!, f.indices); const plane = fitType('Ebene', p, n, 0); delete plane.residuals; plane.n = f.indices.length;
+  const { p, n } = gather(mesh!, f.indices, Infinity); const plane = fitType('Ebene', p, n, 0); delete plane.residuals; plane.n = f.indices.length;
   return { plane, indices: f.indices, raised: f.raised, contour: f.contour, added: f.added, band };
 }
 export interface FitParams { k: number; nf?: NormalFilter | null; /** planes: capture all points inside the outer boundary of the region (band ± mm) */ fill?: FillParams | null;
   /** planes without fill: boundary exclusion distance [mm] from the edge of the region */ inset?: number; }
 function fitWithParams(idx: Uint32Array, type: GeomType, prm: FitParams) {
-  let { p, n } = gather(mesh!, idx);
+  let { p, n } = gather(mesh!, idx, Infinity);
   if (p.length < 3) throw new Error('Too few points selected');
   let band: number | undefined; let fit = fitType(type, p, n, prm.k), use = idx, removed = 0, filled = 0, raised: Uint32Array | undefined, contour: number[][][] | undefined, islands: import('./core/fillplane').Island[] | undefined;
   if (prm.fill && type === 'Ebene') {
     band = prm.fill.band > 0 ? prm.fill.band : autoBand(fit.rms);
     const r = fillOuterBoundary(mesh!.positions, mesh!.vertexNormals ?? null, idx, fit, { ...prm.fill, band }, mesh!.indices);
-    use = idx = r.indices; filled = r.added; raised = r.raised; contour = r.contour; islands = r.islands; ({ p, n } = gather(mesh!, idx)); fit = fitType(type, p, n, prm.k);
+    use = idx = r.indices; filled = r.added; raised = r.raised; contour = r.contour; islands = r.islands; ({ p, n } = gather(mesh!, idx, Infinity)); fit = fitType(type, p, n, prm.k);
   } else if (type === 'Ebene' && (prm.inset ?? 0) > 0) {
-    use = idx = insetPlane(mesh!.positions, idx, fit, prm.inset!, mesh!.indices); ({ p, n } = gather(mesh!, idx)); if (p.length < 3) throw new Error('Boundary exclusion distance removes all points'); fit = fitType(type, p, n, prm.k);
+    use = idx = insetPlane(mesh!.positions, idx, fit, prm.inset!, mesh!.indices); ({ p, n } = gather(mesh!, idx, Infinity)); if (p.length < 3) throw new Error('Boundary exclusion distance removes all points'); fit = fitType(type, p, n, prm.k);
   }
   if (prm.nf && n.length === p.length) {
     const keep = normalFilter(fit, p, n, prm.nf);
@@ -164,18 +163,17 @@ function rawFinal(result: any) {
   if (ax?.plane && (f.type === 'Kreis' || f.type === 'Langloch')) {
     let changed = !!f.outliers;
     if (!ax.locked && ax.plane.outliers && ax.indices?.length) { // own aux plane: raw too (an assigned existing plane stays as it is)
-      const g = gather(mesh!, ax.indices); let pl = fitType('Ebene', g.p, g.n, 0); if (dot3(pl.normal, ax.plane.normal) < 0) pl = { ...pl, normal: [-pl.normal[0], -pl.normal[1], -pl.normal[2]] as Vec3 };
+      const g = gather(mesh!, ax.indices, Infinity); let pl = fitType('Ebene', g.p, g.n, 0); if (dot3(pl.normal, ax.plane.normal) < 0) pl = { ...pl, normal: [-pl.normal[0], -pl.normal[1], -pl.normal[2]] as Vec3 };
       delete pl.residuals; pl.n = ax.indices.length; pl.outliers = 0; ax.plane = pl; changed = true; }
     if (!changed) return;
-    const g = gather(mesh!, result.indices), r = fitInPlane(f.type, g.p, ax.plane, false); delete r.residuals; r.n = result.indices.length; r.outliers = 0; result.fit = r; return;
+    const g = gather(mesh!, result.indices, Infinity), r = fitInPlane(f.type, g.p, ax.plane, false); delete r.residuals; r.n = result.indices.length; r.outliers = 0; result.fit = r; return;
   }
   if (!f.outliers) return;
-  const g = gather(mesh!, result.indices); const r = fitType(f.type, g.p, g.n, 0); delete r.residuals; r.n = result.indices.length; r.outliers = 0; result.fit = { ...r, type: f.type };
+  const g = gather(mesh!, result.indices, Infinity); const r = fitType(f.type, g.p, g.n, 0); delete r.residuals; r.n = result.indices.length; r.outliers = 0; result.fit = { ...r, type: f.type };
 }
 const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 function doFit(idx: Uint32Array, type: GeomType | 'auto'): { fit: FitResult; candidates: { type: string; rms: number }[] } {
-  const sample = idx.length > 20_000 ? Uint32Array.from(uniformStride(Array.from(idx))) : idx;
-  const { p, n } = gather(mesh!, sample);
+  const { p, n } = gather(mesh!, idx, Infinity);
   if (p.length < 3) throw new Error('Too few points selected');
   let fit: FitResult, cands: FitResult[] = [];
   if (type === 'auto') { const r = autoFit(p, n); fit = r.best; cands = r.candidates; }
@@ -284,7 +282,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       result = { indices: r.wallIdx, fit: r.fit, candidates: [], aux: { plane: req.plane ?? r.plane, indices: r.planeIdx, bandSide: r.bandSide, raised: af?.raised, contour: af?.contour, filled: af?.added, locked: !!req.plane } };
       }
       if (req.plane && result?.fit && (result.fit.type === 'Kreis' || result.fit.type === 'Langloch')) {
-        const g = gather(mesh!, result.indices);
+        const g = gather(mesh!, result.indices, Infinity);
         const fit = fitInPlane(result.fit.type, g.p, req.plane, false);
         delete fit.residuals; fit.n = result.indices.length; fit.outliers = 0;
         result.fit = fit; result.aux.plane = req.plane; result.aux.locked = true;
@@ -292,7 +290,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
     } else if (req.op === 'fit') {
       step(req.plane ? 'Fitting circle…' : 'Fitting the feature…');
       result = req.params && req.type !== 'auto' ? fitWithParams(req.indices, req.type, req.params) : req.plane && (req.type === 'Kreis' || req.type === 'Langloch' || req.type === 'Linie' || req.type === 'Zylinder')
-        ? (() => { const g = gather(mesh!, req.indices); const fit = fitOnAssignedPlane(req.type, g.p, req.plane!); delete fit.residuals; fit.n = req.indices.length; fit.outliers = 0; return { indices: req.indices, fit, candidates: [] }; })()
+        ? (() => { const g = gather(mesh!, req.indices, Infinity); const fit = fitOnAssignedPlane(req.type, g.p, req.plane!); delete fit.residuals; fit.n = req.indices.length; fit.outliers = 0; return { indices: req.indices, fit, candidates: [] }; })()
         : { indices: req.indices, ...doFit(req.indices, req.type) };
     } else if (req.op === 'auxMerge') {
       const r = mergeAuxWall(mesh!, topo!, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR }, req.type, req.plane, req.indices);
@@ -315,6 +313,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
     } else if (req.op === 'nurbs') {
       result = doNurbs(req);
     } else if (req.op === 'reex') {
+      if (req.matrix) ensureWorld(req.matrix);
       const r = reextract(req.fit, mesh!.positions, mesh!.vertexNormals ?? null, req.indices, req.params, req.seedPts ?? [], mesh!.indices, req.auxPlane ?? null, (frac) => step('Extract', frac), stopFlag);
       result = { ...r, fit: { ...r.fit, residuals: undefined } };
     } else if (req.op === 'curvePair') {
@@ -331,7 +330,7 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
     // fit criterion (minimum zone / tangential circumscribed / inscribed) on the final points; form under every criterion
     const crit = (req as any).crit as FitCrit | undefined;
     if (crit && result?.fit && result?.indices?.length && ['fit', 'aux', 'auxLine', 'reex', 'grow'].includes(req.op)) {
-      const base = result.fit as FitResult; let { p } = gather(mesh!, result.indices, 200000);
+      const base = result.fit as FitResult; let { p } = gather(mesh!, result.indices, Infinity);
       // the robust Gauss fit ignored its outliers (they stay in the indices): evaluate every criterion on the same inliers
       if (base.outliers && base.outliers < p.length - 10) { const nOut = Math.round(base.outliers * p.length / Math.max(1, result.indices.length)), r = p.map((q) => Math.abs(signedDistance(base, q)));
         const thr = [...r].sort((a, b) => b - a)[Math.max(0, nOut - 1)] ?? Infinity; if (nOut > 0) p = p.filter((_, i) => r[i] < thr); }

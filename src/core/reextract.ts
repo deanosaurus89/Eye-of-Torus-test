@@ -16,7 +16,8 @@ import { fillOuterBoundary, insetPlane, rasterTris } from './fillplane';
 import { fitInPlane } from './aux';
 import { FrozenBoundary, frozenCells, frozenTester } from './frozen';
 import { inNominalArc, surfaceAxial } from './trim';
-import { uniformStride } from './fitcap';
+import { fitIndexed } from './fitall';
+import { inFaceTrim, prepareFaceTrim } from './trimface';
 
 export interface ReexParams {
   /** search distance ± [mm]: normal thickness of the search region (and band for All inside boundary) */
@@ -50,6 +51,8 @@ export interface ReexParams {
   fullGeom?: boolean;
   /** @deprecated pre-0.19 projects: separate band of All inside boundary (migrated by normReex) */
   fillBand?: number;
+  /** CAD face loops. Accepted points must lie within maxDist of this trimmed patch, not the infinite solid. */
+  faceLoops?: Vec3[][];
 }
 /** 0.39 (Martin): Suchabstand 1 mm als Standard für die Extraktion (Optionen › Extraktion) */
 export const REEX_DEFAULT: ReexParams = { maxDist: 1, sigma: 3, maxAngleDeg: 30, margin: 0, iterations: 3 };
@@ -204,29 +207,44 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
   const pointLock = p.pointBound === true && !!p.frozenIdx && p.frozenIdx.length >= 3 && type !== 'Ebene';
   const fset = pointLock || (p.frozenIdx && p.frozenIdx.length >= 3 && lateralOf(p) <= 1e-9 && (type === 'Ebene' ? !!p.frozen : true)) ? p.frozenIdx : null;
   const ft = p.frozen && type === 'Ebene' ? frozenTester(p.frozen, p.maxDist, lateralOf(p) - (p.inset ?? 0), !!fset) : null; // exact frozen boundary (no raster)
+  const face = prepareFaceTrim(fit0, p.faceLoops);
+  const accept = (q: Vec3) => inFaceTrim(face, q, p.maxDist);
   const cands: number[] = [];
-  if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q)) cands.push(v); } cands.sort((a, b) => a - b); } // 0.35: frozen point set
+  if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q) && accept(q)) cands.push(v); } cands.sort((a, b) => a - b); } // 0.35: frozen point set
   else for (let v = 0; v < N; v++) {
-    if ((v & 8191) === 0) {
+    if ((v & 4095) === 0) {
       if (stop && stop[0]) throw new Error('Cancelled');
       if (onProgress) onProgress(v / Math.max(N, 1));
     }
-    if (own && !own[v]) continue; const q = P3(pos, v); if ((ft ? ft(q) : inRegion(Rc, q)) && trimPass(p.trims, q)) cands.push(v);
+    if (own && !own[v]) continue; const q = P3(pos, v); if ((ft ? ft(q) : inRegion(Rc, q)) && trimPass(p.trims, q) && accept(q)) cands.push(v);
   }
   onProgress?.(1);
   let fit = fit0, idx = current, removed = 0, cand = 0, it = 0;
   for (it = 0; it < (p.iterations ?? 3); it++) {
-    const sel: number[] = [];
-    for (const v of cands) { const q = P3(pos, v); if (!fset && Math.abs(signedDistance(fit, q)) > p.maxDist) continue; // frozen point set at exclusion 0: keep every creation point
-      if (nrm && cosA > -1) { const nn: Vec3 = [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]]; if (Math.abs(dot(nn, modelNormal(fit, q))) < cosA) continue; } sel.push(v); }
+    if (stop && stop[0]) throw new Error('Cancelled');
+    const pick = (useAngle: boolean) => {
+      const sel: number[] = [];
+      for (let k = 0; k < cands.length; k++) {
+        if ((k & 8191) === 0 && stop && stop[0]) throw new Error('Cancelled');
+        const v = cands[k], q = P3(pos, v);
+        if (!fset && Math.abs(signedDistance(fit, q)) > p.maxDist) continue; // frozen point set at exclusion 0: keep every creation point
+        if (useAngle && nrm && cosA > -1) { const nn: Vec3 = [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]]; if (Math.abs(dot(nn, modelNormal(fit, q))) < cosA) continue; }
+        sel.push(v);
+      }
+      return sel;
+    };
+    let sel = pick(true);
+    if (sel.length < 5 && p.angleOn !== false) sel = pick(false);
     cand = sel.length; if (sel.length < 5) throw new Error('Too few points within the distance/angle criteria');
     const dv = sel.map((v) => signedDistance(fit, P3(pos, v)));
     const mu = dv.reduce((a, b) => a + b, 0) / dv.length, sd = Math.sqrt(dv.reduce((a, b) => a + (b - mu) ** 2, 0) / dv.length);
     const keep = outl ? sel.filter((_, i) => Math.abs(dv[i] - mu) <= p.sigma * sd || sd === 0) : sel; removed = sel.length - keep.length;
-    const sample = uniformStride(keep);
-    const Pp: Vec3[] = sample.map((v) => P3(pos, v)), Nn: Vec3[] = nrm ? sample.map((v) => [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]]) : [];
-    const nf = fitT(type, Pp, Nn.length ? Nn : Pp.map(() => fit.normal));
-    const nIdx = Uint32Array.from(keep); const same = nIdx.length === idx.length && nIdx.every((v, i) => v === idx[i]);
+    if (keep.length < 5) throw new Error('Too few points within the distance/angle criteria');
+    const nIdx = Uint32Array.from(keep);
+    const nf = inPl
+      ? fitT(type, keep.map((v) => P3(pos, v)), nrm ? keep.map((v) => [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]] as Vec3) : keep.map(() => fit.normal))
+      : fitIndexed(type, pos, nrm, nIdx, fit.normal);
+    const same = nIdx.length === idx.length && nIdx.every((v, i) => v === idx[i]);
     fit = { ...nf, type, n: keep.length }; idx = nIdx; if (same) break;
   }
   if (p.fill && type === 'Ebene') {
