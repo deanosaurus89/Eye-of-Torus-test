@@ -32,6 +32,27 @@ function distPoly(x: number, y: number, P: Poly): number {
   return best;
 }
 
+function cloudSpan(pts: Vec3[]): number {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const p of pts) {
+    if (p[0] < x0) x0 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[2] < z0) z0 = p[2];
+    if (p[0] > x1) x1 = p[0]; if (p[1] > y1) y1 = p[1]; if (p[2] > z1) z1 = p[2];
+  }
+  if (!isFinite(x0)) return 0;
+  return Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+}
+
+/** Drop a wire that is far larger than the face samples. An untrimmed rectangle would accept the neighbouring surface. */
+export function loopsForSearch(loops: Vec3[][] | undefined, seeds: Vec3[]): Vec3[][] | undefined {
+  const rings = (loops ?? []).filter((L) => L && L.length >= 3);
+  if (!rings.length) return undefined;
+  if (seeds.length < 3) return rings;
+  const span = cloudSpan(seeds);
+  const pad = Math.max(4, span * 0.25);
+  const kept = rings.filter((L) => cloudSpan(L) <= span + pad);
+  return kept.length ? kept : undefined;
+}
+
 export function prepareFaceTrim(fit: FitResult, loops: Vec3[][] | undefined): FaceTrim {
   const rings = (loops ?? []).filter((L) => L && L.length >= 3);
   if (!rings.length) return { kind: 'none' };

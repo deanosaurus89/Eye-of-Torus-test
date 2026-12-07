@@ -85,7 +85,7 @@ export function trimPass(trims: ZoneTrim[] | undefined, q: Vec3): boolean {
     if (t.keep ? !ins : ins) return false; }
   return true;
 }
-export interface ReexResult { fit: FitResult; indices: Uint32Array; removedSigma: number; candidates: number; iterations: number; region: SearchRegion }
+export interface ReexResult { fit: FitResult; indices: Uint32Array; removedSigma: number; candidates: number; iterations: number; region: SearchRegion; removedAngle?: number; removedDist?: number; searched?: number }
 
 /** Geometry of the search region – also used for the transparent preview body. */
 export type SearchRegion =
@@ -231,6 +231,65 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
   // so points far from that face stay out.
   const cands = tight.length >= 5 ? tight : loose;
   onProgress?.(1);
+  // Nominal extraction, every type: search by distance to the trimmed nominal, then
+  // filter against the fitted geometry until the accepted set stops changing.
+  if (fromNominal && !fset && !p.fill && !p.frozen) {
+    if (stop && stop[0]) throw new Error('Cancelled');
+    if (cands.length < 5) throw new Error('Too few points within the distance/angle criteria');
+    const asVec = (vs: number[]) => vs.map((v) => P3(pos, v));
+    const nnOf = (vs: number[]) => nrm ? vs.map((v) => [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]] as Vec3) : vs.map(() => fit0.normal);
+    const fitKept = (keep: number[]): FitResult => {
+      if (type === 'Kreis' && !inPl) return fitCircle3D(asVec(keep));
+      if (inPl) return fitT(type, asVec(keep), nnOf(keep));
+      return fitIndexed(type, pos, nrm, Uint32Array.from(keep), fit0.normal);
+    };
+    let fit = fitKept(cands);
+    let idx = Uint32Array.from(cands);
+    let removedAngle = 0, removedSigma = 0, removedDist = 0, it = 0;
+    const limit = Math.min(5, Math.max(1, p.iterations ?? 5));
+    for (; it < limit; it++) {
+      if (stop && stop[0]) throw new Error('Cancelled');
+      const pass: number[] = [];
+      const res: number[] = [];
+      let nAng = 0, nDist = 0;
+      for (let k = 0; k < cands.length; k++) {
+        if ((k & 8191) === 0 && stop && stop[0]) throw new Error('Cancelled');
+        const v = cands[k], q = P3(pos, v);
+        if (p.angleOn !== false && nrm && cosA > -1) {
+          const nx = nrm[3 * v], ny = nrm[3 * v + 1], nz = nrm[3 * v + 2];
+          const ln = Math.hypot(nx, ny, nz);
+          if (ln > 1e-8) {
+            const mn = modelNormal(fit, q);
+            if (Math.abs((nx * mn[0] + ny * mn[1] + nz * mn[2]) / ln) < cosA) { nAng++; continue; }
+          }
+        }
+        const d = signedDistance(fit, q);
+        if (!fset && Math.abs(d) > p.maxDist) { nDist++; continue; }
+        pass.push(v); res.push(d);
+      }
+      let keep = pass, nSig = 0;
+      if (outl && pass.length >= 5) {
+        let mu = 0; for (const d of res) mu += d; mu /= res.length;
+        let s2 = 0; for (const d of res) { const e = d - mu; s2 += e * e; }
+        const sd = Math.sqrt(s2 / res.length);
+        if (sd > 0) {
+          keep = [];
+          for (let i = 0; i < pass.length; i++) {
+            if (Math.abs(res[i] - mu) <= p.sigma * sd) keep.push(pass[i]);
+            else nSig++;
+          }
+        }
+      }
+      removedAngle = nAng; removedSigma = nSig; removedDist = nDist;
+      if (keep.length < 5) break;
+      const nIdx = Uint32Array.from(keep);
+      const same = nIdx.length === idx.length && nIdx.every((v, i) => v === idx[i]);
+      fit = { ...fitKept(keep), type, n: keep.length };
+      idx = nIdx;
+      if (same) { it++; break; }
+    }
+    return { fit, indices: idx, removedSigma, removedAngle, removedDist, searched: cands.length, candidates: cands.length, iterations: it + 1, region: dispR };
+  }
   let fit = fit0, idx = current, removed = 0, cand = 0, it = 0;
   for (it = 0; it < (p.iterations ?? 3); it++) {
     if (stop && stop[0]) throw new Error('Cancelled');

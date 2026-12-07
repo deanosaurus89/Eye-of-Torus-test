@@ -48,9 +48,16 @@ MW.showMenu = function showMenu(x: number, y: number, items: ([string, (() => vo
 
 /** Properties of the ACTUAL geometry (read-only): type, method, points, RMS, form, max ±, position, direction, aux plane. */
 MW.propertiesHTML = function propertiesHTML(f: FeatureView): string {
-  if (!f.measured && f.soll?.fit) return `<h4>${tt('nominal')}</h4>${MW.kv([[tt('Type'), typeName(f.soll.fit.type)], [tt('Class'), featureClassWord(f.soll.fit.type)], [tt('Method'), methodName(f.soll.method ?? 'aus CAD')], ...MW.fitRows(f.soll.fit, 0)])}`;
+  const ex = (f as { extract?: { maxDist?: number; angleOn?: boolean; maxAngleDeg?: number; sigmaOn?: boolean; sigma?: number }; extractStats?: { searched: number; removedAngle: number; removedSigma: number; removedDist: number; kept: number } });
+  const filt = f.soll?.fit ? `<h4>${tt('Extraction filters')}</h4>${MW.kv([
+    [tt('Max distance'), `${ex.extract?.maxDist ?? 2} mm`],
+    [tt('Angle filter'), ex.extract?.angleOn === false ? tt('Off') : `${ex.extract?.maxAngleDeg ?? 20}°`],
+    [tt('Sigma filter'), ex.extract?.sigmaOn === false ? tt('Off') : `${ex.extract?.sigma ?? 3} σ`],
+    ...(ex.extractStats ? [[tt('Last extract'), tt('Search {0}, angle −{1}, sigma −{2}, distance −{3}, kept {4}', ex.extractStats.searched, ex.extractStats.removedAngle, ex.extractStats.removedSigma, ex.extractStats.removedDist, ex.extractStats.kept)] as [string, string]] : []),
+  ])}<p class="note">${tt('Change these under Extraction in the feature dialog. They are stored with the feature.')}</p>` : '';
+  if (!f.measured && f.soll?.fit) return `<h4>${tt('nominal')}</h4>${MW.kv([[tt('Type'), typeName(f.soll.fit.type)], [tt('Class'), featureClassWord(f.soll.fit.type)], [tt('Method'), methodName(f.soll.method ?? 'aus CAD')], ...MW.fitRows(f.soll.fit, 0)])}${filt}`;
   if (!f.measured) return `<p class="note">${tt('No geometry.')}</p>`;
-  return `<h4>${tt('measured')}</h4>${MW.kv([[tt('Type'), typeName(f.type)], [tt('Class'), featureClassWord(f.type)], [tt('Method'), methodName(f.method)], ...(f.cons ? MW.conRows(f.measured!) : MW.fitRows(f.measured!, f.pointCount))])}
+  return `<h4>${tt('measured')}</h4>${MW.kv([[tt('Type'), typeName(f.type)], [tt('Class'), featureClassWord(f.type)], [tt('Method'), methodName(f.method)], ...(f.cons ? MW.conRows(f.measured!) : MW.fitRows(f.measured!, f.pointCount))])}${filt}
     ${f.aux ? `<h4>${ICON.aux} ${tt('Auxiliary plane')}</h4>${MW.kv([[tt('Source'), MW.auxSourceText(f.aux)], [tt('Points'), f.aux.refId ? '—' : String(f.aux.pointCount)], [tt('RMS'), MW.fmt(f.aux.plane.rms)], [tt('Flatness'), MW.fmt(f.aux.plane.form)],
       [tt('Point'), f.aux.plane.center.map((v) => v.toFixed(3)).join(' ')], [tt('Normal'), f.aux.plane.normal.map((v) => v.toFixed(5)).join(' ')]])}` : ''}`;
 }

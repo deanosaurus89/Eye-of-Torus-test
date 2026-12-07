@@ -57,6 +57,7 @@ import { constructionIsNominal } from '../core/construct';
 import { NurbsParams } from '../core/nurbs';
 
 import { defaultOrient, nominalOnCad, nominalReexParams, planeLockedToNormal, pointsNearNominal, radiusGap, refitMeasuredCurve, splitCurveIndices, type CurveSideOpt } from '../core/cadnominal';
+import { loopsForSearch } from '../core/trimface';
 
 import type { FitMode, ConMode, FeatureView, Preview, V3 } from './types';
 import { progressBegin, progressCancelled, progressEnd, progressPaint } from '../progress';
@@ -455,10 +456,15 @@ MW.commitNominal = function commitNominal(p: Preview) {
 const CURVE_EXTRACT = new Set(['Kreis', 'Langloch', 'Linie', 'Linienzug']);
 
 MW.measuredExtractOpts = function measuredExtractOpts(f: FeatureView) {
-  const saved = (f as { extract?: { maxDist?: number; maxAngleDeg?: number; margin?: number; band?: number; ring?: number; minPoints?: number; planeMode?: string; planeId?: number; orient?: string } }).extract;
+  const saved = (f as { extract?: { maxDist?: number; maxAngleDeg?: number; angleOn?: boolean; sigma?: number; sigmaOn?: boolean; margin?: number; band?: number; ring?: number; minPoints?: number; planeMode?: string; planeId?: number; orient?: string } }).extract;
   const mode = saved?.planeMode === 'ring' || saved?.planeMode === 'plane' ? saved.planeMode : 'auto';
   const fromSoll = f.soll?.orient === 'inner' || f.soll?.orient === 'outer' ? f.soll.orient : saved?.orient === 'outer' ? 'outer' : saved?.orient === 'inner' ? 'inner' : defaultOrient(f.soll?.fit?.type ?? f.type);
-  return { maxDist: saved?.maxDist ?? 2, maxAngleDeg: saved?.maxAngleDeg ?? 35, margin: saved?.margin ?? 0, band: saved?.band ?? 1.5, ring: saved?.ring ?? 2, minPoints: saved?.minPoints ?? 12, planeMode: mode as 'auto' | 'ring' | 'plane', planeId: saved?.planeId ?? 0, orient: fromSoll as 'inner' | 'outer' };
+  return {
+    maxDist: saved?.maxDist ?? 2, maxAngleDeg: saved?.maxAngleDeg ?? 20, angleOn: saved?.angleOn !== false,
+    sigma: saved?.sigma ?? 3, sigmaOn: saved?.sigmaOn !== false,
+    margin: saved?.margin ?? 0, band: saved?.band ?? 1.5, ring: saved?.ring ?? 2, minPoints: saved?.minPoints ?? 12,
+    planeMode: mode as 'auto' | 'ring' | 'plane', planeId: saved?.planeId ?? 0, orient: fromSoll as 'inner' | 'outer',
+  };
 };
 
 function sideOpt(opt: { maxDist: number; maxAngleDeg: number; band: number; ring: number; orient: 'inner' | 'outer' }): CurveSideOpt {
@@ -487,24 +493,23 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     const searchDist = opt.maxDist;
     const params = nominalReexParams(fit, searchDist);
     params.maxAngleDeg = opt.maxAngleDeg;
+    params.angleOn = opt.angleOn;
+    params.sigma = opt.sigma;
+    params.sigmaOn = opt.sigmaOn;
     params.margin = curve && opt.planeMode === 'ring' ? Math.max(opt.margin, MW.state.opts.ring?.width ?? 2) : opt.margin;
-    const loops = f.soll?.loops?.filter((L) => L && L.length >= 3);
+    const seedPts = f.soll!.seed?.length ? f.soll!.seed : [fit.center];
+    const loops = loopsForSearch(f.soll?.loops, seedPts);
     if (loops?.length) params.faceLoops = loops;
     progressBegin(tt('Extract'));
     await progressPaint();
-    const pose = (MW.alignPose as number[] | undefined)?.slice();
-    const seedPts = f.soll!.seed?.length ? f.soll!.seed : [fit.center];
-    const ask = (extra: { angleOn?: boolean }) => MW.engine.call<any>({
-      op: 'reex', fit, indices: new Uint32Array(0), params: { ...params, ...extra }, seedPts, matrix: pose, auxPlane: aux,
+    const pose = ((MW.alignPose as number[] | undefined)?.length === 16 ? MW.alignPose : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]).slice();
+    const ask = () => MW.engine.call<any>({
+      op: 'reex', fit, indices: new Uint32Array(0), params, seedPts, matrix: pose, auxPlane: aux,
     });
     const cancelled = (e: unknown) => /cancel/i.test(String((e as { message?: string })?.message ?? e));
-    let r: { indices: ArrayLike<number>; fit: FitResult } | null = null;
-    try { r = await ask({}); }
+    let r: { indices: ArrayLike<number>; fit: FitResult; searched?: number; removedAngle?: number; removedSigma?: number; removedDist?: number } | null = null;
+    try { r = await ask(); }
     catch (e) { if (cancelled(e)) throw e; }
-    if (!r?.indices || r.indices.length < 5) {
-      try { r = await ask({ angleOn: false }); }
-      catch (e) { if (cancelled(e)) throw e; }
-    }
     if (!r?.indices || r.indices.length < 5) {
       if (!silent) MW.toast(tt('Too few scan points within the max distance and max angle. Increase them, or check the alignment.'));
       return false;
@@ -551,6 +556,9 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     if (curve && featIdx.length < opt.minPoints) MW.extractMiss.push(tt('No points found for feature points'));
     if (curve && !planeIdx.length) MW.extractMiss.push(tt('No points found for the support plane'));
     if (MW.jobCancel || progressCancelled()) throw new Error('Cancelled');
+    (f as { extractStats?: { searched: number; removedAngle: number; removedSigma: number; removedDist: number; kept: number } }).extractStats = {
+      searched: r.searched ?? featIdx.length, removedAngle: r.removedAngle ?? 0, removedSigma: r.removedSigma ?? 0, removedDist: r.removedDist ?? 0, kept: featIdx.length,
+    };
     if (!quiet) MW.checkpoint(tt('Extract {0}', f.name));
     if (enough) { f.measured = measured; if (fit.type !== 'Linienzug') f.type = f.measured!.type; (f as { alignId?: number }).alignId = MW.activeAlign ?? 0; }
     const used = Uint32Array.from(featIdx.length ? featIdx : []);

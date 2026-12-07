@@ -329,8 +329,8 @@ function faceNormalForLine(e: CadCurve): Vec3 {
 export function nominalReexParams(fit: FitResult, maxDist = 1): ReexParams {
   const curve = fit.type === 'Kreis' || fit.type === 'Langloch' || fit.type === 'Linie';
   return normReex({
-    maxDist, sigma: 3, sigmaOn: false, maxAngleDeg: 35, angleOn: true,
-    margin: curve ? maxDist : 0, iterations: 4, fill: false, pointBound: false, frozen: null, frozenIdx: null,
+    maxDist, sigma: 3, sigmaOn: true, maxAngleDeg: 20, angleOn: true,
+    margin: curve ? maxDist : 0, iterations: 5, fill: false, pointBound: false, frozen: null, frozenIdx: null,
   });
 }
 /**

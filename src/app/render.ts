@@ -490,8 +490,9 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
   const planeOpts = MW.state.features.filter((g) => g.type === 'Ebene' || g.soll?.fit?.type === 'Ebene' || g.measured?.type === 'Ebene').map((g) => `<option value="${g.id}" ${g.id === xo?.planeId ? 'selected' : ''}>${esc(g.name)}</option>`).join('') || `<option value="0">${tt('No plane yet')}</option>`;
   const sollEx = f.soll?.fit && xo ? `<div class="note" data-soll="1"><b>${tt('nominal')}</b> · ${typeName(f.soll.fit.type)} · ${featureClassWord(f.soll.fit.type)} · ${f.soll.source === 'constructed' ? tt('Construction') : tt('From CAD')}${f.soll.faceId != null ? ` · ${tt('CAD face')} ${f.soll.faceId + 1}` : ''}${f.soll.faceIds && f.soll.faceIds.length > 1 ? ` · ${f.soll.faceIds.length} ${tt('faces')}` : ''}</div>
       <div class="ex-grid">
-        ${exField('Max distance', 'How far a scan point may sit from the nominal, measured along the nominal normal.', `<input id="ex-dist" value="${xo.maxDist}"><span class="ex-unit">mm</span>`)}
-        ${exField('Max angle', 'Hole keeps normals that face the axis. Pin keeps normals that face away. A larger angle allows more tilt.', `<input id="ex-ang" value="${xo.maxAngleDeg}"><span class="ex-unit">°</span>`)}
+        ${exField('Max distance', 'Search distance from the trimmed nominal, and the same limit measured from the fitted geometry on later passes.', `<input id="ex-dist" value="${xo.maxDist}"><span class="ex-unit">mm</span>`)}
+        ${exField('Max angle', 'Angle filter, on by default. Drops a point whose scan normal is more than this angle from the fitted surface normal. That removes fillet run-in, run-out and a neighbouring face.', `<label class="chk"><input type="checkbox" id="ex-ang-on" ${xo.angleOn ? 'checked' : ''}></label><input id="ex-ang" value="${xo.maxAngleDeg}" ${xo.angleOn ? '' : 'disabled'}><span class="ex-unit">°</span>`)}
+        ${exField('Sigma filter', 'On by default. After the angle filter, drops a point whose residual is farther than this many standard deviations from the fitted geometry.', `<label class="chk"><input type="checkbox" id="ex-sig-on" ${xo.sigmaOn ? 'checked' : ''}></label><input id="ex-sig" value="${xo.sigma}" ${xo.sigmaOn ? '' : 'disabled'}><span class="ex-unit">σ</span>`)}
         ${curveFit ? exField('Band along curve', 'How far a point may sit from the nominal curve, measured in the support plane.', `<input id="ex-band" value="${xo.band}"><span class="ex-unit">mm</span>`) : ''}
         ${curveFit ? exField('Ring width', 'Width of the band along the nominal normal. Points in that band locate the support plane.', `<input id="ex-ring" value="${xo.ring}"><span class="ex-unit">mm</span>`) : ''}
         ${curveFit ? exField('Min points', 'Extract keeps the previous fit when fewer scan points than this are found.', `<input id="ex-min" value="${xo.minPoints}">`) : ''}
@@ -501,7 +502,8 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
       </div>
       ${curveFit ? `<div class="ex-grid" id="ex-plane-row" ${xo.planeMode === 'plane' ? '' : 'hidden'}><label>${tt('Plane')}</label><span class="ex-field"><select id="ex-plane-id">${planeOpts}</select></span></div>
         <p class="note">${tt('Extract finds the support plane first, then the feature points, and projects those points onto the plane.')}</p>
-        <p class="note" id="ex-hint">${esc((MW.extractMiss ?? []).join(' · '))}</p>` : ''}` : '';
+        <p class="note" id="ex-hint">${esc((MW.extractMiss ?? []).join(' · '))}</p>` : ''}
+      ${(() => { const st = (f as { extractStats?: { searched: number; removedAngle: number; removedSigma: number; removedDist: number; kept: number } }).extractStats; return st ? `<p class="note">${tt('Search {0} points. Angle removed {1}, sigma removed {2}, distance removed {3}. Kept {4}.', st.searched, st.removedAngle, st.removedSigma, st.removedDist, st.kept)}</p>` : ''; })()}` : '';
   d.innerHTML = `<h3><span style="color:${MW.hex(f.color)}">${ico}</span> ${esc(f.name)}${f.refs?.length ? ' <span class="chain" title="' + tt('Depends on other features') + '">🔗</span>' : ''}</h3>
     <div class="row"><label>${tt('Name')}</label><input id="d-name" value="${esc(f.name)}"></div>
     ${MW.creationHtml(f)}
@@ -539,18 +541,24 @@ MW.renderFeatureDialog = function renderFeatureDialog(d: HTMLElement, f: Feature
     const mode = d.querySelector<HTMLSelectElement>('#ex-plane')?.value;
     const planeId = Number(d.querySelector<HTMLSelectElement>('#ex-plane-id')?.value || 0);
     const orient = d.querySelector<HTMLSelectElement>('#ex-orient')?.value;
+    const on = (id: string, fallback: boolean) => { const el = d.querySelector<HTMLInputElement>(id); return el ? el.checked : fallback; };
     (f as { extract?: Record<string, unknown> }).extract = {
-      maxDist: Math.max(0.01, num('#ex-dist', 2)), maxAngleDeg: Math.max(1, num('#ex-ang', 35)), margin: num('#ex-mar', 0),
+      maxDist: Math.max(0.01, num('#ex-dist', 2)),
+      angleOn: on('#ex-ang-on', true), maxAngleDeg: Math.max(1, Math.min(89, num('#ex-ang', 20))),
+      sigmaOn: on('#ex-sig-on', true), sigma: Math.max(0.5, num('#ex-sig', 3)),
+      margin: num('#ex-mar', 0),
       band: Math.max(0.01, num('#ex-band', 1.5)), ring: Math.max(0.01, num('#ex-ring', 2)), minPoints: Math.max(1, Math.round(num('#ex-min', 12))),
       planeMode: mode === 'ring' || mode === 'plane' ? mode : 'auto', planeId, orient: orient === 'outer' ? 'outer' : 'inner',
     };
     if (f.soll && (orient === 'inner' || orient === 'outer')) f.soll.orient = orient;
   };
   const queuePreview = () => { saveEx(); MW.pointsClosed = false; window.clearTimeout(MW.extractPreviewT); MW.extractPreviewT = window.setTimeout(() => { void MW.previewExtraction?.(f); }, 180); };
-  for (const id of ['#ex-dist', '#ex-ang', '#ex-mar', '#ex-band', '#ex-ring', '#ex-min']) {
+  for (const id of ['#ex-dist', '#ex-ang', '#ex-sig', '#ex-mar', '#ex-band', '#ex-ring', '#ex-min']) {
     d.querySelector(id)?.addEventListener('change', queuePreview);
     d.querySelector(id)?.addEventListener('input', queuePreview);
   }
+  d.querySelector('#ex-ang-on')?.addEventListener('change', () => { const box = d.querySelector<HTMLInputElement>('#ex-ang'); if (box) box.disabled = !d.querySelector<HTMLInputElement>('#ex-ang-on')!.checked; queuePreview(); });
+  d.querySelector('#ex-sig-on')?.addEventListener('change', () => { const box = d.querySelector<HTMLInputElement>('#ex-sig'); if (box) box.disabled = !d.querySelector<HTMLInputElement>('#ex-sig-on')!.checked; queuePreview(); });
   d.querySelector('#ex-orient')?.addEventListener('change', queuePreview);
   d.querySelector('#ex-plane')?.addEventListener('change', () => {
     const row = d.querySelector<HTMLElement>('#ex-plane-row');

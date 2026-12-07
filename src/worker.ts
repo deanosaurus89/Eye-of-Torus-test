@@ -49,7 +49,13 @@ function poseClose(a: number[] | null, b: number[]): boolean {
 
 function ensureWorld(matrix?: number[]) {
   if (!mesh || !orig || !matrix || matrix.length !== 16) return;
-  if (poseClose(appliedPose, matrix)) return;
+  if (poseClose(appliedPose, matrix) && orig.positions.length >= 3) {
+    const x = orig.positions[0], y = orig.positions[1], z = orig.positions[2], m = matrix;
+    const wx = m[0] * x + m[4] * y + m[8] * z + m[12];
+    const wy = m[1] * x + m[5] * y + m[9] * z + m[13];
+    const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
+    if (Math.abs(mesh.positions[0] - wx) < 1e-3 && Math.abs(mesh.positions[1] - wy) < 1e-3 && Math.abs(mesh.positions[2] - wz) < 1e-3) return;
+  }
   const src = orig.positions, dst = mesh.positions, m = matrix;
   for (let i = 0; i < src.length; i += 3) {
     const x = src[i], y = src[i + 1], z = src[i + 2];

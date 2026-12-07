@@ -116,7 +116,7 @@ describe('2026.0.88 features on a large aligned scan', () => {
     for (let x = 0; x <= 4; x++) for (let y = 5; y <= 10; y++) add(x, y, 0);
     const intruder = add(8, 8, 0);
     const wall = add(2, 2, 5);
-    const onFace = add(2, 2, 0.2);
+    const onFace = 2 * 5 + 2;
     const nominal: FitResult = { type: 'Ebene', center: [5, 5, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
     const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), faceLoops: loops, angleOn: false, iterations: 2 }, loops[0]);
     const kept = Array.from(r.indices);
@@ -225,6 +225,60 @@ describe('2026.0.88 features on a large aligned scan', () => {
     const kept = Array.from(r.indices);
     for (const id of front) expect(kept).toContain(id);
     expect(kept).not.toContain(back);
+  });
+
+  it('rejects fillet run-in and a neighbouring face inside the search band', () => {
+    const R = 10;
+    const xyz: number[] = [];
+    const nrm: number[] = [];
+    const push = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => { xyz.push(x, y, z); nrm.push(nx, ny, nz); };
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      for (const z of [-3, -1, 1, 3]) push(R * c, R * s, z, c, s, 0);
+    }
+    const tilt = 40 * Math.PI / 180;
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      push((R + 0.8) * c, (R + 0.8) * s, 3.5, c * Math.cos(tilt), s * Math.cos(tilt), Math.sin(tilt));
+      push((R + 1.2) * c, (R + 1.2) * s, 2, 0, 0, 1);
+    }
+    const seeds: Vec3[] = [];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      seeds.push([R * Math.cos(a), R * Math.sin(a), -4]);
+      seeds.push([R * Math.cos(a), R * Math.sin(a), 4]);
+    }
+    const nominal: FitResult = { type: 'Zylinder', center: [0, 0, 0], normal: [0, 0, 1], radius: R, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 8 };
+    const r = reextract(nominal, new Float32Array(xyz), new Float32Array(nrm), new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: true, maxAngleDeg: 20, sigmaOn: true, sigma: 3 }, seeds);
+    expect(Math.abs((r.fit.radius ?? 0) - R)).toBeLessThan(0.02);
+    expect(r.removedAngle ?? 0).toBeGreaterThan(0);
+  });
+
+  it('keeps a circle edge and drops the fillet and the face beside it', () => {
+    const R = 6.02;
+    const xyz: number[] = [];
+    const nrm: number[] = [];
+    const push = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => { xyz.push(x, y, z); nrm.push(nx, ny, nz); };
+    const seeds: Vec3[] = [];
+    for (let i = 0; i < 90; i++) {
+      const a = (i / 90) * Math.PI * 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      push(R * c, R * s, 0.02, c, s, 0);
+      if (i % 8 === 0) seeds.push([R * c, R * s, 0]);
+    }
+    const tilt = 40 * Math.PI / 180;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      push((R + 0.5) * c, (R + 0.5) * s, 0.45, c * Math.cos(tilt), s * Math.cos(tilt), Math.sin(tilt));
+      push((R + 0.6) * c, (R + 0.6) * s, 0.2, 0, 0, 1);
+    }
+    const nominal: FitResult = { type: 'Kreis', center: [0, 0, 0], normal: [0, 0, 1], radius: R, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 8 };
+    const r = reextract(nominal, new Float32Array(xyz), new Float32Array(nrm), new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: true, maxAngleDeg: 20, sigmaOn: true, sigma: 3 }, seeds);
+    expect(r.indices.length).toBeGreaterThan(60);
+    expect(Math.abs((r.fit.radius ?? 0) - R)).toBeLessThan(0.02);
   });
 
   it('builds whisker geometry for a small cylinder that has no point index', () => {
