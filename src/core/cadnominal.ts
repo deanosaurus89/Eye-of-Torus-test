@@ -330,7 +330,7 @@ export function nominalReexParams(fit: FitResult, maxDist = 1): ReexParams {
   const curve = fit.type === 'Kreis' || fit.type === 'Langloch' || fit.type === 'Linie';
   return normReex({
     maxDist, sigma: 3, sigmaOn: false, maxAngleDeg: 35, angleOn: true,
-    margin: curve ? maxDist : 0, iterations: 3, fill: false, pointBound: false, frozen: null, frozenIdx: null,
+    margin: curve ? maxDist : 0, iterations: 4, fill: false, pointBound: false, frozen: null, frozenIdx: null,
   });
 }
 /**
@@ -364,14 +364,12 @@ export function radiusGap(nominalR: number | undefined, measuredR: number | unde
 }
 
 /**
- * Search distance for a sized feature. A 2 mm band around a 0.3 mm pin also
- * contains the neighbouring wall, and the fitted radius grows. Keep the band
- * inside a fraction of the nominal size, and never wider than the user's max distance.
+ * Search distance for a sized feature. It is the user's max distance.
+ * A tighter band dropped circles that sit slightly off the nominal. Points
+ * that do not belong are removed by the robust refit, not by a special radius rule.
  */
-export function sizedSearchDist(nominalR: number | undefined, maxDist: number): number {
-  if (!(nominalR != null && nominalR > 0)) return maxDist;
-  // A band wider than a few tenths of a millimetre around a circle takes the neighbouring face and moves the radius.
-  return Math.min(maxDist, Math.max(0.15, Math.min(nominalR * 0.05, 0.35)));
+export function sizedSearchDist(_nominalR: number | undefined, maxDist: number): number {
+  return maxDist;
 }
 
 /** A circle or slot from CAD is a hole unless the nominal says it is a pin. A line is a pin (outer). */

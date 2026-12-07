@@ -293,10 +293,10 @@ export interface IcpOpts {
   step?: number;
 }
 
-export interface IcpResult { matrix: Mat4; rms: number; max: number; n: number }
+export interface IcpResult { matrix: Mat4; rms: number; max: number; n: number; stopped?: boolean }
 
 /** One point-to-plane ICP. Source points move onto the target cloud. `start` continues a previous pose so the UI can yield between iterations. */
-export function icpPointToPlane(src: Vec3[], tgt: { p: Vec3; n: Vec3 }[], opt: IcpOpts, start?: Mat4): IcpResult {
+export function icpPointToPlane(src: Vec3[], tgt: { p: Vec3; n: Vec3 }[], opt: IcpOpts, start?: Mat4, stop?: () => boolean): IcpResult {
   const step = Math.max(1, opt.step ?? 1);
   const moving = src.filter((_, i) => i % step === 0);
   let pose = start ? start.slice() : eye();
@@ -326,8 +326,73 @@ export function icpPointToPlane(src: Vec3[], tgt: { p: Vec3; n: Vec3 }[], opt: I
   for (let iter = 0; iter < (opt.iters ?? 15); iter++) {
     const AtA = Array.from({ length: 6 }, () => new Array<number>(6).fill(0));
     const Atb = new Array<number>(6).fill(0);
-    let sse = 0, n = 0, mx = 0;
+    let sse = 0, n = 0, mx = 0, seen = 0;
     for (const p0 of moving) {
+      if ((seen++ & 255) === 0 && stop?.()) return { matrix: pose, rms, max, n: used, stopped: true };
+      const p = transformPoint(pose, p0);
+      const { best, q } = nearest(p);
+      const dist = Math.sqrt(best);
+      if (dist > opt.maxDist) continue;
+      const nn = unit(q.n);
+      const pxn = cross(p, nn);
+      const row = [pxn[0], pxn[1], pxn[2], nn[0], nn[1], nn[2]];
+      const rhs = dot(nn, sub(q.p, p));
+      for (let i = 0; i < 6; i++) if (!locks[i]) {
+        Atb[i] += row[i] * rhs;
+        for (let j = 0; j < 6; j++) if (!locks[j]) AtA[i][j] += row[i] * row[j];
+      }
+      const e = Math.abs(dot(nn, sub(p, q.p)));
+      sse += e * e; mx = Math.max(mx, e); n++;
+    }
+    rms = n ? Math.sqrt(sse / n) : 0; max = mx; used = n;
+    if (n < 6) break;
+    for (let i = 0; i < 6; i++) if (locks[i]) AtA[i][i] = 1;
+    const x = solve6(AtA, Atb);
+    if (!x) break;
+    const inc = fromRT(rodrigues([x[0], x[1], x[2]]), [x[3], x[4], x[5]]);
+    pose = orthonormal(mul(inc, pose));
+    if (Math.hypot(x[0], x[1], x[2], x[3], x[4], x[5]) < 1e-7) break;
+  }
+  return { matrix: pose, rms, max, n: used };
+}
+
+/** Same fit as icpPointToPlane, but it returns to the event loop often enough for Cancel to be seen. */
+export async function icpPointToPlaneLive(src: Vec3[], tgt: { p: Vec3; n: Vec3 }[], opt: IcpOpts, start: Mat4 | undefined, stop: () => boolean): Promise<IcpResult> {
+  const step = Math.max(1, opt.step ?? 1);
+  const moving = src.filter((_, i) => i % step === 0);
+  let pose = start ? start.slice() : eye();
+  let rms = 0, max = 0, used = 0;
+  const locks = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz'].map((k) => !!opt.lock?.[k as 'tx']);
+  const cell = Math.max(opt.maxDist, 0.5);
+  const bins = new Map<number, number[]>();
+  const pack = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
+  tgt.forEach((t, i) => {
+    const k = pack(Math.floor(t.p[0] / cell), Math.floor(t.p[1] / cell), Math.floor(t.p[2] / cell));
+    const a = bins.get(k); if (a) a.push(i); else bins.set(k, [i]);
+  });
+  const nearest = (p: Vec3) => {
+    const ix = Math.floor(p[0] / cell), iy = Math.floor(p[1] / cell), iz = Math.floor(p[2] / cell);
+    let best = 1e18, q = tgt[0];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const bucket = bins.get(pack(ix + dx, iy + dy, iz + dz));
+      if (!bucket) continue;
+      for (const i of bucket) {
+        const t = tgt[i];
+        const d = (p[0] - t.p[0]) ** 2 + (p[1] - t.p[1]) ** 2 + (p[2] - t.p[2]) ** 2;
+        if (d < best) { best = d; q = t; }
+      }
+    }
+    return { best, q };
+  };
+  for (let iter = 0; iter < (opt.iters ?? 15); iter++) {
+    const AtA = Array.from({ length: 6 }, () => new Array<number>(6).fill(0));
+    const Atb = new Array<number>(6).fill(0);
+    let sse = 0, n = 0, mx = 0, seen = 0;
+    for (const p0 of moving) {
+      if ((seen++ & 1023) === 0) {
+        await new Promise((r) => setTimeout(r, 0));
+        if (stop()) return { matrix: pose, rms, max, n: used, stopped: true };
+      }
       const p = transformPoint(pose, p0);
       const { best, q } = nearest(p);
       const dist = Math.sqrt(best);

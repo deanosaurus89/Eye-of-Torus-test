@@ -9,8 +9,8 @@ export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.da
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   { version: '2026.0.88', date: '2026-12-07', items: [
     'A feature is extracted in the alignment that is active at that moment, and that alignment is stored on the feature. Used points, the fitted geometry and deviation whiskers stay on the scan after the alignment moves.',
-    'The fit and the form use every accepted point. A short sample is only a start value. Accepted points lie within the max distance of the trimmed face, so a neighbouring surface is not included. The progress bar shows before the work starts, and Cancel stops it without reloading the scan.',
-    'A circle is fitted from points on its edge. The search band stays narrow, so the radius is not pulled onto the face beside the edge. A colour map does not make the next extraction return no points.',
+    'The fit and the form use every accepted point. A short sample is only a start value. Candidates lie within the max distance of the trimmed nominal, then a robust refit drops points that do not follow the measured feature. Cancel stops a best fit before it is stored.',
+    'A circle that sits slightly off its nominal plane is still found, and the radius follows the scan rather than a fixed band around the nominal. A partial cylinder keeps its wall. A trim that matches nothing does not return an empty feature when the scan is there.',
     'Clicking a cylinder keeps that cylinder. A neighbouring hole with a different radius is not joined in. CAD edges are separate segments, so a wire no longer draws a chord across the part.',
     'Deviation whiskers scale with the feature size, so a small feature with a large deviation does not throw spikes across the view. A radius that leaves its nominal by more than 0.3 mm or 15 % is reported, including a small pin.',
   ] },

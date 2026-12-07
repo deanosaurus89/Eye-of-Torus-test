@@ -10,7 +10,7 @@
 //  sphere           → complete spherical shell (both hemispheres)
 //  circle / slot    → band along the curve (in-plane distance to the contour, over the current height + margin)
 //  line             → tube along the line (over its extent + margin)
-import { FitResult, GeomType, fitType, modelNormal, signedDistance } from './fit';
+import { FitResult, GeomType, fitCircle3D, fitType, modelNormal, signedDistance } from './fit';
 import { Vec3, basis, cross, dot, norm, scale, sub, unit } from './linalg';
 import { fillOuterBoundary, insetPlane, rasterTris } from './fillplane';
 import { fitInPlane } from './aux';
@@ -209,15 +209,27 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
   const ft = p.frozen && type === 'Ebene' ? frozenTester(p.frozen, p.maxDist, lateralOf(p) - (p.inset ?? 0), !!fset) : null; // exact frozen boundary (no raster)
   const face = prepareFaceTrim(fit0, p.faceLoops);
   const accept = (q: Vec3) => inFaceTrim(face, q, p.maxDist);
-  const cands: number[] = [];
-  if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q) && accept(q)) cands.push(v); } cands.sort((a, b) => a - b); } // 0.35: frozen point set
+  const fromNominal = current.length < 3;
+  const loose: number[] = [];
+  const tight: number[] = [];
+  const take = (v: number, q: Vec3) => {
+    loose.push(v);
+    if (accept(q)) tight.push(v);
+  };
+  if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q)) take(v, q); } loose.sort((a, b) => a - b); tight.sort((a, b) => a - b); }
   else for (let v = 0; v < N; v++) {
     if ((v & 4095) === 0) {
       if (stop && stop[0]) throw new Error('Cancelled');
       if (onProgress) onProgress(v / Math.max(N, 1));
     }
-    if (own && !own[v]) continue; const q = P3(pos, v); if ((ft ? ft(q) : inRegion(Rc, q)) && trimPass(p.trims, q) && accept(q)) cands.push(v);
+    if (own && !own[v]) continue;
+    const q = P3(pos, v);
+    if ((ft ? ft(q) : inRegion(Rc, q)) && trimPass(p.trims, q)) take(v, q);
   }
+  // A trim that rejects the whole face (a wire in the wrong place) must not report 0 points
+  // when the max-distance region itself contains the scan. A trim that keeps the face wins,
+  // so points far from that face stay out.
+  const cands = tight.length >= 5 ? tight : loose;
   onProgress?.(1);
   let fit = fit0, idx = current, removed = 0, cand = 0, it = 0;
   for (it = 0; it < (p.iterations ?? 3); it++) {
@@ -237,12 +249,18 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
     if (sel.length < 5 && p.angleOn !== false) sel = pick(false);
     cand = sel.length; if (sel.length < 5) throw new Error('Too few points within the distance/angle criteria');
     const dv = sel.map((v) => signedDistance(fit, P3(pos, v)));
+    // The first pass from a nominal fits every candidate, so a circle that sits off the nominal
+    // can move onto the scan. Later passes drop points that disagree with that fit.
+    const useSigma = outl && !(fromNominal && it === 0);
     const mu = dv.reduce((a, b) => a + b, 0) / dv.length, sd = Math.sqrt(dv.reduce((a, b) => a + (b - mu) ** 2, 0) / dv.length);
-    const keep = outl ? sel.filter((_, i) => Math.abs(dv[i] - mu) <= p.sigma * sd || sd === 0) : sel; removed = sel.length - keep.length;
+    const keep = useSigma ? sel.filter((_, i) => Math.abs(dv[i] - mu) <= p.sigma * sd || sd === 0) : sel; removed = sel.length - keep.length;
     if (keep.length < 5) throw new Error('Too few points within the distance/angle criteria');
     const nIdx = Uint32Array.from(keep);
-    const nf = inPl
-      ? fitT(type, keep.map((v) => P3(pos, v)), nrm ? keep.map((v) => [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]] as Vec3) : keep.map(() => fit.normal))
+    const asVec = (vs: number[]) => vs.map((v) => P3(pos, v));
+    const nf = type === 'Kreis' && !inPl
+      ? fitCircle3D(asVec(keep))
+      : inPl
+      ? fitT(type, asVec(keep), nrm ? keep.map((v) => [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]] as Vec3) : keep.map(() => fit.normal))
       : fitIndexed(type, pos, nrm, nIdx, fit.normal);
     const same = nIdx.length === idx.length && nIdx.every((v, i) => v === idx[i]);
     fit = { ...nf, type, n: keep.length }; idx = nIdx; if (same) break;

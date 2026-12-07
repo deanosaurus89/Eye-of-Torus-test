@@ -25,10 +25,8 @@ describe('2026.0.87 large-model paths', () => {
     expect(radiusGap(0.3, 1.04)).toBeGreaterThan(0.3);
     expect(radiusGap(8.5, 9.15)).toBeGreaterThan(0.5);
     expect(radiusGap(6.02, 6.1)).toBeNull();
-    expect(sizedSearchDist(0.3, 2)).toBeLessThan(0.6);
-    expect(sizedSearchDist(31, 2)).toBeLessThanOrEqual(2);
-    expect(sizedSearchDist(31, 2)).toBeGreaterThan(0.15);
-    expect(sizedSearchDist(31, 2)).toBeLessThanOrEqual(0.35);
+    expect(sizedSearchDist(0.3, 2)).toBe(2);
+    expect(sizedSearchDist(31, 2)).toBe(2);
   });
 
   it('keeps a point on a narrow arc when the normal faces the other way', () => {

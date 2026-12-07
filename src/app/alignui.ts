@@ -1,5 +1,5 @@
 // Alignment (Beta): one 4×4 moves the polygon mesh and every measured feature. The CAD model stays put.
-import { autoPrealign, eye, featureBestFit, frame321, icpPointToPlane, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
+import { autoPrealign, eye, featureBestFit, frame321, icpPointToPlaneLive, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
 import { snapToCadEdges } from '../core/cadsnap';
 import { nearestTriangleVertex } from '../core/vertsnap';
 import type { Vec3 } from '../core/linalg';
@@ -414,27 +414,30 @@ MW.runIcp = async function runIcp() {
   const lock: Record<string, boolean> = {};
   for (const k of Object.keys(m.lock) as (keyof AlignMode['lock'])[]) if (m.lock[k]) lock[k] = true;
   let pose = eye();
-  let last: { matrix: number[]; rms: number; max: number; n: number } = { matrix: pose, rms: 0, max: 0, n: 0 };
+  let last: { matrix: number[]; rms: number; max: number; n: number; stopped?: boolean } = { matrix: pose, rms: 0, max: 0, n: 0 };
+  const stop = () => !!(MW.jobCancel || progressCancelled());
   try {
     const passes = Math.max(1, m.iters);
     for (let i = 0; i < passes; i++) {
-      if (MW.jobCancel || progressCancelled()) return;
-      last = icpPointToPlane(src, tgt, { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose);
+      if (stop()) return;
+      last = await icpPointToPlaneLive(src, tgt, { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose, stop);
       pose = last.matrix;
       progressUpdate({ label: tt('Best fit'), frac: (i + 1) / (passes + 1), step: i + 1, steps: passes + 1 });
       await new Promise((r) => setTimeout(r, 0));
+      if (stop() || last.stopped) return;
     }
-    if (!MW.jobCancel) {
-      for (let k = 0; k < 3; k++) {
-        if (MW.jobCancel) break;
-        progressUpdate({ label: tt('Best fit, refine'), frac: 0.7 + 0.1 * k, step: passes + 1, steps: passes + 1 });
-        await new Promise((r) => setTimeout(r, 0));
-        last = icpPointToPlane(cloudOfMesh(20000), cloudOfCad(20000), { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose);
-        pose = last.matrix;
-      }
+    for (let k = 0; k < 3; k++) {
+      if (stop()) return;
+      progressUpdate({ label: tt('Best fit, refine'), frac: 0.7 + 0.1 * k, step: passes + 1, steps: passes + 1 });
+      await new Promise((r) => setTimeout(r, 0));
+      if (stop()) return;
+      last = await icpPointToPlaneLive(cloudOfMesh(20000), cloudOfCad(20000), { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose, stop);
+      pose = last.matrix;
+      await new Promise((r) => setTimeout(r, 0));
+      if (stop() || last.stopped) return;
     }
   } finally { progressEnd(); }
-  if (MW.jobCancel) { MW.status(tt('Cancelled.')); return; }
+  if (stop()) { MW.status(tt('Cancelled.')); return; }
   const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} points.', last.rms.toFixed(3), last.max.toFixed(3), last.n);
   await storeAlign(tt('Best-fit {0}', MW.nextAlign), pose, 'icp', note);
 };

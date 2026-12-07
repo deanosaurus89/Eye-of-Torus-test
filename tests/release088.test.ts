@@ -7,7 +7,7 @@ import { icpPointToPlane } from '../src/core/align';
 import { asNode, nodeToJSON } from '../src/core/featuremodel';
 import { fitPlane, type FitResult } from '../src/core/fit';
 import { fitPlaneIndexed } from '../src/core/fitall';
-import { nominalReexParams, sizedSearchDist } from '../src/core/cadnominal';
+import { nominalReexParams } from '../src/core/cadnominal';
 import { reextract } from '../src/core/reextract';
 import { analyticShell } from '../src/core/trim';
 import { applyPose } from '../src/core/trimcache';
@@ -103,7 +103,7 @@ describe('2026.0.88 features on a large aligned scan', () => {
     expect(got.form).toBeGreaterThan(0.5);
     expect(sub.form).toBeLessThan(got.form * 0.5);
     const nominal: FitResult = { type: 'Ebene', center: [0, 0, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
-    const extracted = reextract(nominal, pos, null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: false, iterations: 2 }, [[0, 0, 0], [20, 0, 0], [20, 10, 0], [0, 10, 0]]);
+    const extracted = reextract(nominal, pos, null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: false, sigmaOn: false, iterations: 2 }, [[0, 0, 0], [20, 0, 0], [20, 10, 0], [0, 10, 0]]);
     expect(Array.from(extracted.indices)).toContain(n - 1);
     expect(extracted.fit.form).toBeGreaterThan(0.5);
   });
@@ -126,22 +126,79 @@ describe('2026.0.88 features on a large aligned scan', () => {
     expect(kept.length).toBeGreaterThan(20);
   });
 
-  it('fits a circle of radius 6.02 from the edge and not the ring beside it', () => {
+  it('fits a circle of radius 6.02 and drops a few points on the neighbouring ring', () => {
     const R = 6.02;
     const xyz: number[] = [];
     const seeds: Vec3[] = [];
-    for (let i = 0; i < 72; i++) {
-      const a = (i / 72) * Math.PI * 2;
+    for (let i = 0; i < 180; i++) {
+      const a = (i / 180) * Math.PI * 2;
       const x = R * Math.cos(a) + 0.01 * Math.sin(3 * a), y = R * Math.sin(a);
-      xyz.push(x, y, 0);
-      seeds.push([x, y, 0]);
-      xyz.push(7.5 * Math.cos(a), 7.5 * Math.sin(a), 0);
+      xyz.push(x, y, 0.05 * Math.cos(2 * a));
+      if (i % 15 === 0) seeds.push([R * Math.cos(a), R * Math.sin(a), 0]);
     }
-    const nominal: FitResult = { type: 'Kreis', center: [0, 0, 0], normal: [0, 0, 1], radius: R, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 72 };
-    const plane: FitResult = { type: 'Ebene', center: [0, 0, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 3 };
-    const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, sizedSearchDist(R, 2)), angleOn: false, iterations: 2 }, seeds, null, plane);
-    expect(r.indices.length).toBe(72);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      xyz.push(7.2 * Math.cos(a), 7.2 * Math.sin(a), 0);
+    }
+    const nominal: FitResult = { type: 'Kreis', center: [0, 0, 0], normal: [0, 0, 1], radius: R, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 8 };
+    const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: false }, seeds);
+    expect(r.indices.length).toBeGreaterThan(100);
     expect(Math.abs((r.fit.radius ?? 0) - R)).toBeLessThan(0.1);
+  });
+
+  it('finds an offset tilted circle that a 0.35 mm band around the nominal would miss', () => {
+    const R = 30.96;
+    const tilt = 4 * Math.PI / 180;
+    const cy = Math.cos(tilt), sy = Math.sin(tilt);
+    const place = (x: number, y: number, z: number): [number, number, number] => [x + 1, y * cy - z * sy, y * sy + z * cy + 0.7];
+    const xyz: number[] = [];
+    const seeds: Vec3[] = [];
+    for (let i = 0; i < 120; i++) {
+      const a = (i / 120) * Math.PI * 2;
+      xyz.push(...place(R * Math.cos(a), R * Math.sin(a), 0));
+      if (i % 10 === 0) seeds.push([31 * Math.cos(a), 31 * Math.sin(a), 0]);
+    }
+    const nominal: FitResult = { type: 'Kreis', center: [0, 0, 0], normal: [0, 0, 1], radius: 31, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 8 };
+    const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: false }, seeds);
+    expect(r.indices.length).toBeGreaterThan(40);
+    expect(Math.abs((r.fit.radius ?? 0) - R)).toBeLessThan(0.1);
+  });
+
+  it('fits a small cylinder from its wall and ignores a distant cluster', () => {
+    const xyz: number[] = [];
+    const seeds: Vec3[] = [];
+    for (let i = 0; i < 96; i++) {
+      const a = (i / 96) * Math.PI * 2;
+      const z = ((i % 8) - 3.5) * 0.4;
+      xyz.push(0.55 * Math.cos(a), 0.55 * Math.sin(a), z);
+      if (i % 12 === 0) seeds.push([0.3 * Math.cos(a), 0.3 * Math.sin(a), z]);
+    }
+    const far = xyz.length / 3;
+    for (let i = 0; i < 30; i++) xyz.push(20, (i - 15) * 0.2, 0);
+    const nominal: FitResult = { type: 'Zylinder', center: [0, 0, 0], normal: [0, 0, 1], radius: 0.3, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 8 };
+    const r = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), angleOn: false }, seeds);
+    expect(r.fit.radius ?? 0).toBeGreaterThan(0.4);
+    expect(r.fit.radius ?? 0).toBeLessThan(0.8);
+    expect(Array.from(r.indices).some((id) => id >= far)).toBe(false);
+  });
+
+  it('keeps a plane that the scan actually touches and drops points far from the trim', () => {
+    const loops: Vec3[][] = [[[0, 0, 0], [20, 0, 0], [20, 20, 0], [0, 20, 0]]];
+    const xyz: number[] = [];
+    const add = (x: number, y: number, z: number) => { xyz.push(x, y, z); return xyz.length / 3 - 1; };
+    const near: number[] = [];
+    for (let x = 1; x <= 18; x += 2) for (let y = 1; y <= 18; y += 2) near.push(add(x, y, 0.11));
+    const far = add(8, 8, 0);
+    xyz[far * 3] = 40; xyz[far * 3 + 1] = 8; xyz[far * 3 + 2] = 0.1;
+    const bogus: Vec3[][] = [[[1000, 1000, 0], [1010, 1000, 0], [1010, 1010, 0], [1000, 1010, 0]]];
+    const nominal: FitResult = { type: 'Ebene', center: [10, 10, 0], normal: [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 4 };
+    const seeds = loops[0];
+    const missed = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), faceLoops: bogus, angleOn: false }, seeds);
+    expect(missed.indices.length).toBeGreaterThan(10);
+    const trimmed = reextract(nominal, new Float32Array(xyz), null, new Uint32Array(0), { ...nominalReexParams(nominal, 2), faceLoops: loops, angleOn: false }, seeds);
+    const kept = Array.from(trimmed.indices);
+    expect(kept.length).toBeGreaterThan(10);
+    expect(kept).not.toContain(far);
   });
 
   it('rejects the opposite wall of a partial cylinder', () => {

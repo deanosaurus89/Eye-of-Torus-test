@@ -56,10 +56,10 @@ import { constructionIsNominal } from '../core/construct';
 
 import { NurbsParams } from '../core/nurbs';
 
-import { defaultOrient, nominalOnCad, nominalReexParams, planeLockedToNormal, pointsNearNominal, radiusGap, refitMeasuredCurve, sizedSearchDist, splitCurveIndices, type CurveSideOpt } from '../core/cadnominal';
+import { defaultOrient, nominalOnCad, nominalReexParams, planeLockedToNormal, pointsNearNominal, radiusGap, refitMeasuredCurve, splitCurveIndices, type CurveSideOpt } from '../core/cadnominal';
 
 import type { FitMode, ConMode, FeatureView, Preview, V3 } from './types';
-import { progressBegin, progressEnd, progressPaint } from '../progress';
+import { progressBegin, progressCancelled, progressEnd, progressPaint } from '../progress';
 import { MW } from './mw';
 
 
@@ -484,7 +484,7 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
   }
   try {
     MW.jobCancel = false;
-    const searchDist = sizedSearchDist(fit.radius, opt.maxDist);
+    const searchDist = opt.maxDist;
     const params = nominalReexParams(fit, searchDist);
     params.maxAngleDeg = opt.maxAngleDeg;
     params.margin = curve && opt.planeMode === 'ring' ? Math.max(opt.margin, MW.state.opts.ring?.width ?? 2) : opt.margin;
@@ -494,10 +494,8 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     await progressPaint();
     const pose = (MW.alignPose as number[] | undefined)?.slice();
     const seedPts = f.soll!.seed?.length ? f.soll!.seed : [fit.center];
-    const nominalPlane: FitResult | null = curve ? { type: 'Ebene', center: fit.center, normal: fit.normal ?? [0, 0, 1], rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 0 } : null;
-    const auxPlane = opt.planeMode === 'plane' ? aux : (aux ?? nominalPlane);
-    const ask = (extra: { angleOn?: boolean; faceLoops?: typeof loops }) => MW.engine.call<any>({
-      op: 'reex', fit, indices: new Uint32Array(0), params: { ...params, ...extra }, seedPts, matrix: pose, auxPlane,
+    const ask = (extra: { angleOn?: boolean }) => MW.engine.call<any>({
+      op: 'reex', fit, indices: new Uint32Array(0), params: { ...params, ...extra }, seedPts, matrix: pose, auxPlane: aux,
     });
     const cancelled = (e: unknown) => /cancel/i.test(String((e as { message?: string })?.message ?? e));
     let r: { indices: ArrayLike<number>; fit: FitResult } | null = null;
@@ -505,10 +503,6 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     catch (e) { if (cancelled(e)) throw e; }
     if (!r?.indices || r.indices.length < 5) {
       try { r = await ask({ angleOn: false }); }
-      catch (e) { if (cancelled(e)) throw e; }
-    }
-    if ((!r?.indices || r.indices.length < 5) && params.faceLoops) {
-      try { r = await ask({ angleOn: false, faceLoops: undefined }); }
       catch (e) { if (cancelled(e)) throw e; }
     }
     if (!r?.indices || r.indices.length < 5) {
@@ -542,11 +536,11 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
         if (Math.abs(t) <= side.ring && Math.abs(radial - (fit.radius ?? 0)) <= side.band) planeIdx.push(i);
       }
     }
-    const pts = curve ? featIdx.map((i) => atPoint(i)) : [];
-    const planePts = planeIdx.map((i) => atPoint(i));
+    const pts = curve && opt.planeMode === 'plane' ? featIdx.map((i) => atPoint(i)) : [];
+    const planePts = opt.planeMode === 'plane' ? planeIdx.map((i) => atPoint(i)) : [];
     let measured = { ...r.fit, residuals: undefined, type: fit.type };
     const enough = !curve || featIdx.length >= opt.minPoints;
-    if (curve && enough && pts.length >= 3) {
+    if (curve && opt.planeMode === 'plane' && enough && pts.length >= 3) {
       try {
         const plane = opt.planeMode === 'plane' ? aux : planeLockedToNormal(fit, planePts.length ? planePts : pts);
         measured = { ...refitMeasuredCurve(fit, pts, plane), residuals: undefined };
@@ -556,6 +550,7 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
     MW.extractMiss = [] as string[];
     if (curve && featIdx.length < opt.minPoints) MW.extractMiss.push(tt('No points found for feature points'));
     if (curve && !planeIdx.length) MW.extractMiss.push(tt('No points found for the support plane'));
+    if (MW.jobCancel || progressCancelled()) throw new Error('Cancelled');
     if (!quiet) MW.checkpoint(tt('Extract {0}', f.name));
     if (enough) { f.measured = measured; if (fit.type !== 'Linienzug') f.type = f.measured!.type; (f as { alignId?: number }).alignId = MW.activeAlign ?? 0; }
     const used = Uint32Array.from(featIdx.length ? featIdx : []);

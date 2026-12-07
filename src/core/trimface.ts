@@ -57,12 +57,19 @@ export function prepareFaceTrim(fit: FitResult, loops: Vec3[][] | undefined): Fa
     }
     const twopi = Math.PI * 2;
     const s = angs.map((x) => (x % twopi + twopi) % twopi).sort((p, q) => p - q);
-    let gap = s.length ? s[0] + twopi - s[s.length - 1] : twopi, gap0 = s.length ? s[s.length - 1] : 0;
-    for (let i = 1; i < s.length; i++) {
-      const g = s[i] - s[i - 1];
-      if (g > gap) { gap = g; gap0 = s[i - 1]; }
+    const gaps: { g: number; at: number }[] = [];
+    for (let i = 0; i < s.length; i++) {
+      const prev = i === 0 ? s[s.length - 1] - twopi : s[i - 1];
+      gaps.push({ g: s[i] - prev, at: prev < 0 ? prev + twopi : prev });
     }
-    return { kind: 'round', fit, a: n, c, u, v, t0, t1, full: gap < 0.5, gap0, gap };
+    gaps.sort((a, b) => a.g - b.g);
+    const median = gaps.length ? gaps[gaps.length >> 1].g : twopi;
+    let gap = 0, gap0 = 0;
+    for (const item of gaps) if (item.g >= gap) { gap = item.g; gap0 = item.at; }
+    // A gap only counts as an opening when it is much wider than the sample spacing.
+    // Equal gaps around a full wall, even a coarse one, are the wall itself.
+    const opening = Math.max(median * 3, 0.8);
+    return { kind: 'round', fit, a: n, c, u, v, t0, t1, full: gap <= opening, gap0, gap };
   }
   return { kind: 'none' };
 }
