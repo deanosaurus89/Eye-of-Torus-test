@@ -10,26 +10,35 @@ describe('best-fit subsampling', () => {
     }
     return p;
   };
-
-  it('keeps every point when the choice is all points', () => {
-    expect(voxelIndices(grid(4), 1)).toBeNull();
-  });
-
-  it('spreads 1/4 of a grid across the square, in a fixed order', () => {
-    const pos = grid(8);
-    const a = voxelIndices(pos, 4)!;
-    const b = voxelIndices(pos, 4)!;
-    expect(Array.from(a)).toEqual(Array.from(b));
-    expect(a.length).toBeGreaterThan(8);
-    expect(a.length).toBeLessThanOrEqual(16);
+  const span = (pos: Float32Array, ids: Uint32Array) => {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const i of a) {
+    for (const i of ids) {
       x0 = Math.min(x0, pos[3 * i]); x1 = Math.max(x1, pos[3 * i]);
       y0 = Math.min(y0, pos[3 * i + 1]); y1 = Math.max(y1, pos[3 * i + 1]);
     }
-    expect(x0).toBe(0);
-    expect(y0).toBe(0);
-    expect(x1).toBeGreaterThanOrEqual(4);
-    expect(y1).toBeGreaterThanOrEqual(4);
+    return { x0, x1, y0, y1 };
+  };
+
+  it('keeps every point at 100 %', () => {
+    expect(voxelIndices(grid(4), 100)).toBeNull();
+  });
+
+  it('keeps about the requested share, spread across the square, in a fixed order', () => {
+    const pos = grid(10);
+    for (const percent of [50, 25, 10, 1]) {
+      const a = voxelIndices(pos, percent)!;
+      const b = voxelIndices(pos, percent)!;
+      expect(Array.from(a), String(percent)).toEqual(Array.from(b));
+      const want = Math.round(100 * percent / 100);
+      expect(a.length, String(percent)).toBeGreaterThanOrEqual(Math.max(1, want * 0.5));
+      expect(a.length, String(percent)).toBeLessThanOrEqual(want);
+      const box = span(pos, a);
+      expect(box.x0, String(percent)).toBe(0);
+      expect(box.y0, String(percent)).toBe(0);
+      if (percent > 1) {
+        expect(box.x1, String(percent)).toBeGreaterThanOrEqual(6);
+        expect(box.y1, String(percent)).toBeGreaterThanOrEqual(6);
+      }
+    }
   });
 });

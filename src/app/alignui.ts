@@ -33,8 +33,8 @@ interface AlignMode {
   wait: 'either' | 'mesh' | 'cad';
   maxDist: number;
   iters: number;
-  /** 1 = every scan point. 4, 16, 64 keep about that fraction, one point per voxel. */
-  sample: 1 | 4 | 16 | 64;
+  /** Percent of scan points. 100 keeps every point. */
+  sample: 100 | 50 | 25 | 10 | 1;
   lock: Record<'tx' | 'ty' | 'tz' | 'rx' | 'ry' | 'rz', boolean>;
   priA: number; priN: number; secA: number; secN: number; terA: number; terN: number;
   featIds: number[];
@@ -175,7 +175,7 @@ function blankMode(): AlignMode {
   const diag = MW.state.data?.diag ?? 100;
   return {
     kind: 'hub', path: 'scan', pre: 'none', geo: 'none', pairs: [], removed: [], wait: 'either',
-    maxDist: Math.max(1, +(diag * 0.02).toFixed(2)), iters: 20, sample: 1,
+    maxDist: Math.max(1, +(diag * 0.02).toFixed(2)), iters: 20, sample: 100,
     lock: { tx: false, ty: false, tz: false, rx: false, ry: false, rz: false },
     priA: 0, priN: 0, secA: 0, secN: 0, terA: 0, terN: 0, featIds: [], last: '',
   };
@@ -370,12 +370,17 @@ function cloudStride(want = 8000): Vec3[] {
   return out;
 }
 
-function cloudOfMesh(every: 1 | 4 | 16 | 64 = 1): { pts: Vec3[]; total: number } {
+const SAMPLE_PCTS = [100, 50, 25, 10, 1] as const;
+function samplePct(v: number): AlignMode['sample'] {
+  return (SAMPLE_PCTS as readonly number[]).includes(v) ? v as AlignMode['sample'] : 100;
+}
+
+function cloudOfMesh(percent: AlignMode['sample'] = 100): { pts: Vec3[]; total: number } {
   const model = MW.viewer?.model;
   if (!model) return { pts: [], total: 0 };
   const g = model.geometry.getAttribute('position').array as Float32Array;
   const n = (g.length / 3) | 0;
-  const sel = voxelIndices(g, every);
+  const sel = voxelIndices(g, percent);
   const m = MW.alignPose as number[] | undefined;
   const moved = !!m && m.length === 16 && (Math.abs(m[0] - 1) > 1e-12 || Math.abs(m[5] - 1) > 1e-12 || Math.abs(m[10] - 1) > 1e-12 || Math.abs(m[12]) > 1e-12 || Math.abs(m[13]) > 1e-12 || Math.abs(m[14]) > 1e-12);
   const out: Vec3[] = [];
@@ -431,7 +436,7 @@ MW.runIcp = async function runIcp() {
   progressBegin(tt('Best fit'));
   await progressPaint();
   if (MW.jobCancel) { progressEnd(); MW.status(tt('Cancelled.')); return; }
-  const pack = cloudOfMesh(m.sample ?? 1);
+  const pack = cloudOfMesh(samplePct(m.sample ?? 100));
   const src = pack.pts;
   const tgt = cloudOfCad();
   if (src.length < 10 || tgt.length < 10) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
@@ -618,7 +623,7 @@ MW.renderAlignDialog = function renderAlignDialog(d: HTMLElement) {
       <h4>${tt('Best fit')}</h4>
       <p class="note">${tt('Point-to-plane from the current pose. Outliers past the max distance are ignored.')}</p>
       <div class="row"><label>${tt('Max distance')}<input data-k="maxDist" value="${m.maxDist}"></label><label>${tt('Iterations')}<input data-k="iters" value="${m.iters}"></label>
-      <label title="${tt('How many scan points the best fit uses. All points is the default. 1/4, 1/16 and 1/64 keep one point per voxel, evenly, in a fixed order.')}">${tt('Subsampling')}<select data-k="sample"><option value="1" ${(m.sample ?? 1) === 1 ? 'selected' : ''}>${tt('All points')}</option><option value="4" ${m.sample === 4 ? 'selected' : ''}>1/4</option><option value="16" ${m.sample === 16 ? 'selected' : ''}>1/16</option><option value="64" ${m.sample === 64 ? 'selected' : ''}>1/64</option></select></label></div>
+      <label title="${tt('How many scan points the best fit uses. 100 % is every point. Smaller shares keep one point per voxel, evenly, in a fixed order.')}">${tt('Subsampling')}<select data-k="sample"><option value="100" ${samplePct(m.sample) === 100 ? 'selected' : ''}>${tt('100 %')}</option><option value="50" ${m.sample === 50 ? 'selected' : ''}>50 %</option><option value="25" ${m.sample === 25 ? 'selected' : ''}>25 %</option><option value="10" ${m.sample === 10 ? 'selected' : ''}>10 %</option><option value="1" ${m.sample === 1 ? 'selected' : ''}>1 %</option></select></label></div>
       <div class="seg">${(['tx', 'ty', 'tz', 'rx', 'ry', 'rz'] as const).map((k) => `<button type="button" data-lock="${k}" class="${m.lock[k] ? 'on' : ''}">${k}</button>`).join('')}</div>
       <div class="row"><button type="button" class="btn primary" data-icp>${tt('Run best fit')}</button><button type="button" class="btn" data-cmap>${tt('Color map')}</button></div>`
     : `<p class="note">${tt('Aligns measured features onto nominal features; best for functional datums once features are extracted.')}</p>
@@ -661,8 +666,7 @@ MW.renderAlignDialog = function renderAlignDialog(d: HTMLElement) {
     m[k] = k === 'iters' ? Math.max(1, Math.round(+el.value || 1)) : Math.max(0.01, +el.value || 1);
   }));
   d.querySelector<HTMLSelectElement>('[data-k="sample"]')?.addEventListener('change', (e) => {
-    const v = +((e.target as HTMLSelectElement).value);
-    m.sample = v === 4 || v === 16 || v === 64 ? v : 1;
+    m.sample = samplePct(+((e.target as HTMLSelectElement).value));
   });
   d.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((b) => b.onclick = () => {
     const k = b.dataset.lock as keyof AlignMode['lock'];

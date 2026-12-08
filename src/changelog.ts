@@ -10,7 +10,7 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   { version: '2026.0.89', date: '2026-12-08', items: [
     'CAD import joins faces that lie on the same surface and drops the split edge between them. Spline concatenation is off, because it aborted the whole join on some files. If that pass throws, the error is shown in the status line and the join is retried. Unify edges and unify faces stay on, and internal edges are not kept.',
     'A nominal plane is trimmed to the CAD outer contour and its holes. Margin moves that boundary inward. Max distance is only the band normal to the plane, so it does not grow past an edge or close a hole.',
-    'Import logs read, transfer, join, tessellation, post-process, edge build and render. The OpenCascade startup is separate. View › Coordinate cursor shows X Y Z under the pointer, in the active coordinate system, with an optional normal and the CAD face id. Alignment has its own ribbon tab. Best fit can use all points or 1/4, 1/16, 1/64, one point per voxel.',
+    'Import logs read, transfer, join, tessellation, post-process, edge build and render. The OpenCascade startup is separate. View › Coordinate cursor shows X Y Z under the pointer, in the active coordinate system, with an optional normal and the CAD face id. Alignment has its own ribbon tab. Best fit can use 100 % of the scan points, or 50 %, 25 %, 10 % or 1 %, one point per voxel. The result shows how many points were used.',
   ] },
   { version: '2026.0.88', date: '2026-12-07', items: [
     'A feature is extracted in the alignment that is active at that moment, and that alignment is stored on the feature. Used points, the fitted geometry and deviation whiskers stay on the scan after the alignment moves.',

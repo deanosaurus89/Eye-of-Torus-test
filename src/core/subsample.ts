@@ -1,9 +1,10 @@
-/** Best-fit source thinning. 1 keeps every point. 4, 16 and 64 keep about one point per that many, one per voxel, lowest index in each voxel. */
-export function voxelIndices(pos: ArrayLike<number>, every: number): Uint32Array | null {
+/** Best-fit source thinning. 100 keeps every point. Any smaller percent keeps about that share, one point per voxel, lowest index in each voxel. */
+export function voxelIndices(pos: ArrayLike<number>, percent: number): Uint32Array | null {
   const n = Math.floor(pos.length / 3);
   if (n <= 0) return new Uint32Array(0);
-  if (!(every > 1)) return null;
-  const want = Math.max(1, Math.floor(n / every));
+  if (!(percent > 0) || percent >= 100) return null;
+  const want = Math.max(1, Math.min(n, Math.round(n * percent / 100)));
+  if (want >= n) return null;
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
   const touch = (i: number) => {
     const x = pos[3 * i], y = pos[3 * i + 1], z = pos[3 * i + 2];
@@ -13,8 +14,13 @@ export function voxelIndices(pos: ArrayLike<number>, every: number): Uint32Array
   const step = Math.max(1, Math.floor(n / 20000));
   for (let i = 0; i < n; i += step) touch(i);
   touch(n - 1);
-  const dx = Math.max(x1 - x0, 1e-9), dy = Math.max(y1 - y0, 1e-9), dz = Math.max(z1 - z0, 1e-9);
-  const cell = Math.cbrt((dx * dy * dz) / want);
+  const dx = Math.max(x1 - x0, 0), dy = Math.max(y1 - y0, 0), dz = Math.max(z1 - z0, 0);
+  const span = Math.max(dx, dy, dz, 1e-9);
+  const axes = [dx, dy, dz].filter((v) => v > span * 1e-8);
+  const dim = Math.max(1, axes.length);
+  const vol = (axes.length ? axes : [span]).reduce((a, v) => a * v, 1);
+  let cell = Math.pow(vol / want, 1 / dim);
+  if (!Number.isFinite(cell) || cell <= 0) cell = span;
   const map = new Map<string, number>();
   for (let i = 0; i < n; i++) {
     const x = pos[3 * i], y = pos[3 * i + 1], z = pos[3 * i + 2];

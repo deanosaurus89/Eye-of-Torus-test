@@ -37,9 +37,13 @@ try {
   await page.click('[data-align="open"]');
   await page.waitForSelector('#dialog [data-icp]');
   const sample = await page.locator('#dialog [data-k="sample"]').inputValue();
-  if (sample !== '1') fail('subsampling default is ' + sample);
+  if (sample !== '100') fail('subsampling default is ' + sample);
   const label = await page.locator('#dialog [data-k="sample"] option:checked').textContent();
-  if (!/All points/.test(label || '')) fail('subsampling label ' + label);
+  if (!/100 %/.test(label || '')) fail('subsampling label ' + label);
+  const opts = await page.locator('#dialog [data-k="sample"] option').allTextContents();
+  for (const need of ['50 %', '25 %', '10 %', '1 %']) {
+    if (!opts.some((t) => t.trim() === need)) fail('subsampling missing ' + need + ' in ' + opts.join('|'));
+  }
 
   await page.click('[data-tab="nuetz"]');
   await page.evaluate(() => window.__app.renderAll());
