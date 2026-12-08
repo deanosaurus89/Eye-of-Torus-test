@@ -19,7 +19,7 @@ import { attachCadAux, nominalHighlightsFace, roleWord } from '../core/nominalui
 
 import { trimLoops, wireOversized, wiresForFace } from '../core/facetrim';
 
-import { canJoin, fitAsAnalytic, joinedFit, joinLoops, sameSurfaceIds } from '../core/cadjoin';
+import { canJoin, fitAsAnalytic, joinedFit, joinLoops, sameSurfaceIds, wallClosed } from '../core/cadjoin';
 
 
 import { cad, cadPickHit, cadHighlight, cadHighlightIds } from '../cadui';
@@ -107,7 +107,7 @@ MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: nu
   let joined = fit;
   let verts = 0;
   for (const id of ids) {
-    if (performance.now() - t0 > 250 || verts > 4000) return { ids, fit: { ...joined, closedSolid: ids.length > 1 }, loops: loops.length ? loops : own };
+    if (performance.now() - t0 > 250 || verts > 4000) return { ids, fit: joined, loops: loops.length ? loops : own };
     const other = cad.faces[id];
     if (!other) continue;
     const part = MW.faceLoopsOf(other);
@@ -116,7 +116,7 @@ MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: nu
     const analytic = other.geom && other.geom.type !== 'NURBS' ? other.geom : fitAsAnalytic(joined);
     if (id !== faceId && analytic) joined = joinedFit(joined, analytic, loops);
   }
-  if (ids.length > 1 && (joined.type === 'Zylinder' || joined.type === 'Kegel' || joined.type === 'Kugel' || joined.type === 'Torus')) joined = { ...joined, closedSolid: true };
+  if ((joined.type === 'Zylinder' || joined.type === 'Kegel') && loops.length) joined = { ...joined, closedSolid: wallClosed(joined, loops) };
   return { ids, fit: joined, loops };
 };
 

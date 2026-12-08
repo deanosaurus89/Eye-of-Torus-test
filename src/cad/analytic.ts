@@ -29,4 +29,27 @@ export interface CadAnalytic {
   edges: CadCurve[];
   /** Outer loop first, then islands. Polylines on the face, used to trim the analytic patch. */
   loops?: V3[][];
+  /** Pcurve samples, parallel to `loops`. (u, v) on the face, so a periodic surface is trimmed in its own domain. */
+  uv?: [number, number][][];
+  /** 0 when that parameter is not periodic. */
+  uPeriod?: number;
+  vPeriod?: number;
+  /** Surface X direction (u = 0). Together with `origin` and `normal` it maps (u, v) back to 3D. */
+  uAxis?: V3;
+  /** OCCT parameter frame. Pcurve (u, v) maps through this, not through a fitted centre. */
+  domain?: SurfDomain;
+}
+
+/** Analytic surface in its own (u, v), matching BRepAdaptor_Surface::Value. */
+export interface SurfDomain {
+  kind: 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus';
+  origin: V3;
+  axis: V3;
+  uAxis: V3;
+  /** Cylinder radius, cone reference radius, sphere radius, or torus major radius. */
+  radius?: number;
+  /** Cone semi-angle, radians, with the sign of the surface. */
+  semi?: number;
+  /** Torus tube radius. */
+  minor?: number;
 }

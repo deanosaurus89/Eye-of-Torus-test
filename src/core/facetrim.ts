@@ -1,5 +1,6 @@
 // Trim an analytic fit to a face boundary (outer loop + islands) instead of drawing
 // the infinite plane or the full cylinder/sphere. Loops are model-space polylines.
+import type { SurfDomain } from '../cad/analytic';
 import type { FitResult } from './fit';
 import { Vec3, add, basis, cross, dot, norm, scale, sub, unit } from './linalg';
 import { projectOnto } from './trim';
@@ -256,6 +257,9 @@ function thinUv(fit: FitResult, loop: Uv[], tol: number): Uv[] {
     let removed = false;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[(i + pts.length - 1) % pts.length], b = pts[i], c = pts[(i + 1) % pts.length];
+      const turn = Math.abs(Math.atan2(cross2(a, b, c), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])));
+      // A few degrees of arc is the face boundary. Straightening it inflates a concave edge.
+      if (turn > 5 * Math.PI / 180) continue;
       const pa = pointOf(fit, a[0], a[1]), pb = pointOf(fit, b[0], b[1]), pc = pointOf(fit, c[0], c[1]);
       const mid = scale(add(pa, pc), 0.5);
       const on = pointOf(fit, (a[0] + c[0]) / 2, (a[1] + c[1]) / 2);
@@ -376,26 +380,23 @@ function earClip(poly: Uv[]): Uv[][] {
   rec(poly, 0);
   return tris;
 }
-/** Largest loop that contains another is the outer; a loop inside it is an island. Disjoint loops are separate outers. */
+/**
+ * The first loop of a face is the outer wire (BRepTools.OuterWire); later loops are holes.
+ * A loop whose centre lies inside an outer already accepted is a hole, however close the two
+ * areas are. A thin ring is not two discs. A loop outside every outer is another face's outer.
+ */
 function groupLoops(loops: Uv[][]): { outer: Uv[]; holes: Uv[][] }[] {
-  const area = loops.map((L) => Math.abs(signedArea(L)));
-  const order = loops.map((_, i) => i).sort((a, b) => area[b] - area[a]);
   const groups: { outer: Uv[]; holes: Uv[][] }[] = [];
   const cent = (L: Uv[]): Uv => {
     let x = 0, y = 0;
     for (const p of L) { x += p[0]; y += p[1]; }
     return [x / L.length, y / L.length];
   };
-  for (const i of order) {
-    const L = loops[i];
-    if (L.length < 3 || area[i] < 1e-8) continue;
+  for (const L of loops) {
+    if (L.length < 3 || Math.abs(signedArea(L)) < 1e-8) continue;
     const c = cent(L);
-    let host = -1, hostA = Infinity;
-    for (let g = 0; g < groups.length; g++) {
-      const A = Math.abs(signedArea(groups[g].outer));
-      if (A <= area[i] * 1.02) continue;
-      if (inside(groups[g].outer, c[0], c[1]) && A < hostA) { host = g; hostA = A; }
-    }
+    let host = -1;
+    for (let g = 0; g < groups.length; g++) if (inside(groups[g].outer, c[0], c[1])) { host = g; break; }
     if (host >= 0) groups[host].holes.push(orient(L, false));
     else groups.push({ outer: orient(L, true), holes: [] });
   }
@@ -439,9 +440,10 @@ function refineSurface(fit: FitResult, uvTris: Uv[][], chord: number): { p: Vec3
       const k = ek(i, j); const hit = edgeMid.get(k); if (hit != null) return hit;
       const c = chordSag(fit, verts[i], verts[j]);
       if (c.sag <= chord) return -1;
-      // The parameter midpoint left the short chord (seam). Subdividing it would grow the patch
-      // past the face. Keep the chord.
-      if (norm(sub(verts[i].p, verts[j].p)) + 1e-6 < c.sag) return -1;
+      // Fallback when the face has no pcurve. An edge that jumps more than half a turn is the seam;
+      // the pcurve path splits that seam in (u, v) and does not refine across it.
+      const du = Math.abs(verts[i].s - verts[j].s), dv = Math.abs(verts[i].t - verts[j].t);
+      if (du > Math.PI || dv > Math.PI) return -1;
       const n = verts.length; verts.push({ s: c.s, t: c.t, p: c.on }); edgeMid.set(k, n); grew = true; return n;
     };
     for (let t = 0; t < tris.length; t += 3) {
@@ -462,15 +464,285 @@ function refineSurface(fit: FitResult, uvTris: Uv[][], chord: number): { p: Vec3
   return { p: verts.map((v) => v.p), tris };
 }
 
+export interface SurfTrim {
+  /** Pcurve samples parallel to the 3D loops. */
+  uv?: [number, number][][];
+  uPeriod?: number;
+  vPeriod?: number;
+  /** Analytic (u, v) frame. Interior samples are evaluated here, on the surface. */
+  domain?: SurfDomain;
+}
+const ANG = 6 * Math.PI / 180;
+/** Pcurve (u, v) to 3D, in the surface's own frame (BRepAdaptor_Surface::Value). */
+function domainPoint(dom: SurfDomain, u: number, v: number): Vec3 | null {
+  const o = dom.origin, ax = unit(dom.axis), x = unit(dom.uAxis);
+  const y = unit(cross(ax, x));
+  const arm = (ang: number, r: number): Vec3 => add(scale(x, r * Math.cos(ang)), scale(y, r * Math.sin(ang)));
+  if (dom.kind === 'cylinder' && dom.radius) return add(o, add(scale(ax, v), arm(u, dom.radius)));
+  if (dom.kind === 'cone' && dom.radius != null && dom.semi != null) {
+    // OCCT V runs along the generatrix: radius grows with sin(semi), the axis with cos(semi).
+    const R = dom.radius + v * Math.sin(dom.semi);
+    return add(o, add(scale(ax, v * Math.cos(dom.semi)), arm(u, R)));
+  }
+  if (dom.kind === 'sphere' && dom.radius) {
+    const cv = Math.cos(v), sv = Math.sin(v);
+    return add(o, add(arm(u, dom.radius * cv), scale(ax, dom.radius * sv)));
+  }
+  if (dom.kind === 'torus' && dom.radius != null && dom.minor != null) {
+    return add(o, add(arm(u, dom.radius + dom.minor * Math.cos(v)), scale(ax, dom.minor * Math.sin(v))));
+  }
+  if (dom.kind === 'plane') return add(o, add(scale(x, u), scale(y, v)));
+  return null;
+}
+function domainAgrees(dom: SurfDomain, uv: Uv[], pts: Vec3[]): boolean {
+  if (uv.length < 3 || uv.length !== pts.length) return false;
+  const step = Math.max(1, Math.floor(uv.length / 8));
+  for (let i = 0; i < uv.length; i += step) {
+    if (!Number.isFinite(uv[i][0]) || !Number.isFinite(uv[i][1])) return false;
+    const q = domainPoint(dom, uv[i][0], uv[i][1]);
+    if (!q) return false;
+    const p = pts[i];
+    if (Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) > 0.05) return false;
+  }
+  return true;
+}
+function jumped(a: Uv, b: Uv, pu: number, pv: number): boolean {
+  return (pu > 0 && Math.abs(a[0] - b[0]) > pu / 2) || (pv > 0 && Math.abs(a[1] - b[1]) > pv / 2);
+}
+/** Continuous pieces of a pcurve: split at a seam and at a corner between an iso-u side and an iso-v side. */
+function paramChains(loop: Uv[], pu: number, pv: number): Uv[][] {
+  if (loop.length < 2) return [];
+  const corner = (i: number) => {
+    const prev = loop[(i + loop.length - 1) % loop.length], cur = loop[i], next = loop[(i + 1) % loop.length];
+    const d1u = cur[0] - prev[0], d1v = cur[1] - prev[1], d2u = next[0] - cur[0], d2v = next[1] - cur[1];
+    const n1 = Math.hypot(d1u, d1v), n2 = Math.hypot(d2u, d2v);
+    if (n1 < 1e-8 || n2 < 1e-8) return false;
+    return (d1u * d2u + d1v * d2v) / (n1 * n2) < 0.5;
+  };
+  const chains: Uv[][] = [];
+  let cur: Uv[] = [];
+  for (let i = 0; i < loop.length; i++) {
+    const prev = loop[(i + loop.length - 1) % loop.length];
+    if (cur.length && jumped(prev, loop[i], pu, pv)) { chains.push(cur); cur = []; }
+    else if (cur.length && corner(i)) { chains.push([...cur, loop[i]]); cur = []; }
+    cur.push(loop[i]);
+  }
+  if (cur.length) chains.push(cur);
+  if (chains.length > 1 && !jumped(loop[loop.length - 1], loop[0], pu, pv) && !corner(0)) {
+    const last = chains.pop()!;
+    chains[0] = last.concat(chains[0]);
+  }
+  return chains.filter((c) => c.length >= 2);
+}
+/** Occupied interval. A periodic parameter folds on its largest gap, so a seam crossing stays a short span. */
+function occupiedInterval(vals: number[], period: number): { lo: number; hi: number } | null {
+  if (!vals.length) return null;
+  if (!(period > 0)) return { lo: Math.min(...vals), hi: Math.max(...vals) };
+  const m = vals.map((v) => ((v % period) + period) % period).sort((a, b) => a - b);
+  let maxGap = -1, minGap = Infinity, at = 0;
+  for (let i = 0; i < m.length; i++) {
+    const nxt = i + 1 === m.length ? m[0] + period : m[i + 1];
+    const g = nxt - m[i];
+    if (g > maxGap) { maxGap = g; at = i; }
+    if (g > 1e-9 && g < minGap) minGap = g;
+  }
+  const lo = m[(at + 1) % m.length];
+  let hi = m[at];
+  if (hi < lo) hi += period;
+  if (m.length > 8 && maxGap <= minGap * 1.8) return { lo, hi: lo + period };
+  return { lo, hi };
+}
+/**
+ * A face bounded by iso-parameter sides (two generators and two arcs, or a full tube).
+ * The window is that rectangle, split at the seam, not a chord across it.
+ */
+function parameterRect(loop: Uv[], pu: number, pv: number): { u0: number; u1: number; v0: number; v1: number } | null {
+  const chains = paramChains(loop, pu, pv);
+  if (chains.length < 3) return null;
+  const isoU: Uv[][] = [], isoV: Uv[][] = [];
+  for (const c of chains) {
+    let du = 0, dv = 0;
+    for (let i = 1; i < c.length; i++) { du = Math.max(du, Math.abs(c[i][0] - c[0][0])); dv = Math.max(dv, Math.abs(c[i][1] - c[0][1])); }
+    if (du <= 0.02 && dv > 0.02) isoU.push(c);
+    else if (dv <= 0.02 && du > 0.02) isoV.push(c);
+    else return null;
+  }
+  if (isoU.length < 1 || isoV.length < 1) return null;
+  const u = occupiedInterval(isoV.flat().map((p) => p[0]), pu);
+  const v = occupiedInterval(isoU.flat().map((p) => p[1]), pv);
+  if (!u || !v || u.hi - u.lo < 1e-4 || v.hi - v.lo < 1e-4) return null;
+  if (pu > 0 && u.hi - u.lo > pu + 0.05) return null;
+  if (pv > 0 && v.hi - v.lo > pv + 0.05) return null;
+  return { u0: u.lo, u1: u.hi, v0: v.lo, v1: v.hi };
+}
+/** An axis-aligned parameter rectangle (a cylinder, cone, sphere or torus sector). */
+function rectangular(loop: Uv[], pu: number, pv: number): boolean {
+  let umn = Infinity, umx = -Infinity, vmn = Infinity, vmx = -Infinity;
+  for (const p of loop) {
+    if (p[0] < umn) umn = p[0]; if (p[0] > umx) umx = p[0];
+    if (p[1] < vmn) vmn = p[1]; if (p[1] > vmx) vmx = p[1];
+  }
+  const box = (umx - umn) * (vmx - vmn);
+  if (!(box > 1e-8)) return false;
+  if (pu > 0 && umx - umn > pu + 0.05) return false;
+  if (pv > 0 && vmx - vmn > pv + 0.05) return false;
+  return Math.abs(signedArea(loop)) / box > 0.98;
+}
+function unwrapLoop(loop: Uv[], pu: number, pv: number): Uv[] {
+  if (!loop.length) return [];
+  const out: Uv[] = [[loop[0][0], loop[0][1]]];
+  for (let i = 1; i < loop.length; i++) {
+    let u = loop[i][0], v = loop[i][1];
+    const prev = out[out.length - 1];
+    if (pu > 0) { while (u - prev[0] > pu / 2) u -= pu; while (prev[0] - u > pu / 2) u += pu; }
+    if (pv > 0) { while (v - prev[1] > pv / 2) v -= pv; while (prev[1] - v > pv / 2) v += pv; }
+    out.push([u, v]);
+  }
+  return out;
+}
+/**
+ * Triangulate the pcurve. The seam is a cut in (u, v), then each small cell is mapped
+ * with the surface frame, so a chord never crosses the solid.
+ */
+function patchFromUv(loops: Vec3[][], uv: Uv[][], pu: number, pv: number, dom?: SurfDomain): { tri: Float32Array; edges: Float32Array } | null {
+  const flat = uv.map((L, i) => ({ uv: unwrapLoop(L, pu, pv), p: loops[i] })).filter((x) => x.uv.length >= 3 && x.p.length === x.uv.length);
+  if (!flat.length) return null;
+  const key = (q: Uv) => q[0].toFixed(5) + ',' + q[1].toFixed(5);
+  const at = new Map<string, Vec3>();
+  for (const part of flat) part.uv.forEach((q, i) => at.set(key(q), part.p[i]));
+  const curved = !!dom && dom.kind !== 'plane' && flat.some((part) => domainAgrees(dom, part.uv, part.p));
+  const groups = groupLoops(flat.map((x) => x.uv));
+  const tri: number[] = [];
+  const pushTri = (a: Vec3, b: Vec3, c: Vec3) => {
+    if (0.5 * norm(cross(sub(b, a), sub(c, a))) < 1e-12) return;
+    tri.push(...a, ...b, ...c);
+  };
+  const on = (q: Uv): Vec3 | null => (dom ? domainPoint(dom, q[0], q[1]) : null);
+  /** Ruled or angular grid over a parameter rectangle. Rulings stay one step; angles stay at 6°. */
+  const grid = (umn: number, umx: number, vmn: number, vmx: number) => {
+    if (!dom) return;
+    const vAngular = dom.kind === 'sphere' || dom.kind === 'torus';
+    const nu = Math.min(240, Math.max(1, Math.ceil((umx - umn) / ANG - 1e-9)));
+    const nv = Math.min(240, Math.max(1, Math.ceil((vmx - vmn) / (vAngular ? ANG : Math.max(vmx - vmn, 1e-6)) - 1e-9)));
+    const uvAt = (i: number, j: number): Uv => [umn + (umx - umn) * (i / nu), vmn + (vmx - vmn) * (j / nv)];
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const a = on(uvAt(i, j)), b = on(uvAt(i + 1, j)), c = on(uvAt(i, j + 1)), d = on(uvAt(i + 1, j + 1));
+      if (!a || !b || !c || !d) continue;
+      pushTri(a, b, d);
+      pushTri(a, d, c);
+    }
+  };
+  const win = curved && uv.length === 1 ? parameterRect(uv[0], pu, pv) : null;
+  /** Split an ear until every edge is a short chord on the surface, then map it. */
+  const emit = (a: Uv, b: Uv, c: Uv, depth: number) => {
+    const span = Math.max(Math.abs(a[0] - b[0]), Math.abs(b[0] - c[0]), Math.abs(c[0] - a[0]));
+    const vSpan = dom && (dom.kind === 'sphere' || dom.kind === 'torus')
+      ? Math.max(Math.abs(a[1] - b[1]), Math.abs(b[1] - c[1]), Math.abs(c[1] - a[1])) : 0;
+    if ((span > ANG || vSpan > ANG) && depth < 8 && tri.length / 9 < 8000) {
+      const edges: [Uv, Uv, Uv][] = [[a, b, c], [b, c, a], [c, a, b]];
+      let longest = -1, li = 0;
+      for (let i = 0; i < 3; i++) {
+        const d = Math.hypot(edges[i][1][0] - edges[i][0][0], edges[i][1][1] - edges[i][0][1]);
+        if (d > longest) { longest = d; li = i; }
+      }
+      const [p, q, r] = edges[li];
+      const m: Uv = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      emit(p, m, r, depth + 1);
+      emit(m, q, r, depth + 1);
+      return;
+    }
+    const A = on(a), B = on(b), C = on(c);
+    if (A && B && C) pushTri(A, B, C);
+  };
+  let usedWin = false;
+  for (const g of groups) {
+    if (!usedWin && win && curved && !g.holes.length) { grid(win.u0, win.u1, win.v0, win.v1); usedWin = true; continue; }
+    if (curved && !g.holes.length && rectangular(g.outer, pu, pv)) {
+      let umn = Infinity, umx = -Infinity, vmn = Infinity, vmx = -Infinity;
+      for (const p of g.outer) {
+        if (p[0] < umn) umn = p[0]; if (p[0] > umx) umx = p[0];
+        if (p[1] < vmn) vmn = p[1]; if (p[1] > vmx) vmx = p[1];
+      }
+      grid(umn, umx, vmn, vmx); continue;
+    }
+    const raw = earClip(bridgeHoles(g.outer, g.holes)).filter((tr) => {
+      const c: Uv = [(tr[0][0] + tr[1][0] + tr[2][0]) / 3, (tr[0][1] + tr[1][1] + tr[2][1]) / 3];
+      return inside(g.outer, c[0], c[1]) && g.holes.every((h) => !inside(h, c[0], c[1]));
+    });
+    const before = tri.length;
+    if (curved && !g.holes.length) {
+      for (const tr of raw) emit(tr[0], tr[1], tr[2], 0);
+      continue;
+    }
+    for (const tr of raw) {
+      const pts = tr.map((q) => at.get(key(q)));
+      if (pts.some((p) => !p)) continue;
+      pushTri(pts[0]!, pts[1]!, pts[2]!);
+    }
+    const polyArea = (pts: Vec3[]) => {
+      const n = [0, 0, 0];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+      }
+      return 0.5 * Math.hypot(...n);
+    };
+    let ear = 0;
+    for (let i = before; i + 8 < tri.length; i += 9) {
+      const A: Vec3 = [tri[i], tri[i + 1], tri[i + 2]];
+      const B: Vec3 = [tri[i + 3], tri[i + 4], tri[i + 5]];
+      const C: Vec3 = [tri[i + 6], tri[i + 7], tri[i + 8]];
+      ear += 0.5 * norm(cross(sub(B, A), sub(C, A)));
+    }
+    const outerPts = g.outer.map((q) => at.get(key(q))).filter((p): p is Vec3 => !!p);
+    const holePts = g.holes.length === 1 ? g.holes[0].map((q) => at.get(key(q))).filter((p): p is Vec3 => !!p) : [];
+    const expect = holePts.length >= 3 ? Math.abs(polyArea(outerPts) - polyArea(holePts)) : 0;
+    // A thin ring's ear clip collapses to slivers. A strip between the outer wire and its one hole does not.
+    if (g.holes.length === 1 && expect > 0 && ear < expect * 0.5) {
+      const outer = outerPts;
+      const hole = holePts;
+      if (outer.length >= 3 && hole.length >= 3) {
+        tri.length = before;
+        let shift = 0, best = Infinity;
+        for (let s = 0; s < hole.length; s++) {
+          const d = Math.hypot(hole[s][0] - outer[0][0], hole[s][1] - outer[0][1], hole[s][2] - outer[0][2]);
+          if (d < best) { best = d; shift = s; }
+        }
+        const steps = Math.max(outer.length, hole.length);
+        for (let k = 0; k < steps; k++) {
+          const a = outer[Math.round(k * outer.length / steps) % outer.length];
+          const b = outer[Math.round((k + 1) * outer.length / steps) % outer.length];
+          const c = hole[(shift + Math.round(k * hole.length / steps)) % hole.length];
+          const d = hole[(shift + Math.round((k + 1) * hole.length / steps)) % hole.length];
+          pushTri(a, b, c);
+          pushTri(b, d, c);
+        }
+      }
+    }
+  }
+  if (!tri.length) return null;
+  const edges: number[] = [];
+  for (const L of loops) for (let i = 0; i < L.length; i++) edges.push(...L[i], ...L[(i + 1) % L.length]);
+  return { tri: new Float32Array(tri), edges: new Float32Array(edges) };
+}
 /**
  * Analytic face bounded by the true outer wire and its islands.
  * Triangle edges lie on those wires (a plane keeps the straight CAD edges; a curved
  * face is refined until each chord stays on the surface). This is not a grid of
  * cells kept by their centres — that fill stepped off the model curves.
  */
-export function facePatch(fit: FitResult, loops: Vec3[][], div = 24): { tri: Float32Array; edges: Float32Array } | null {
+export function facePatch(fit: FitResult, loops: Vec3[][], div = 24, trim?: SurfTrim): { tri: Float32Array; edges: Float32Array } | null {
   const clean = loops.filter((L) => L.length >= 3);
   if (!clean.length) return null;
+  if (trim?.uv && trim.uv.length === loops.length) {
+    const paired = loops.map((L, i) => ({ L, uv: trim.uv![i] })).filter((x) => x.L.length >= 3 && x.uv && x.uv.length === x.L.length && x.uv.some((q) => Number.isFinite(q[0])));
+    if (paired.length === clean.length) {
+      const drawn = patchFromUv(paired.map((x) => x.L), paired.map((x) => x.uv), trim.uPeriod || 0, trim.vPeriod || 0, trim.domain);
+      if (drawn) return drawn;
+    }
+  }
   const chord = Math.max(0.05, 2 / Math.max(4, div));
   const plane = fit.type === 'Ebene';
   const nrm = unit(fit.normal);

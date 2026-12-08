@@ -477,7 +477,7 @@ export interface MwFns {
   renderPointLegend(marks: PointMark[]): any;
   exitPointColoring(): any;
   drawBounded(fit: FitResult, loops: Vec3[][] | undefined, color: number, opacity?: number): any;
-  drawNominalGeom(fit: FitResult, loops: Vec3[][] | undefined, color: number, opacity?: number, bold?: boolean, extent?: 'trimmed' | 'full'): any;
+  drawNominalGeom(fit: FitResult, loops: Vec3[][] | undefined, color: number, opacity?: number, bold?: boolean, extent?: 'trimmed' | 'full', ids?: number[]): any;
   renderScene(): any;
   textLabelId(key: string): number;
   resetLabelPositions(): any;

@@ -4,7 +4,7 @@
 // Two coplanar faces, or one plane with several islands, stay one plane.
 import type { CadAnalytic } from '../cad/analytic';
 import { fitCone, fitCylinder, fitSphere, type FitResult } from './fit';
-import { facePatch, interiorIslands } from './facetrim';
+import { facePatch, interiorIslands, type SurfTrim } from './facetrim';
 import { add, basis, dot, norm, scale, sub, unit, type Vec3 } from './linalg';
 import { analyticShell, analyticSphere } from './trim';
 
@@ -367,9 +367,13 @@ function fullTurn(fit: FitResult) {
  * A sphere that the wires surround is the whole sphere. Everything else is the wire patch,
  * including a plane that spans several regions and keeps its islands.
  */
-export function nominalSurface(fit: FitResult, loops: Vec3[][]): { tri: Float32Array; edges: Float32Array } | null {
+export function nominalSurface(fit: FitResult, loops: Vec3[][], trim?: SurfTrim): { tri: Float32Array; edges: Float32Array } | null {
   if (!loops.length) return null;
+  // Trimmed follows the face. A parameter loop is that face, including a partial wall,
+  // even when a joined flag would otherwise draw the whole solid.
+  if (trim?.uv?.some((L) => L?.some((q) => Number.isFinite(q[0])))) return facePatch(fit, loops, 24, trim);
   const holes = interiorIslands(fit, loops);
+  // No pcurve: two halves that really close the solid are the full analytic wall.
   if ((fit.closedSolid || wallClosed(fit, loops)) && holes === 0 && (fit.type === 'Zylinder' || fit.type === 'Kegel')) {
     const s = fullTurn(fit);
     return { tri: s.tri, edges: s.edges };

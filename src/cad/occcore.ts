@@ -404,8 +404,9 @@ function sampleCircleAdaptor(c: any, u0: number, u1: number, tol: number): V3[] 
     const y = d3(ax.YDirection());
     const radius = circ.Radius();
     if (!(radius > tol)) return [o];
-    const step = 2 * Math.acos(Math.min(1, Math.max(-1, 1 - tol / radius)));
     const span = u1 - u0;
+    // 6° keeps a circle's polygon within about 0.3 % of the disc, including circles only a few millimetres across.
+    const step = Math.min(2 * Math.acos(Math.min(1, Math.max(-1, 1 - tol / radius))), 6 * Math.PI / 180);
     const n = Math.max(1, Math.ceil(Math.abs(span) / Math.max(step, 1e-4)));
     const out: V3[] = [];
     for (let i = 0; i <= n; i++) {
@@ -430,8 +431,11 @@ export function sampleByChord(at: (u: number) => V3, u0: number, u1: number, tol
   const closed = dist(a, b) <= tol && Math.abs(u1 - u0) > 0.2;
   // A full circle starts and ends at the same point, so the chord length is zero
   // even though the curve is not a short segment.
-  if (sag <= tol && !closed) return [a, b];
-  if (sag <= tol && Math.abs(u1 - u0) < 0.25) return [a, b];
+  const chord = dist(a, b);
+  // Relative sag, not a fixed 0.05 mm: a short arc must not collapse to one chord.
+  const limit = Math.min(tol, Math.max(1e-4, 0.012 * Math.max(chord, 1e-3)));
+  if (sag <= limit && !closed) return [a, b];
+  if (sag <= limit && Math.abs(u1 - u0) < 0.1) return [a, b];
   const L = sampleByChord(at, u0, um, tol, depth + 1);
   const R = sampleByChord(at, um, u1, tol, depth + 1);
   return L.length ? [...L.slice(0, -1), ...R] : R;
@@ -447,29 +451,82 @@ function adaptEdge(oc: OC, edge: any, face?: any) {
   }
   return new oc.BRepAdaptor_Curve_2(edge);
 }
-function sampleWire(oc: OC, wire: any, face?: any): V3[] {
-  const pts: V3[] = [];
+function pcurveSamples(oc: OC, edge: any, face: any, surf: any): { p: V3; uv: [number, number] }[] {
+  let c3: any;
+  try { c3 = new oc.BRepAdaptor_Curve_3(edge, face); }
+  catch { try { c3 = new oc.BRepAdaptor_Curve_4(edge, face); } catch { return []; } }
+  try {
+    if (!c3.IsCurveOnSurface?.()) return [];
+    const on = c3.CurveOnSurface();
+    const h = on.GetCurve?.();
+    const c2 = h?.get?.() ?? h;
+    if (!c2?.Value) return [];
+    let a = c3.FirstParameter(), b = c3.LastParameter();
+    try {
+      const f = c2.FirstParameter?.(), l = c2.LastParameter?.();
+      if (Number.isFinite(f) && Number.isFinite(l) && Math.abs(l - f) < 1e6 && Math.abs(l - f) > 1e-12) { a = f; b = l; }
+    } catch { /* the 3D edge range is the pcurve range on analytic faces */ }
+    const at = (u: number) => {
+      const q = c2.Value(u);
+      const uv: [number, number] = [q.X(), q.Y()];
+      q.delete?.();
+      const r = surf.Value(uv[0], uv[1]);
+      const p = p3(r);
+      r.delete?.();
+      return { p, uv };
+    };
+    const params = sampleParams(a, b, (u) => at(u).p);
+    return params.map(at);
+  } catch { return []; }
+  finally { c3?.delete?.(); }
+}
+/** Parameter samples whose 3D chord and step stay small. */
+function sampleParams(u0: number, u1: number, at: (u: number) => V3): number[] {
+  const rec = (a: number, b: number, depth: number): number[] => {
+    const pa = at(a), pb = at(b);
+    const chord = Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
+    const mid = (a + b) / 2;
+    let pm: V3;
+    try { pm = at(mid); } catch { return [a, b]; }
+    const sag = Math.hypot(pm[0] - (pa[0] + pb[0]) / 2, pm[1] - (pa[1] + pb[1]) / 2, pm[2] - (pa[2] + pb[2]) / 2);
+    const limit = Math.min(0.05, Math.max(1e-4, 0.012 * Math.max(chord, 1e-3)));
+    // A straight edge is its two endpoints. A curve also stops at 6°, so a small circle
+    // is not one chord of 0.05 mm (that polygon is several percent under the disc).
+    if (sag <= 1e-5 || depth > 12) return [a, b];
+    if (sag <= limit && Math.abs(b - a) <= 6 * Math.PI / 180) return [a, b];
+    const L = rec(a, mid, depth + 1), R = rec(mid, b, depth + 1);
+    return [...L.slice(0, -1), ...R];
+  };
+  return rec(u0, u1, 0);
+}
+function sampleWire(oc: OC, wire: any, face?: any, surf?: any): { xyz: V3[]; uv: [number, number][] } {
+  const xyz: V3[] = [];
+  const uv: [number, number][] = [];
   let ex: any;
   // _1 is the empty constructor. _2(wire) walks 3D edges. _3(wire, face) also walks pcurve-only edges (typical IGES).
   try { ex = face ? new oc.BRepTools_WireExplorer_3(wire, face) : new oc.BRepTools_WireExplorer_2(wire); }
-  catch { try { ex = new oc.BRepTools_WireExplorer_2(wire); } catch { return pts; } }
+  catch { try { ex = new oc.BRepTools_WireExplorer_2(wire); } catch { return { xyz, uv }; } }
   try {
     for (; ex.More(); ex.Next()) {
       const e = ex.Current();
       if (oc.BRep_Tool.Degenerated(e)) continue;
-      // A seam is the same edge twice on one face. A split edge left inside a merged face is not a design edge.
-      if (face && oc.BRep_Tool.IsClosed_2?.(e, face)) continue;
+      // A split edge left inside a merged face is not part of the boundary. A seam is: it is the
+      // cut of a periodic face and has to stay in the (u, v) loop or the polygon jumps across the part.
       try { if (e.Orientation_1?.() === oc.TopAbs_Orientation.TopAbs_INTERNAL) continue; } catch { /* keep the edge */ }
       const c = adaptEdge(oc, e, face);
       try {
         const u0 = c.FirstParameter(), u1 = c.LastParameter();
-        const ty = c.GetType();
-        const line = ty === oc.GeomAbs_CurveType.GeomAbs_Line;
-        let piece = line
-          ? [p3(curvePoint(c, oc, u0)), p3(curvePoint(c, oc, u1))]
-          : ty === oc.GeomAbs_CurveType.GeomAbs_Circle
-            ? sampleCircleAdaptor(c, u0, u1, 0.05)
-            : sampleByChord((u) => p3(curvePoint(c, oc, u)), u0, u1, 0.05);
+        let piece = surf ? pcurveSamples(oc, e, face, surf) : [];
+        if (piece.length < 2) {
+          const ty = c.GetType();
+          const line = ty === oc.GeomAbs_CurveType.GeomAbs_Line;
+          const pts = line
+            ? [p3(curvePoint(c, oc, u0)), p3(curvePoint(c, oc, u1))]
+            : ty === oc.GeomAbs_CurveType.GeomAbs_Circle
+              ? sampleCircleAdaptor(c, u0, u1, 0.05)
+              : sampleByChord((u) => p3(curvePoint(c, oc, u)), u0, u1, 0.05);
+          piece = pts.map((p) => ({ p, uv: [Number.NaN, Number.NaN] as [number, number] }));
+        }
         // The adaptor walks the stored curve. An edge that is reversed in the wire must be
         // sampled the other way, or the loop zigzags and the face area collapses or spills.
         let reversed = false;
@@ -478,35 +535,99 @@ function sampleWire(oc: OC, wire: any, face?: any): V3[] {
           reversed = ori === oc.TopAbs_Orientation.TopAbs_REVERSED;
         } catch { /* keep the stored order */ }
         if (reversed) piece = piece.slice().reverse();
-        for (const p of piece) {
-          const last = pts[pts.length - 1];
-          if (last && Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]) < 1e-5) continue;
-          pts.push(p);
+        for (const s of piece) {
+          const last = xyz[xyz.length - 1];
+          if (last && Math.hypot(s.p[0] - last[0], s.p[1] - last[1], s.p[2] - last[2]) < 1e-5) continue;
+          xyz.push(s.p);
+          uv.push(s.uv);
         }
       } catch { /* one bad edge does not drop the wire */ }
       finally { c.delete?.(); }
     }
   } finally { ex.delete?.(); }
-  if (pts.length > 2) {
-    const a = pts[0], b = pts[pts.length - 1];
-    if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-5) pts.pop();
+  if (xyz.length > 2) {
+    const a = xyz[0], b = xyz[xyz.length - 1];
+    if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-5) { xyz.pop(); uv.pop(); }
   }
-  return pts;
+  return { xyz, uv };
 }
-/** Outer wire first, then holes. Empty when the kernel cannot walk the wires. */
-export function faceLoops(oc: OC, face: any): V3[][] {
+export interface FaceBoundary {
+  /** Outer wire first, then holes. The order is the face topology, not an area guess. */
+  loops: V3[][];
+  /** Pcurve (u, v) parallel to `loops`. Empty when the face has no pcurve. */
+  uv: [number, number][][];
+  uPeriod: number;
+  vPeriod: number;
+  uAxis: V3 | null;
+  origin: V3 | null;
+  /** Parameter frame of an analytic surface. Null for NURBS. */
+  domain: import('./analytic').SurfDomain | null;
+}
+function numOf(fn: () => number): number | undefined {
+  try { const v = fn(); return Number.isFinite(v) ? v : undefined; } catch { return undefined; }
+}
+function surfaceFrame(oc: OC, face: any): { uPeriod: number; vPeriod: number; uAxis: V3 | null; origin: V3 | null; domain: import('./analytic').SurfDomain | null; surf: any } {
+  const surf = new oc.BRepAdaptor_Surface_2(face, true);
+  let uPeriod = 0, vPeriod = 0, uAxis: V3 | null = null, origin: V3 | null = null;
+  let domain: import('./analytic').SurfDomain | null = null;
+  try { if (surf.IsUPeriodic?.()) uPeriod = surf.UPeriod() || 0; } catch { /* not periodic */ }
+  try { if (surf.IsVPeriodic?.()) vPeriod = surf.VPeriod() || 0; } catch { /* not periodic */ }
+  try {
+    const ty = surf.GetType();
+    const T = oc.GeomAbs_SurfaceType;
+    const kind = ty === T.GeomAbs_Plane ? 'plane' as const
+      : ty === T.GeomAbs_Cylinder ? 'cylinder' as const
+      : ty === T.GeomAbs_Cone ? 'cone' as const
+      : ty === T.GeomAbs_Sphere ? 'sphere' as const
+      : ty === T.GeomAbs_Torus ? 'torus' as const : null;
+    if (kind) {
+      const prim = kind === 'plane' ? surf.Plane() : kind === 'cylinder' ? surf.Cylinder() : kind === 'cone' ? surf.Cone() : kind === 'sphere' ? surf.Sphere() : surf.Torus();
+      const pos = prim.Position();
+      origin = p3(pos.Location());
+      const axis = d3(pos.Direction());
+      uAxis = d3(pos.XDirection());
+      const radius = kind === 'torus' ? numOf(() => prim.MajorRadius())
+        : kind === 'cone' ? numOf(() => prim.RefRadius())
+        : kind === 'plane' ? undefined : numOf(() => prim.Radius());
+      const semi = kind === 'cone' ? numOf(() => prim.SemiAngle()) : undefined;
+      const minor = kind === 'torus' ? numOf(() => prim.MinorRadius()) : undefined;
+      domain = { kind, origin, axis, uAxis, radius, semi, minor };
+    }
+  } catch { /* analytic frame is optional; 3D wires still trim the face */ }
+  return { uPeriod, vPeriod, uAxis, origin, domain, surf };
+}
+/** Outer wire first (BRepTools.OuterWire), then holes. Pcurves are sampled in that same order. */
+export function faceBoundary(oc: OC, face: any): FaceBoundary {
+  const empty: FaceBoundary = { loops: [], uv: [], uPeriod: 0, vPeriod: 0, uAxis: null, origin: null, domain: null };
+  const frame = surfaceFrame(oc, face);
   try {
     const wires: any[] = [];
     const ex = new oc.TopExp_Explorer_2(face, oc.TopAbs_ShapeEnum.TopAbs_WIRE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
     for (; ex.More(); ex.Next()) wires.push(oc.TopoDS.Wire_1(ex.Current()));
     ex.delete();
-    if (!wires.length) return [];
+    if (!wires.length) return { ...empty, uPeriod: frame.uPeriod, vPeriod: frame.vPeriod, uAxis: frame.uAxis, origin: frame.origin, domain: frame.domain };
     let outer = wires[0];
     try { const ow = oc.BRepTools.OuterWire(face); if (ow && !ow.IsNull?.()) outer = ow; } catch { /* first wire */ }
-    const loops = [sampleWire(oc, outer, face)];
-    for (const w of wires) if (outer.IsSame && !outer.IsSame(w)) loops.push(sampleWire(oc, w, face));
-    return loops.filter((L) => L.length >= 3);
-  } catch { return []; }
+    const take = (w: any) => sampleWire(oc, w, face, frame.surf);
+    const first = take(outer);
+    const loops = [first.xyz];
+    const uv = [first.uv];
+    for (const w of wires) if (outer.IsSame && !outer.IsSame(w)) {
+      const s = take(w);
+      loops.push(s.xyz);
+      uv.push(s.uv);
+    }
+    const keep = loops.map((L, i) => ({ L, uv: uv[i] })).filter((x) => x.L.length >= 3);
+    return {
+      loops: keep.map((x) => x.L), uv: keep.map((x) => x.uv),
+      uPeriod: frame.uPeriod, vPeriod: frame.vPeriod, uAxis: frame.uAxis, origin: frame.origin, domain: frame.domain,
+    };
+  } catch { return empty; }
+  finally { frame.surf.delete?.(); }
+}
+/** Outer wire first, then holes. Empty when the kernel cannot walk the wires. */
+export function faceLoops(oc: OC, face: any): V3[][] {
+  return faceBoundary(oc, face).loops;
 }
 export function loadDisplayFaces(oc: OC, shape: any, onProgress?: (i: number, n: number) => void, tol?: Partial<TessTol>): { faces: LoadedFace[]; diag: number; defl: TessTol; ms: { tessellate: number; post: number } } {
   const orig = faces(oc, shape); const diag = bboxDiag(oc, shape); const base = displayDeflection(diag, orig.length);
@@ -525,7 +646,10 @@ export function loadDisplayFaces(oc: OC, shape: any, onProgress?: (i: number, n:
     let tess = readTess(oc, f, false);
     if (!tess.indices.length) tess = tessellate(oc, f, defl.linear, false, defl.angular);
     let geom: CadAnalytic | null = null; try { geom = faceAnalytic(oc, f); } catch { geom = null; }
-    if (geom) { const loops = faceLoops(oc, f); if (loops.length) geom = { ...geom, loops }; }
+    if (geom) {
+      const b = faceBoundary(oc, f);
+      if (b.loops.length) geom = { ...geom, loops: b.loops, uv: b.uv, uPeriod: b.uPeriod, vPeriod: b.vPeriod, uAxis: b.uAxis ?? geom.uAxis, domain: b.domain ?? undefined };
+    }
     const cls = geom?.type && geom.type !== 'NURBS' ? { type: geom.type, detail: '' } : faceClass(oc, f);
     const ac = meshAreaCenter(tess);
     const center = ac.area > 0 ? ac.center : (geom?.origin ?? [0, 0, 0]);
@@ -538,7 +662,7 @@ export function loadDisplayFaces(oc: OC, shape: any, onProgress?: (i: number, n:
         nrm.push(nn && nn.length >= p.length ? [nn[k], nn[k + 1], nn[k + 2]] : [0, 0, 1]);
       }
       const known = nurbsToAnalytic(pts, nrm, geom.edges ?? [], geom.loops);
-      if (known) geom = known;
+      if (known) geom = { ...known, loops: geom.loops, uv: geom.uv, uPeriod: geom.uPeriod, vPeriod: geom.vPeriod, uAxis: geom.uAxis, domain: geom.domain };
     }
     const type = (geom?.type && geom.type !== 'NURBS' ? geom.type : cls.type) as FaceType;
     const detail = type !== cls.type ? 'Recognised from NURBS' : cls.detail;

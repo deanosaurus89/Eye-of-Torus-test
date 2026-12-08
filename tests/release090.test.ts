@@ -1,8 +1,9 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import fs from 'node:fs';
 import * as C from '../src/cad/occcore';
-import { bufferArea, facePatch } from '../src/core/facetrim';
+import { bufferArea } from '../src/core/facetrim';
 import { nominalSurface } from '../src/core/cadjoin';
+import type { SurfTrim } from '../src/core/facetrim';
 import type { FitResult } from '../src/core/fit';
 import type { Vec3 } from '../src/core/linalg';
 
@@ -24,11 +25,14 @@ function fitOf(g: NonNullable<ReturnType<typeof C.faceAnalytic>>): FitResult {
 /** Wire area over the B-rep face area. 1 means the sampled loops fill the face once. */
 function wireRatio(oc: any, face: any): { type: string; ratio: number; wire: number; face: number } {
   const geom = C.faceAnalytic(oc, face);
-  const loops = geom?.loops?.length ? geom.loops : C.faceLoops(oc, face);
+  const b = C.faceBoundary(oc, face);
+  const loops = b.loops.length ? b.loops : (geom?.loops ?? []);
   const brep = Math.abs(C.area(oc, face));
   if (!geom || !loops.length || !(brep > 1e-6)) return { type: geom?.type ?? '?', ratio: 0, wire: 0, face: brep };
-  const fit = fitOf(geom);
-  const draw = geom.type === 'Ebene' ? facePatch(fit, loops) : nominalSurface(fit, loops);
+  const trim: SurfTrim | undefined = b.uv.some((L) => L.some((q) => Number.isFinite(q[0])))
+    ? { uv: b.uv, uPeriod: b.uPeriod, vPeriod: b.vPeriod, domain: b.domain ?? undefined }
+    : undefined;
+  const draw = nominalSurface(fitOf(geom), loops, trim);
   const wire = draw ? bufferArea(draw.tri) : 0;
   return { type: geom.type, ratio: wire / brep, wire, face: brep };
 }
@@ -75,6 +79,45 @@ describe('2026.0.90 wire orientation', () => {
     expect(r.ratio).toBeGreaterThan(0.98);
     expect(r.ratio).toBeLessThan(1.02);
     expect(r.face).toBeCloseTo(400 - 36, 0);
+  });
+
+  function ratioOf(face: any): number {
+    const b = C.faceBoundary(oc, face);
+    const geom = C.faceAnalytic(oc, face);
+    const brep = Math.abs(C.area(oc, face));
+    if (!geom || !b.loops.length || !(brep > 0)) return 0;
+    const trim: SurfTrim = { uv: b.uv, uPeriod: b.uPeriod, vPeriod: b.vPeriod, domain: b.domain ?? undefined };
+    const draw = nominalSurface(fitOf(geom), b.loops, trim);
+    return draw ? bufferArea(draw.tri) / brep : 0;
+  }
+
+  it('trims a thin ring, a partial cylinder, a partial cone and a partial torus to the face', () => {
+    const ax = new oc.gp_Ax2_3(new oc.gp_Pnt_3(0, 0, 0), new oc.gp_Dir_4(0, 0, 1));
+    const wire = (r: number) => new oc.BRepBuilderAPI_MakeWire_2(new oc.BRepBuilderAPI_MakeEdge_8(new oc.gp_Circ_2(ax, r)).Edge()).Wire();
+    const plate = new oc.BRepBuilderAPI_MakeFace_15(wire(10), true);
+    const hole = wire(9.95);
+    hole.Reverse();
+    plate.Add(hole);
+    expect(plate.IsDone()).toBe(true);
+    const ring = plate.Face();
+    const ringArea = Math.abs(C.area(oc, ring));
+    expect(Math.PI * 9.95 * 9.95 / (Math.PI * 100)).toBeGreaterThan(0.99);
+    const ringRatio = ratioOf(ring);
+    console.log(`trim ring ratio ${ringRatio.toFixed(4)} area ${ringArea.toFixed(3)}`);
+    expect(Math.abs(ringRatio - 1)).toBeLessThan(0.01);
+    expect(ringArea).toBeGreaterThan(0);
+
+    const part = (shape: any, type: string) => {
+      const faces = C.faces(oc, shape).map((f) => ({ f, g: C.faceAnalytic(oc, f) })).filter((x) => x.g?.type === type);
+      const wall = faces.sort((a, b) => Math.abs(C.area(oc, b.f)) - Math.abs(C.area(oc, a.f)))[0];
+      const ratio = ratioOf(wall.f);
+      const brep = Math.abs(C.area(oc, wall.f));
+      console.log(`trim ${type} ratio ${ratio.toFixed(4)} area ${brep.toFixed(2)}`);
+      expect(Math.abs(ratio - 1), `trim ${type} ratio ${ratio.toFixed(4)} area ${brep.toFixed(2)}`).toBeLessThan(0.01);
+    };
+    part(new oc.BRepPrimAPI_MakeCylinder_2(10, 20, 0.3 * Math.PI * 2).Shape(), 'Zylinder');
+    part(new oc.BRepPrimAPI_MakeCone_2(12, 4, 20, 0.3 * Math.PI * 2).Shape(), 'Kegel');
+    part(new oc.BRepPrimAPI_MakeTorus_2(20, 4, 0.3 * Math.PI * 2).Shape(), 'Torus');
   });
 
   it('matches a trimmed cylinder face, and reports wire area on the public shapes', () => {
