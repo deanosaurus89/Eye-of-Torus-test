@@ -94,6 +94,7 @@ export class Viewer {
     this.cube = new ViewCube(this);
     this.labels = new Labels(this);
     const loop = () => {
+      this.refreshStrokes();
       this.renderer.render(this.scene, this.camera);
       this.cube.render(this.renderer);
       this.labels.update();
@@ -730,15 +731,34 @@ export class Viewer {
     const curve = pts.length === 2 ? new THREE.LineCurve3(pts[0], pts[1]) : new THREE.CatmullRomCurve3(pts, closed, 'catmullrom', 0);
     const segs = Math.max(8, pts.length * 2);
     const at = worldAt ?? pts[0];
-    const screen = this.worldPerPixel(at) * 1.75;
-    const cap = Number.isFinite(featureR) && featureR > 0 ? featureR * 0.045 : screen;
-    const r = Math.max(1e-4, Math.min(screen, cap));
+    const r = Math.max(1e-4, this.worldPerPixel(at) * 1.75);
     const mat = (col: number, radius: number) => new THREE.Mesh(new THREE.TubeGeometry(curve, segs, radius, 5, closed), new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.95 }));
     const core = mat(color, r);
     core.renderOrder = 25;
     core.raycast = () => {};
     g.add(core);
+    g.userData.pxStroke = { pts: pts.map((p) => p.clone()), closed, featureR, at: at.clone(), radius: r };
     return g;
+  }
+
+  /** Keep curve strokes at a fixed pixel width while the camera zooms. The tube radius is world-sized, so it is rebuilt when the pixel scale changes. */
+  refreshStrokes() {
+    const visit = (o: THREE.Object3D) => {
+      const s = o.userData.pxStroke as { pts: THREE.Vector3[]; closed: boolean; featureR: number; at: THREE.Vector3; radius: number } | undefined;
+      if (s && o.children[0]) {
+        const r = Math.max(1e-4, this.worldPerPixel(s.at) * 1.75);
+        if (Math.abs(r - s.radius) / s.radius > 0.04) {
+          const mesh = o.children[0] as THREE.Mesh;
+          const curve = s.pts.length === 2 ? new THREE.LineCurve3(s.pts[0], s.pts[1]) : new THREE.CatmullRomCurve3(s.pts, s.closed, 'catmullrom', 0);
+          const segs = Math.max(8, s.pts.length * 2);
+          mesh.geometry.dispose();
+          mesh.geometry = new THREE.TubeGeometry(curve, segs, r, 5, s.closed);
+          s.radius = r;
+        }
+      }
+      for (const c of o.children) if (!c.userData.pxStroke) visit(c);
+    };
+    for (const c of this.prims.children) visit(c);
   }
 
   private thinCurve(pts: THREE.Vector3[], color: number, closed = false): THREE.Line {

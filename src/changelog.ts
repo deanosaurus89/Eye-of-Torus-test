@@ -8,8 +8,8 @@ export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.da
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
   { version: '2026.0.90', date: '2026-12-08', items: [
-    'A nominal created from a CAD face is that whole face: the same outline the hover shows, at one height for a plane, with its holes kept. A wire that only covered one triangle is not used.',
-    'Trimmed follows the CAD face. Untrimmed is the full analytic surface, for example a complete cylinder. Two CAD faces that are halves of one cylinder become one cylinder. Add region still joins a face the automatic match missed.',
+    'A nominal created from a CAD face is that whole face. Wires follow each edge’s direction in the face, so a reversed edge is no longer sampled backwards. A plane keeps its holes. Trimmed follows the CAD face. Untrimmed is the full analytic surface, for example a complete cylinder. Two CAD faces that are halves of one cylinder become one cylinder.',
+    'Add region still joins a face the automatic match missed.',
     'A circle, slot or line highlight is a thin stroke a couple of pixels wide, so neighbouring curves stay separate. The CAD model is one colour. Curves and edges are a second colour, still switched with View › Curves/edges.',
   ] },
   { version: '2026.0.89', date: '2026-12-08', items: [

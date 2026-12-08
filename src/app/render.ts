@@ -38,7 +38,7 @@ import { boundaryKind, drawsPointHighlight } from '../core/geombound';
 
 import { SURFACE_HIGHLIGHT, TREE_GROUPS, creationLines, detectBadge, featureBuilderHost, featureClassWord, featureTreeParts, nominalAdvancedControls, nominalCanConfirm, nominalHighlightsFace, orientationText } from '../core/nominalui';
 
-import { facePatch, planeNominalDraw } from '../core/facetrim';
+import { facePatch } from '../core/facetrim';
 
 import { nominalSurface } from '../core/cadjoin';
 
@@ -1185,21 +1185,10 @@ MW.drawBounded = function drawBounded(fit: FitResult, loops: Vec3[][] | undefine
   else MW.viewer.addPrimitive(fit, color, true, opacity, true);
 }
 
-function faceMeshOfId(id: number | null | undefined): { positions: ArrayLike<number>; indices: ArrayLike<number> } | null {
-  if (id == null) return null;
-  const face = cad.faces[id] as { tess?: { positions?: ArrayLike<number>; indices?: ArrayLike<number> }; res?: { tess?: { positions?: ArrayLike<number>; indices?: ArrayLike<number> } } } | undefined;
-  const tess = face?.res?.tess ?? face?.tess;
-  if (!tess?.positions || !tess.indices || tess.indices.length < 3) return null;
-  return { positions: tess.positions, indices: tess.indices };
-}
 /** Nominal preview and the created feature. Trimmed uses the CAD face. Untrimmed is the full analytic surface. */
-MW.drawNominalGeom = function drawNominalGeom(fit: FitResult, loops: Vec3[][] | undefined, color: number, opacity?: number, bold = false, extent: 'trimmed' | 'full' = 'trimmed', mesh?: { positions: ArrayLike<number>; indices: ArrayLike<number> } | null) {
+MW.drawNominalGeom = function drawNominalGeom(fit: FitResult, loops: Vec3[][] | undefined, color: number, opacity?: number, bold = false, extent: 'trimmed' | 'full' = 'trimmed') {
   if (!nominalHighlightsFace(fit.type)) { MW.viewer.addPrimitive(fit, color, true, opacity, false, bold); return; }
   if (extent === 'full') { MW.viewer.addPrimitive(fit, color, true, opacity, true); return; }
-  if (fit.type === 'Ebene') {
-    const draw = planeNominalDraw(fit, loops, mesh?.positions, mesh?.indices);
-    if (draw?.tri.length) { MW.viewer.addTrimmed(draw.tri, draw.edges, color, true, undefined, opacity); return; }
-  }
   const surf = loops?.length ? nominalSurface(fit, loops) : null;
   if (surf?.tri.length) MW.viewer.addTrimmed(surf.tri, surf.edges, color, true, undefined, opacity);
   else MW.drawBounded(fit, loops, color, opacity);
@@ -1267,7 +1256,7 @@ MW.renderScene = function renderScene() {
     if (!f.measured || !MW.viewer.model) {
       const cadSurf = !!f.soll && !f.measured && ['Ebene', 'Zylinder', 'Kegel', 'Kugel', 'Torus'].includes(f.type);
       if (mShown.nurbs) MW.viewer.addFreeform(mShown.nurbs, f.color, sel, sel && MW.state.ctrlNet);
-      else if (cadSurf) MW.drawNominalGeom(mShown, f.soll?.loops, f.color, SURFACE_HIGHLIGHT.opacity, false, f.soll?.extent === 'full' ? 'full' : 'trimmed', faceMeshOfId(f.soll?.faceId));
+      else if (cadSurf) MW.drawNominalGeom(mShown, f.soll?.loops, f.color, SURFACE_HIGHLIGHT.opacity, false, f.soll?.extent === 'full' ? 'full' : 'trimmed');
       else MW.viewer.addPrimitive(mShown, f.color, sel, undefined, false);
       continue;
     }
@@ -1302,7 +1291,7 @@ MW.renderScene = function renderScene() {
       MW.viewer.addDistance(p.fit.p1 ?? p.fit.center, p.fit.p2 ?? p.fit.center, MW.PREVIEW_COLOR, true, { d1: g.d1, d2: g.d2, draw1: g.draw1, draw2: g.draw2, w1: g.w1, w2: g.w2, dash1: g.dash1, dash2: g.dash2, normal: g.normal, anchor: g.label, refs: [g.ref1, g.ref2], pickId: -1, along: dm.labelAlong ?? dm.along ?? 0.5 });
     }
     else if (p.fit.nurbs) MW.viewer.addFreeform(p.fit.nurbs, MW.PREVIEW_COLOR, true, MW.state.ctrlNet);
-    else if (p.role === 'soll' || p.cadFace != null) MW.drawNominalGeom(p.fit, p.loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity, true, p.extent === 'full' ? 'full' : 'trimmed', faceMeshOfId(p.cadFace));
+    else if (p.role === 'soll' || p.cadFace != null) MW.drawNominalGeom(p.fit, p.loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity, true, p.extent === 'full' ? 'full' : 'trimmed');
     else if (MW.previewAnalytic(p)) MW.drawAnalyticPreview(p);
     else if (MW.viewer.model && (p.fit.type === 'Ebene' || TRIM_TYPES.includes(p.fit.type)) && p.indices.length >= 3) {
       const seals: SealMark[] = (p.islands ?? []).filter((I) => I.drop || (I.kind === 'hole' && I.inc)).map((I) => ({ c: I.c, r: I.r }));
@@ -1322,7 +1311,7 @@ MW.renderScene = function renderScene() {
   } else if (MW.hoverNominal?.fit && MW.hoverNominal.fit.type !== 'Freiformfläche') {
     const face = MW.hoverNominal.cadId != null ? cad.faces[MW.hoverNominal.cadId] : undefined;
     const loops = MW.hoverNominal.loops ?? (nominalHighlightsFace(MW.hoverNominal.fit.type) && face ? MW.faceLoopsOf(face) : undefined);
-    MW.drawNominalGeom(MW.hoverNominal.fit, loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity, true, 'trimmed', faceMeshOfId(MW.hoverNominal.cadId));
+    MW.drawNominalGeom(MW.hoverNominal.fit, loops, SURFACE_HIGHLIGHT.color, SURFACE_HIGHLIGHT.opacity, true, 'trimmed');
   }
   MW.renderCsTriads();
   if (MW.ovm().on('drf')) MW.renderDrfTriad();

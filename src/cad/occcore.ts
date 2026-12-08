@@ -465,11 +465,19 @@ function sampleWire(oc: OC, wire: any, face?: any): V3[] {
         const u0 = c.FirstParameter(), u1 = c.LastParameter();
         const ty = c.GetType();
         const line = ty === oc.GeomAbs_CurveType.GeomAbs_Line;
-        const piece = line
+        let piece = line
           ? [p3(curvePoint(c, oc, u0)), p3(curvePoint(c, oc, u1))]
           : ty === oc.GeomAbs_CurveType.GeomAbs_Circle
             ? sampleCircleAdaptor(c, u0, u1, 0.05)
             : sampleByChord((u) => p3(curvePoint(c, oc, u)), u0, u1, 0.05);
+        // The adaptor walks the stored curve. An edge that is reversed in the wire must be
+        // sampled the other way, or the loop zigzags and the face area collapses or spills.
+        let reversed = false;
+        try {
+          const ori = typeof ex.Orientation === 'function' ? ex.Orientation() : e.Orientation_1?.();
+          reversed = ori === oc.TopAbs_Orientation.TopAbs_REVERSED;
+        } catch { /* keep the stored order */ }
+        if (reversed) piece = piece.slice().reverse();
         for (const p of piece) {
           const last = pts[pts.length - 1];
           if (last && Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]) < 1e-5) continue;

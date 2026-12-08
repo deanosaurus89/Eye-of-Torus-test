@@ -38,6 +38,29 @@ try {
   });
   if (curves.tubes < 2) fail('circle strokes missing ' + JSON.stringify(curves));
   if (!(curves.maxR < 1.5)) fail('circle stroke is too thick to separate a 5 mm gap ' + JSON.stringify(curves));
+  const zoomed = await page.evaluate(async () => {
+    const A = window.__app;
+    const cam = A.viewer.camera;
+    const pxOf = () => {
+      let radius = 0;
+      const at = { x: 0, y: 0, z: 0 };
+      A.viewer.prims.traverse((o) => {
+        const s = o.userData?.pxStroke;
+        if (s) { radius = s.radius; at.x = s.at.x; at.y = s.at.y; at.z = s.at.z; }
+      });
+      const dx = cam.position.x - at.x, dy = cam.position.y - at.y, dz = cam.position.z - at.z;
+      const dist = Math.max(1e-4, Math.hypot(dx, dy, dz));
+      const height = 2 * Math.tan((cam.fov * Math.PI) / 360) * dist;
+      const px = Math.max(1, A.viewer.renderer.domElement.clientHeight || 800);
+      return radius / (height / px);
+    };
+    const before = pxOf();
+    cam.position.multiplyScalar(0.25);
+    cam.updateMatrixWorld();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return { before, after: pxOf() };
+  });
+  if (Math.abs(zoomed.before - 1.75) > 0.4 || Math.abs(zoomed.after - 1.75) > 0.4) fail('stroke is not a constant 1.75 px ' + JSON.stringify(zoomed));
   await page.screenshot({ path: 'docs/release090-circles.png' });
 
   await page.setInputFiles('#cad-file', STEP);

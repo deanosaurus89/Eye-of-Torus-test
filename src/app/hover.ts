@@ -20,7 +20,6 @@ import { attachCadAux, nominalHighlightsFace, roleWord } from '../core/nominalui
 import { trimLoops, wireOversized, wiresForFace } from '../core/facetrim';
 
 import { canJoin, fitAsAnalytic, joinedFit, joinLoops, sameSurfaceIds } from '../core/cadjoin';
-import { loopsForNominal } from '../core/facetrim';
 
 
 import { cad, cadPickHit, cadHighlight, cadHighlightIds } from '../cadui';
@@ -74,13 +73,11 @@ MW.cadTessFaces = function cadTessFaces(): TessFace[] {
   });
 }
 
-MW.faceLoopsOf = function faceLoopsOf(face: { geom?: { type?: string; origin?: Vec3; normal?: Vec3; loops?: Vec3[][] } | null; center?: Vec3; tess?: { positions: ArrayLike<number>; indices: ArrayLike<number> }; res?: { tess: { positions: ArrayLike<number>; indices: ArrayLike<number> } } | null }): Vec3[][] {
+MW.faceLoopsOf = function faceLoopsOf(face: { geom?: { loops?: Vec3[][] } | null; tess?: { positions: ArrayLike<number>; indices: ArrayLike<number> }; res?: { tess: { positions: ArrayLike<number>; indices: ArrayLike<number> } } | null }): Vec3[][] {
+  // Exact CAD wires when they match the face. An untrimmed surface rectangle is replaced
+  // by the mesh outline so the patch cannot grow past the face.
   const tess = face.res?.tess ?? face.tess;
   const wires = trimLoops(face.geom?.loops);
-  const origin = face.geom?.origin ?? face.center ?? [0, 0, 0];
-  const normal = face.geom?.normal ?? [0, 0, 1];
-  const fit = { type: (face.geom?.type === 'Ebene' ? 'Ebene' : 'Ebene') as 'Ebene', center: origin as Vec3, normal: normal as Vec3, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 0 };
-  if (face.geom?.type === 'Ebene' || !face.geom?.type) return loopsForNominal(fit, wires, tess?.positions, tess?.indices);
   if (tess?.indices && tess.indices.length > 10000) {
     if (!tess.positions || !wires.length) return wires;
     const kept = wires.filter((L) => !wireOversized(L, tess.positions));
@@ -101,7 +98,7 @@ function shellSamples(f: { geom?: { loops?: Vec3[][] } | null; tess?: { position
 MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: number[]; fit: FitResult; loops: Vec3[][] | undefined } {
   const face = cad.faces[faceId];
   const own = face ? MW.faceLoopsOf(face) : undefined;
-  if (!face || MW.shellHalf || !nominalHighlightsFace(fit.type) || fit.type === 'Ebene') return { ids: [faceId], fit, loops: own };
+  if (!face || !nominalHighlightsFace(fit.type) || fit.type === 'Ebene') return { ids: [faceId], fit, loops: own };
   const t0 = performance.now();
   const packed = cad.faces.filter((f) => !f.dropped).map((f) => ({ id: f.id, geom: f.geom ?? null, samples: shellSamples(f) }));
   const ids = sameSurfaceIds(packed, faceId, fit, false, 200);
