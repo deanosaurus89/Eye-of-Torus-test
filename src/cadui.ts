@@ -263,13 +263,15 @@ export async function cadRetess(tol: TessTol) {
 export async function cadOpen(file: File) {
   if (__OFFLINE__) { X.toast(OFFLINE_CAD_NOTE); return; }
   const t0 = performance.now(); cad.busy = true; document.body.classList.add('busy');
+  progressBegin('Loading CAD');
+  await progressPaint();
   try {
     const bytes = new Uint8Array(await file.arrayBuffer()); const first = !eng.loaded;
     const r = await eng.call<any>({ op: 'load', bytes, name: file.name, tol: savedTess() ?? undefined }, (t) => { X.status(t); if (!/face \d/i.test(t)) X.toast(t); }, [bytes.buffer]);
     for (const m of meshes) if (m) { group.remove(m); m.geometry.dispose(); } for (const g of ghosts) if (g) group.remove(g); meshes = []; ghosts = [];
     cad.faces = r.faces.map((f: any) => ({ ...f, visible: true, res: null })); cad.sel.clear(); cad.ops = []; cad.undo = []; cad.redo = []; cad.errors = []; cad.tool = null; cad.draft = [];
-    progressBegin('Building faces');
-    await progressPaint();
+    const tBuild = performance.now();
+    progressUpdate({ label: 'Building faces', frac: 0 });
     for (let i = 0; i < cad.faces.length; i++) {
       if (progressCancelled()) break;
       const f = cad.faces[i];
@@ -277,16 +279,22 @@ export async function cadOpen(file: File) {
       buildFace(f);
       if (i % 30 === 0) { progressUpdate({ label: 'Building faces', frac: i / cad.faces.length, step: i + 1, steps: cad.faces.length }); await progressPaint(); }
     }
-    progressEnd();
+    const buildMs = performance.now() - tBuild;
     cad.name = file.name;
+    const tRender = performance.now();
     cadPaint();
+    const renderMs = performance.now() - tRender;
+    const ms = r.ms ?? {};
+    const exInit = performance.now() - t0 - (ms.init ?? 0);
+    const timing = `CAD import ms (OpenCascade start ${(ms.init ?? 0).toFixed(0)} excluded): read ${(ms.read ?? 0).toFixed(0)}, join ${(ms.heal ?? 0).toFixed(0)}, tessellate ${(ms.tessellate ?? 0).toFixed(0)}, post ${(ms.post ?? 0).toFixed(0)}, build ${buildMs.toFixed(0)}, render ${renderMs.toFixed(0)}, total ${exInit.toFixed(0)}; faces ${ms.facesBefore ?? cad.faces.length} → ${ms.facesAfter ?? cad.faces.length}`;
+    console.info(timing);
     if (!X.hasMesh()) { const bs = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere()); X.viewer.center.copy(bs.center); X.viewer.radius = bs.radius; X.viewer.view('iso'); }
     const types: Record<string, number> = {}; for (const f of cad.faces) types[f.type] = (types[f.type] ?? 0) + 1;
     cad.lastLoad = { name: file.name, faces: cad.faces.length, types, ms: r.ms, total: performance.now() - t0, firstLoad: first, tris: cad.faces.reduce((s, f) => s + f.tess.indices.length / 3, 0) };
     X.toast(`✔ ${esc(file.name)}: ${cad.faces.length} faces (${Object.entries(types).map(([k, v]) => `${v} ${k}`).join(', ')}) · ${((performance.now() - t0) / 1000).toFixed(1)} s`);
-    X.status(`CAD loaded: ${cad.faces.length} faces – tap faces to select (multi-select: Shift/Ctrl or tap again).`);
+    X.status(`CAD loaded: ${cad.faces.length} faces. ${timing}`);
   } catch (e: any) { X.toast('CAD import failed: ' + e.message); }
-  cad.busy = false; document.body.classList.remove('busy'); X.renderTree(); X.renderDialog();
+  finally { progressEnd(); cad.busy = false; document.body.classList.remove('busy'); X.renderTree(); X.renderDialog(); }
 }
 function setTool(t: Tool) {
   cad.tool = cad.tool === t ? null : t; cad.draft = []; drawOverlay(); renderCadRibbon();

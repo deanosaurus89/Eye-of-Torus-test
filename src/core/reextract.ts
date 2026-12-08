@@ -215,10 +215,20 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
   const ft = p.frozen && type === 'Ebene' ? frozenTester(p.frozen, p.maxDist, lateralOf(p) - (p.inset ?? 0), !!fset) : null; // exact frozen boundary (no raster)
   const face = prepareFaceTrim(fit0, p.faceLoops);
   const mesh = preparePlaneMesh(fit0, p.facePos, p.faceIdx, p.maxDist);
-  const accept = (q: Vec3) => mesh ? inPlaneMesh(mesh, q, p.maxDist) : inFaceTrim(face, q, p.maxDist);
-  // The face mesh wins. A wire is next. The seed box is only used when the face has neither,
-  // and a point the filters reject is not put back by a second pass.
-  const inSearch = (q: Vec3) => (mesh || face.kind !== 'none') ? accept(q) : (ft ? ft(q) : inRegion(Rc, q));
+  // A nominal plane follows the B-rep contour, inset by Margin. Max distance is only the normal band.
+  // An untrimmed rectangle, much larger than the face mesh, is not that contour.
+  const nominalPlane = type === 'Ebene' && current.length < 3 && !fset && !p.fill && !p.frozen;
+  const planeMargin = nominalPlane ? Math.max(0, lateralOf(p)) : 0;
+  let wireSpan = 0;
+  if (face.kind === 'plane' && face.polys[0]?.length) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of face.polys[0]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    wireSpan = Math.hypot(x1 - x0, y1 - y0);
+  }
+  const wireOk = face.kind === 'plane' && (!mesh || wireSpan <= mesh.span + 4);
+  const accept = (q: Vec3) => wireOk ? inFaceTrim(face, q, p.maxDist, planeMargin) : mesh ? inPlaneMesh(mesh, q, p.maxDist) : inFaceTrim(face, q, p.maxDist, planeMargin);
+  // The trimmed face wins. The seed box is only the fallback when the face has neither a wire nor a mesh.
+  const inSearch = (q: Vec3) => (wireOk || mesh || face.kind !== 'none') ? accept(q) : (ft ? ft(q) : inRegion(Rc, q));
   const fromNominal = current.length < 3;
   const cands: number[] = [];
   if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q) && (face.kind === 'none' || accept(q))) cands.push(v); } cands.sort((a, b) => a - b); }

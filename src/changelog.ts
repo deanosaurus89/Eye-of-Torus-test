@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.89', date: '2026-12-08', items: [
+    'CAD import joins faces that lie on the same surface, including a split plane and a fillet made of spline patches, and drops the seam and the split edges between them. One design face stays one face.',
+    'A nominal plane is trimmed to the CAD outer contour and its holes. Margin moves that boundary inward. Max distance is only the band normal to the plane, so it does not grow past an edge or close a hole.',
+    'Import logs the time for reading, joining, tessellation, post-process, edge build and render. The OpenCascade startup is reported separately and is not part of that total.',
+  ] },
   { version: '2026.0.88', date: '2026-12-07', items: [
     'A feature is extracted in the alignment that is active at that moment, and that alignment is stored on the feature. Used points, the fitted geometry and deviation whiskers stay on the scan after the alignment moves.',
     'The fit and the form use every accepted point. A short sample is only a start value. Search keeps every point within the max distance of the trimmed nominal; a circle is the 3D distance to the curve. Angle (default 20°), sigma (default 3 robust standard deviations) and that max distance then run against the current fit, starting from the nominal, and the survivors are refitted until the set is stable. If a filter leaves too few points, the counts show that short set and the dialog warns you. The unfiltered cloud is not used in its place. The settings are stored with the feature. Cancel stops a best fit before it is stored.',

@@ -17,7 +17,7 @@ import { FitResult, GeomType, signedDistance } from '../core/fit';
 
 import { attachCadAux, nominalHighlightsFace, roleWord } from '../core/nominalui';
 
-import { trimLoops, wiresForFace } from '../core/facetrim';
+import { trimLoops, wireOversized, wiresForFace } from '../core/facetrim';
 
 import { canJoin, fitAsAnalytic, joinedFit, joinLoops, sameSurfaceIds } from '../core/cadjoin';
 
@@ -77,10 +77,15 @@ MW.faceLoopsOf = function faceLoopsOf(face: { geom?: { loops?: Vec3[][] } | null
   // Exact CAD wires when they match the face. An untrimmed surface rectangle is replaced
   // by the mesh outline so the patch cannot grow past the face.
   const tess = face.res?.tess ?? face.tess;
-  // A face with tens of thousands of triangles does not walk its boundary here. That walk
-  // is what made a cylinder click take several seconds on a dense display mesh.
-  if (tess?.indices && tess.indices.length > 30000) return trimLoops(face.geom?.loops);
-  return wiresForFace(trimLoops(face.geom?.loops), tess?.positions, tess?.indices);
+  const wires = trimLoops(face.geom?.loops);
+  // A dense face does not walk every triangle. An untrimmed rectangle is still dropped
+  // when a sample of the mesh shows the wire running past the face.
+  if (tess?.indices && tess.indices.length > 10000) {
+    if (!tess.positions || !wires.length) return wires;
+    const kept = wires.filter((L) => !wireOversized(L, tess.positions));
+    return kept.length ? kept : wires;
+  }
+  return wiresForFace(wires, tess?.positions, tess?.indices);
 }
 
 function shellSamples(f: { geom?: { loops?: Vec3[][] } | null; tess?: { positions: ArrayLike<number> }; res?: { tess: { positions: ArrayLike<number> } } | null }): Vec3[] {
@@ -90,11 +95,12 @@ function shellSamples(f: { geom?: { loops?: Vec3[][] } | null; tess?: { position
   return loops.length ? loops.concat(cloud) : cloud;
 }
 
-/** Full cylinder, cone, sphere or torus from every adjacent half, including an unsewn NURBS neighbour. */
+/** Full cylinder, cone, sphere or torus from every adjacent half, including an unsewn NURBS neighbour.
+ *  A plane is already one face: import joined the same-domain patches, so a click does not walk the model again. */
 MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: number[]; fit: FitResult; loops: Vec3[][] | undefined } {
   const face = cad.faces[faceId];
   const own = face ? MW.faceLoopsOf(face) : undefined;
-  if (!face || MW.shellHalf || !nominalHighlightsFace(fit.type)) return { ids: [faceId], fit, loops: own };
+  if (!face || MW.shellHalf || !nominalHighlightsFace(fit.type) || fit.type === 'Ebene') return { ids: [faceId], fit, loops: own };
   const t0 = performance.now();
   const packed = cad.faces.filter((f) => !f.dropped).map((f) => ({ id: f.id, geom: f.geom ?? null, samples: shellSamples(f) }));
   const ids = sameSurfaceIds(packed, faceId, fit, false, 200);

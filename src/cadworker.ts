@@ -32,19 +32,23 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: CadReq }>) => {
   try {
     let r: any; const tr: Transferable[] = [];
     if (req.op === 'load') {
-      const t0 = performance.now(); const first = !oc; if (first) prog('Loading OpenCascade …', { step: 1, steps: 3 });
+      const steps = 4;
+      const t0 = performance.now(); const first = !oc; if (first) prog('Loading OpenCascade …', { step: 1, steps });
       const o = await getOC(); const tInit = performance.now() - t0;
-      prog('Reading file …', { step: first ? 2 : 1, steps: first ? 3 : 2 }); const sh = C.readCAD(o, req.bytes, req.name); const tRead = performance.now() - t0 - tInit;
-      shape = sh; orig = C.faces(o, sh); cache.clear(); diag = C.bboxDiag(o, sh);
-      prog(`Tessellating ${orig.length} faces …`, { step: first ? 3 : 2, steps: first ? 3 : 2, frac: 0 });
+      prog('Reading file …', { step: 2, steps }); const sh0 = C.readCAD(o, req.bytes, req.name); const tRead = performance.now() - t0 - tInit;
+      prog('Joining faces …', { step: 3, steps, frac: 0 });
+      const healed = C.healCadShape(o, sh0);
+      const tHeal = performance.now() - t0 - tInit - tRead;
+      shape = healed.shape; orig = C.faces(o, shape); cache.clear(); diag = C.bboxDiag(o, shape);
+      prog(`Tessellating ${orig.length} faces …`, { step: 4, steps, frac: 0 });
       let lastP = 0;
-      const loaded = C.loadDisplayFaces(o, sh, (i, n) => { if (performance.now() - lastP > 200) { lastP = performance.now(); prog(`Tessellating face ${i + 1}/${n}`, { step: first ? 3 : 2, steps: first ? 3 : 2, frac: i / Math.max(1, n) }); } }, req.tol);
+      const loaded = C.loadDisplayFaces(o, shape, (i, n) => { if (performance.now() - lastP > 200) { lastP = performance.now(); prog(`Tessellating face ${i + 1}/${n}`, { step: 4, steps, frac: i / Math.max(1, n) }); } }, req.tol);
       diag = loaded.diag;
       for (const f of loaded.faces) {
         tr.push(f.tess.positions.buffer, f.tess.indices.buffer, f.tess.normals.buffer);
         if (f.fitCloud) tr.push(f.fitCloud.positions.buffer, f.fitCloud.normals.buffer);
       }
-      r = { faces: loaded.faces, diag, defl: loaded.defl, ms: { init: tInit, read: tRead, tess: performance.now() - t0 - tInit - tRead }, firstLoad: first };
+      r = { faces: loaded.faces, diag, defl: loaded.defl, ms: { init: tInit, read: tRead, heal: tHeal, tessellate: loaded.ms.tessellate, post: loaded.ms.post, facesBefore: healed.facesBefore, facesAfter: healed.facesAfter }, firstLoad: first };
     } else if (req.op === 'retess') {
       if (!shape || !oc) throw new Error('No CAD model loaded');
       const meshes = C.remeshDisplay(oc, shape, req.tol);

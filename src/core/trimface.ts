@@ -99,6 +99,8 @@ export function prepareFaceTrim(fit: FitResult, loops: Vec3[][] | undefined): Fa
 export interface PlaneMesh {
   n: Vec3; c: Vec3; u: Vec3; v: Vec3;
   h: number; x0: number; y0: number; M: number; W: number; H: number; cells: Uint8Array;
+  /** Span of the face samples in the plane, before any grid padding. */
+  span: number;
 }
 
 /**
@@ -123,10 +125,10 @@ export function preparePlaneMesh(fit: FitResult, pos?: ArrayLike<number> | null,
     }
   }
   if (!isFinite(x0)) return null;
-  const reach = Math.max(maxDist, 0);
+  // No lateral pad. Max distance is the band normal to the plane, applied in inPlaneMesh.
   let h = 1;
-  while (((x1 - x0 + 2 * reach) / h + 4) * ((y1 - y0 + 2 * reach) / h + 4) > 1.2e6) h *= 1.4;
-  const M = Math.max(1, Math.ceil(reach / h));
+  while (((x1 - x0) / h + 4) * ((y1 - y0) / h + 4) > 1.2e6) h *= 1.4;
+  const M = 0;
   const W = Math.ceil((x1 - x0) / h) + 2 * M + 2;
   const Hg = Math.ceil((y1 - y0) / h) + 2 * M + 2;
   if (W < 2 || Hg < 2 || W * Hg > 1.6e6) return null;
@@ -148,16 +150,7 @@ export function preparePlaneMesh(fit: FitResult, pos?: ArrayLike<number> | null,
       if (l1 >= -1e-6 && l2 >= -1e-6 && l1 + l2 <= 1 + 1e-6) cells[j * W + i] = 1;
     }
   }
-  if (M > 0) {
-    const src = cells.slice();
-    for (let j = 0; j < Hg; j++) for (let i = 0; i < W; i++) {
-      if (!src[j * W + i]) continue;
-      const j0 = Math.max(0, j - M), j1 = Math.min(Hg - 1, j + M);
-      const i0 = Math.max(0, i - M), i1 = Math.min(W - 1, i + M);
-      for (let jj = j0; jj <= j1; jj++) for (let ii = i0; ii <= i1; ii++) cells[jj * W + ii] = 1;
-    }
-  }
-  return { n, c, u, v, h, x0, y0, M, W, H: Hg, cells };
+  return { n, c, u, v, h, x0, y0, M, W, H: Hg, cells, span: Math.hypot(x1 - x0, y1 - y0) };
 }
 
 /** The point lies within maxDist of the face mesh, in the plane and across it. */
@@ -169,20 +162,28 @@ export function inPlaneMesh(g: PlaneMesh, p: Vec3, maxDist: number): boolean {
   return i >= 0 && j >= 0 && i < g.W && j < g.H && g.cells[j * g.W + i] === 1;
 }
 
-/** Euclidean distance from the point to the trimmed patch is at most maxDist. */
-export function inFaceTrim(t: FaceTrim, p: Vec3, maxDist: number): boolean {
+/**
+ * A plane point is inside the outer loop, outside every hole, and within maxDist of the plane.
+ * `margin` moves that boundary inward. It does not grow the face, and maxDist does not either,
+ * so a hole stays open and a point past the edge stays out.
+ */
+export function inFaceTrim(t: FaceTrim, p: Vec3, maxDist: number, margin = 0): boolean {
   if (t.kind === 'none') return true;
   if (t.kind === 'plane') {
     const w = sub(p, t.c);
     const h = dot(w, t.n);
+    if (Math.abs(h) > maxDist) return false;
     const x = dot(w, t.u), y = dot(w, t.v);
-    const outer = inPoly(x, y, t.polys[0]);
-    let hole = false;
-    if (outer) for (let k = 1; k < t.polys.length; k++) if (inPoly(x, y, t.polys[k])) { hole = true; break; }
-    if (outer && !hole) return Math.abs(h) <= maxDist;
-    let e = Infinity;
-    for (const poly of t.polys) e = Math.min(e, distPoly(x, y, poly));
-    return Math.hypot(h, e) <= maxDist;
+    if (!t.polys.length) return false;
+    const onOuter = distPoly(x, y, t.polys[0]) <= 1e-4;
+    if (!inPoly(x, y, t.polys[0]) && !onOuter) return false;
+    for (let k = 1; k < t.polys.length; k++) if (inPoly(x, y, t.polys[k])) return false;
+    if (margin > 1e-9) {
+      let e = Infinity;
+      for (const poly of t.polys) e = Math.min(e, distPoly(x, y, poly));
+      if (e < margin) return false;
+    }
+    return true;
   }
   const radial = Math.abs(signedDistance(t.fit, p));
   const w = sub(p, t.c), tp = dot(w, t.a);

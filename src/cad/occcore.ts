@@ -25,6 +25,47 @@ const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2
 const cross = (a: number[], b: number[]): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a: number[]): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
+function shapeCount(oc: OC, sh: any, kind: any): number {
+  let n = 0;
+  const ex = new oc.TopExp_Explorer_2(sh, kind, oc.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  for (; ex.More(); ex.Next()) n++;
+  ex.delete();
+  return n;
+}
+
+/**
+ * Join faces that lie on one surface, including planes and spline fillets, and drop the
+ * seam or split edge between them. A free shell is sewn first so those faces share an edge.
+ * A solid is already connected, so it is only unified.
+ */
+export function healCadShape(oc: OC, shape: any): { shape: any; facesBefore: number; facesAfter: number; sewed: boolean } {
+  const before = faces(oc, shape).length;
+  let sh = shape;
+  let sewed = false;
+  const solids = shapeCount(oc, shape, oc.TopAbs_ShapeEnum.TopAbs_SOLID);
+  if (solids < 1) {
+    try {
+      const sew = new oc.BRepBuilderAPI_Sewing(0.01, true, true, true, false);
+      sew.Add(shape);
+      sew.Perform(new oc.Message_ProgressRange_1());
+      const out = sew.SewedShape();
+      if (out && !out.IsNull?.()) { sh = out; sewed = true; }
+      sew.delete?.();
+    } catch { /* keep the unsewn shape */ }
+  }
+  try {
+    const u = new oc.ShapeUpgrade_UnifySameDomain_2(sh, true, true, true);
+    u.SetLinearTolerance(0.01);
+    u.SetAngularTolerance(0.01);
+    u.AllowInternalEdges(false);
+    u.Build();
+    const out = u.Shape();
+    if (out && !out.IsNull?.()) sh = out;
+    u.delete?.();
+  } catch { /* the sewn or original shape still loads */ }
+  return { shape: sh, facesBefore: before, facesAfter: faces(oc, sh).length, sewed };
+}
+
 export function readCAD(oc: OC, bytes: Uint8Array, name: string): any {
   const ext = name.toLowerCase().split('.').pop()!;
   const path = '/in.' + ext; oc.FS.writeFile(path, bytes);
@@ -202,8 +243,30 @@ export function tessellate(oc: OC, sh: any, defl: number, natural = false, angul
   finally { mesher.delete?.(); }
 }
 function surfaceNormals(oc: OC, face: any, T: any, rev: boolean): V3[] | null {
-  if (!T.HasUVNodes?.()) return null;
+  if (T.HasNormals?.()) {
+    const out: V3[] = [];
+    try {
+      for (let i = 1; i <= T.NbNodes(); i++) {
+        const d = T.Normal_1(i);
+        let n = norm([d.X(), d.Y(), d.Z()]);
+        if (rev) n = [-n[0], -n[1], -n[2]];
+        out.push(n);
+      }
+      if (out.length === T.NbNodes()) return out;
+    } catch { /* fall through to the surface */ }
+  }
   const surf = new oc.BRepAdaptor_Surface_2(face, true);
+  try {
+    if (surf.GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
+      let n = d3(surf.Plane().Axis().Direction());
+      if (rev) n = [-n[0], -n[1], -n[2]];
+      const out: V3[] = [];
+      for (let i = 0; i < T.NbNodes(); i++) out.push(n);
+      surf.delete?.();
+      return out;
+    }
+  } catch { /* sample the surface below */ }
+  if (!T.HasUVNodes?.()) { surf.delete?.(); return null; }
   const out: V3[] = [];
   try {
     for (let i = 1; i <= T.NbNodes(); i++) {
@@ -325,6 +388,9 @@ function sampleWire(oc: OC, wire: any, face?: any): V3[] {
     for (; ex.More(); ex.Next()) {
       const e = ex.Current();
       if (oc.BRep_Tool.Degenerated(e)) continue;
+      // A seam is the same edge twice on one face. A split edge left inside a merged face is not a design edge.
+      if (face && oc.BRep_Tool.IsClosed_2?.(e, face)) continue;
+      try { if (e.Orientation_1?.() === oc.TopAbs_Orientation.TopAbs_INTERNAL) continue; } catch { /* keep the edge */ }
       const c = adaptEdge(oc, e, face);
       try {
         const u0 = c.FirstParameter(), u1 = c.LastParameter();
@@ -364,13 +430,16 @@ export function faceLoops(oc: OC, face: any): V3[][] {
     return loops.filter((L) => L.length >= 3);
   } catch { return []; }
 }
-export function loadDisplayFaces(oc: OC, shape: any, onProgress?: (i: number, n: number) => void, tol?: Partial<TessTol>): { faces: LoadedFace[]; diag: number; defl: TessTol } {
+export function loadDisplayFaces(oc: OC, shape: any, onProgress?: (i: number, n: number) => void, tol?: Partial<TessTol>): { faces: LoadedFace[]; diag: number; defl: TessTol; ms: { tessellate: number; post: number } } {
   const orig = faces(oc, shape); const diag = bboxDiag(oc, shape); const base = displayDeflection(diag, orig.length);
   const defl: TessTol = { linear: tol?.linear ?? base.linear, angular: tol?.angular ?? base.angular, relative: !!tol?.relative };
   onProgress?.(0, orig.length);
   // One mesher for the whole model. Per-face IncrementalMesh repeated the edge setup on every face.
   // The shape stays meshed for a later tolerance change (no second file read).
+  const tMesh = performance.now();
   meshShape(oc, shape, defl.linear, defl.angular, defl.relative);
+  const tessellateMs = performance.now() - tMesh;
+  const tPost = performance.now();
   const out: LoadedFace[] = [];
   for (let i = 0; i < orig.length; i++) {
     if (i === 0 || i === orig.length - 1 || i % 25 === 0) onProgress?.(i, orig.length);
@@ -379,7 +448,8 @@ export function loadDisplayFaces(oc: OC, shape: any, onProgress?: (i: number, n:
     if (!tess.indices.length) tess = tessellate(oc, f, defl.linear, false, defl.angular);
     let geom: CadAnalytic | null = null; try { geom = faceAnalytic(oc, f); } catch { geom = null; }
     if (geom) { const loops = faceLoops(oc, f); if (loops.length) geom = { ...geom, loops }; }
-    const cls = faceClass(oc, f); const ac = meshAreaCenter(tess);
+    const cls = geom?.type && geom.type !== 'NURBS' ? { type: geom.type, detail: '' } : faceClass(oc, f);
+    const ac = meshAreaCenter(tess);
     const center = ac.area > 0 ? ac.center : (geom?.origin ?? [0, 0, 0]);
     const fitCloud = geom?.type === 'NURBS' ? nurbsSamples(oc, f) : null;
     if (geom?.type === 'NURBS' && fitCloud?.positions?.length) {
@@ -396,7 +466,7 @@ export function loadDisplayFaces(oc: OC, shape: any, onProgress?: (i: number, n:
     const detail = type !== cls.type ? 'Recognised from NURBS' : cls.detail;
     out.push({ id: i, type, detail, area: ac.area, center, geom, tess, fitCloud });
   }
-  return { faces: out, diag, defl };
+  return { faces: out, diag, defl, ms: { tessellate: tessellateMs, post: performance.now() - tPost } };
 }
 /** Remesh the shape already in memory. Analytic geometry is unchanged. */
 export function remeshDisplay(oc: OC, shape: any, tol: TessTol): Tess[] {
