@@ -56,6 +56,9 @@ describe('2026.0.89 CAD face join', () => {
     const healed = C.healCadShape(oc, read);
     expect(healed.facesBefore).toBe(2);
     expect(healed.facesAfter).toBe(1);
+    expect(healed.splines).toBe(false);
+    expect(healed.joinError).toBe('');
+    console.log(`join faces ${healed.facesBefore} → ${healed.facesAfter} (UnifyEdges on, UnifyFaces on, AllowInternalEdges off, ConcatenateBSplines off)`);
     const tJoin = performance.now();
     const face = C.faces(oc, healed.shape)[0];
     const loops = C.faceLoops(oc, face);
@@ -123,5 +126,22 @@ describe('2026.0.89 CAD face join', () => {
     expect(kept).toContain(inside);
     expect(kept).not.toContain(inHole);
     expect(kept).not.toContain(near);
+  });
+
+  it('reports a failed unify and still merges the plane on the retry', () => {
+    const bytes = C.writeCAD(oc, [rect(0, 0, 10, 10), rect(10, 0, 20, 10)], 'step');
+    const read = C.readCAD(oc, bytes, 'split-plane-retry.stp');
+    const healed = C.healCadShape(oc, read, (shape, concat) => {
+      if (!concat) throw new Error('Courbes non jointives');
+      return C.unifySameDomain(oc, shape, concat);
+    });
+    expect(healed.joinError).toContain('Courbes non jointives');
+    expect(healed.joinError).toMatch(/Faces 2 → 1/);
+    expect(healed.facesAfter).toBe(1);
+    expect(healed.splines).toBe(true);
+    const both = C.healCadShape(oc, read, () => { throw new Error('Courbes non jointives'); });
+    expect(both.joinError).toContain('Courbes non jointives');
+    expect(both.facesAfter).toBe(both.facesBefore);
+    expect(both.splines).toBe(false);
   });
 });

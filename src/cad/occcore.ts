@@ -33,15 +33,46 @@ function shapeCount(oc: OC, sh: any, kind: any): number {
   return n;
 }
 
+export interface HealReport {
+  shape: any;
+  facesBefore: number;
+  facesAfter: number;
+  sewed: boolean;
+  /** Empty when every join pass succeeded. Set when a pass threw, even if a later pass merged faces. */
+  joinError: string;
+  /** True when the shape that was kept was built with spline concatenation. */
+  splines: boolean;
+}
+
 /**
- * Join faces that lie on one surface, including planes and spline fillets, and drop the
- * seam or split edge between them. A free shell is sewn first so those faces share an edge.
- * A solid is already connected, so it is only unified.
+ * UnifyEdges and UnifyFaces are both on. AllowInternalEdges is off, so a split edge
+ * inside a merged face is removed. Spline concatenation is off: on real files it throws
+ * "Courbes non jointives" and then merges nothing. If the plain join throws, it is retried
+ * with concatenation, and the error text is kept either way.
  */
-export function healCadShape(oc: OC, shape: any): { shape: any; facesBefore: number; facesAfter: number; sewed: boolean } {
+export function unifySameDomain(oc: OC, shape: any, concatSplines: boolean): any {
+  const u = new oc.ShapeUpgrade_UnifySameDomain_2(shape, true, true, concatSplines);
+  try {
+    u.SetLinearTolerance(0.01);
+    u.SetAngularTolerance(0.01);
+    u.AllowInternalEdges(false);
+    u.SetSafeInputMode?.(true);
+    u.Build();
+    const out = u.Shape();
+    if (!out || out.IsNull?.()) throw new Error('Unify returned no shape');
+    return out;
+  } finally { u.delete?.(); }
+}
+
+function errText(e: unknown): string {
+  return String((e as { message?: string })?.message ?? e);
+}
+
+export function healCadShape(oc: OC, shape: any, unify: (shape: any, concatSplines: boolean) => any = (s, c) => unifySameDomain(oc, s, c)): HealReport {
   const before = faces(oc, shape).length;
   let sh = shape;
   let sewed = false;
+  const notes: string[] = [];
   const solids = shapeCount(oc, shape, oc.TopAbs_ShapeEnum.TopAbs_SOLID);
   if (solids < 1) {
     try {
@@ -51,22 +82,28 @@ export function healCadShape(oc: OC, shape: any): { shape: any; facesBefore: num
       const out = sew.SewedShape();
       if (out && !out.IsNull?.()) { sh = out; sewed = true; }
       sew.delete?.();
-    } catch { /* keep the unsewn shape */ }
+    } catch (e) { notes.push(`Sew failed: ${errText(e)}`); }
   }
+  let splines = false;
   try {
-    const u = new oc.ShapeUpgrade_UnifySameDomain_2(sh, true, true, true);
-    u.SetLinearTolerance(0.01);
-    u.SetAngularTolerance(0.01);
-    u.AllowInternalEdges(false);
-    u.Build();
-    const out = u.Shape();
-    if (out && !out.IsNull?.()) sh = out;
-    u.delete?.();
-  } catch { /* the sewn or original shape still loads */ }
-  return { shape: sh, facesBefore: before, facesAfter: faces(oc, sh).length, sewed };
+    sh = unify(sh, false);
+  } catch (e) {
+    notes.push(errText(e));
+    try {
+      sh = unify(sh, true);
+      splines = true;
+      notes.push('Retried with spline concatenation.');
+    } catch (e2) { notes.push(errText(e2)); }
+  }
+  const after = faces(oc, sh).length;
+  const joinError = notes.length ? `${notes.join(' | ')}. Faces ${before} → ${after}.` : '';
+  return { shape: sh, facesBefore: before, facesAfter: after, sewed, joinError, splines };
 }
 
-export function readCAD(oc: OC, bytes: Uint8Array, name: string): any {
+export interface ReadStage { readFile: number; transfer: number }
+
+/** Plain STEPControl_Reader / IGESControl_Reader. Names, colours and layers are not loaded. */
+export function readCAD(oc: OC, bytes: Uint8Array, name: string, stage?: ReadStage, fast = false): any {
   const ext = name.toLowerCase().split('.').pop()!;
   const path = '/in.' + ext; oc.FS.writeFile(path, bytes);
   const isStep = ext === 'stp' || ext === 'step';
@@ -76,12 +113,19 @@ export function readCAD(oc: OC, bytes: Uint8Array, name: string): any {
     const S = oc.Interface_Static;
     if (S?.SetIVal) {
       S.SetIVal('read.precision.mode', 1);
+      // Off: transfer does not run a second same-parameter heal. The join runs after the read.
       S.SetIVal('read.stdsameparameter.mode', 0);
+      if (fast) S.SetIVal('read.surfacecurve.mode', -3);
     }
   } catch { /* older builds omit these switches */ }
+  const tFile = performance.now();
   const st = r.ReadFile(path); oc.FS.unlink(path);
+  if (stage) stage.readFile = performance.now() - tFile;
   if (st !== oc.IFSelect_ReturnStatus.IFSelect_RetDone) throw new Error('File could not be read');
-  r.TransferRoots(pr(oc)); const sh = r.OneShape(); r.delete?.();
+  const tMove = performance.now();
+  r.TransferRoots(pr(oc)); const sh = r.OneShape();
+  if (stage) stage.transfer = performance.now() - tMove;
+  r.delete?.();
   return sh;
 }
 export function faces(oc: OC, sh: any): any[] {
@@ -242,19 +286,20 @@ export function tessellate(oc: OC, sh: any, defl: number, natural = false, angul
   try { return readTess(oc, sh, natural); }
   finally { mesher.delete?.(); }
 }
+function meshNormals(T: any, rev: boolean): V3[] | null {
+  if (!T.HasNormals?.()) return null;
+  const out: V3[] = [];
+  try {
+    for (let i = 1; i <= T.NbNodes(); i++) {
+      const d = T.Normal_1(i);
+      let n = norm([d.X(), d.Y(), d.Z()]);
+      if (rev) n = [-n[0], -n[1], -n[2]];
+      out.push(n);
+    }
+    return out.length === T.NbNodes() ? out : null;
+  } catch { return null; }
+}
 function surfaceNormals(oc: OC, face: any, T: any, rev: boolean): V3[] | null {
-  if (T.HasNormals?.()) {
-    const out: V3[] = [];
-    try {
-      for (let i = 1; i <= T.NbNodes(); i++) {
-        const d = T.Normal_1(i);
-        let n = norm([d.X(), d.Y(), d.Z()]);
-        if (rev) n = [-n[0], -n[1], -n[2]];
-        out.push(n);
-      }
-      if (out.length === T.NbNodes()) return out;
-    } catch { /* fall through to the surface */ }
-  }
   const surf = new oc.BRepAdaptor_Surface_2(face, true);
   try {
     if (surf.GetType() === oc.GeomAbs_SurfaceType.GeomAbs_Plane) {
@@ -262,13 +307,15 @@ function surfaceNormals(oc: OC, face: any, T: any, rev: boolean): V3[] | null {
       if (rev) n = [-n[0], -n[1], -n[2]];
       const out: V3[] = [];
       for (let i = 0; i < T.NbNodes(); i++) out.push(n);
-      surf.delete?.();
       return out;
     }
-  } catch { /* sample the surface below */ }
-  if (!T.HasUVNodes?.()) { surf.delete?.(); return null; }
-  const out: V3[] = [];
-  try {
+    if (!T.HasNormals?.() && typeof T.ComputeNormals === 'function') {
+      try { T.ComputeNormals(); } catch { /* sample the surface */ }
+    }
+    const stored = meshNormals(T, rev);
+    if (stored) return stored;
+    if (!T.HasUVNodes?.()) return null;
+    const out: V3[] = [];
     for (let i = 1; i <= T.NbNodes(); i++) {
       const uv = T.UVNode(i);
       const p = new oc.gp_Pnt_1(), du = new oc.gp_Vec_1(), dv = new oc.gp_Vec_1();
@@ -347,6 +394,28 @@ export function nurbsSamples(oc: OC, face: any): { positions: Float32Array; norm
   } catch { return null; }
   finally { a.delete?.(); }
 }
+/** Circle samples in JS. Chord error stays ≤ tol, without a kernel call per sample. */
+function sampleCircleAdaptor(c: any, u0: number, u1: number, tol: number): V3[] {
+  try {
+    const circ = c.Circle();
+    const ax = circ.Position();
+    const o = p3(circ.Location());
+    const x = d3(ax.XDirection());
+    const y = d3(ax.YDirection());
+    const radius = circ.Radius();
+    if (!(radius > tol)) return [o];
+    const step = 2 * Math.acos(Math.min(1, Math.max(-1, 1 - tol / radius)));
+    const span = u1 - u0;
+    const n = Math.max(1, Math.ceil(Math.abs(span) / Math.max(step, 1e-4)));
+    const out: V3[] = [];
+    for (let i = 0; i <= n; i++) {
+      const u = u0 + span * (i / n);
+      const cu = Math.cos(u), su = Math.sin(u);
+      out.push([o[0] + radius * (cu * x[0] + su * y[0]), o[1] + radius * (cu * x[1] + su * y[1]), o[2] + radius * (cu * x[2] + su * y[2])]);
+    }
+    return out;
+  } catch { return []; }
+}
 /** Sample `at` so every chord stays within `tol` of the curve. A straight parameter span is the two endpoints. */
 export function sampleByChord(at: (u: number) => V3, u0: number, u1: number, tol = 0.05, depth = 0): V3[] {
   const a = at(u0), b = at(u1);
@@ -394,12 +463,13 @@ function sampleWire(oc: OC, wire: any, face?: any): V3[] {
       const c = adaptEdge(oc, e, face);
       try {
         const u0 = c.FirstParameter(), u1 = c.LastParameter();
-        const line = c.GetType() === oc.GeomAbs_CurveType.GeomAbs_Line;
-        // A line is its two endpoints. Every other edge (circle, spline, …) is sampled
-        // on the real curve until the chord error is ≤ 0.05 mm — not a fixed 32-point guess.
+        const ty = c.GetType();
+        const line = ty === oc.GeomAbs_CurveType.GeomAbs_Line;
         const piece = line
           ? [p3(curvePoint(c, oc, u0)), p3(curvePoint(c, oc, u1))]
-          : sampleByChord((u) => p3(curvePoint(c, oc, u)), u0, u1, 0.05);
+          : ty === oc.GeomAbs_CurveType.GeomAbs_Circle
+            ? sampleCircleAdaptor(c, u0, u1, 0.05)
+            : sampleByChord((u) => p3(curvePoint(c, oc, u)), u0, u1, 0.05);
         for (const p of piece) {
           const last = pts[pts.length - 1];
           if (last && Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]) < 1e-5) continue;

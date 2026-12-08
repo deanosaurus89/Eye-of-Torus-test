@@ -375,6 +375,20 @@ MW.$('#btn-toggle-prims').onclick = () => { MW.state.showPrims = !MW.state.showP
 MW.$('#btn-toggle-wire').onclick = () => MW.toggleWire();
 MW.$('#btn-align-open').onclick = () => MW.openAlign();
 MW.$('#btn-align-orig').onclick = () => { void MW.activateAlign(0); };
+document.querySelectorAll<HTMLButtonElement>('[data-align]').forEach((b) => (b.onclick = () => {
+  const a = b.dataset.align;
+  if (a === 'orig') { void MW.activateAlign(0); return; }
+  MW.openAlign();
+  const m = MW.alignMode;
+  if (!m) return;
+  if (a === 'auto') { void MW.runPca().catch((e: unknown) => MW.toast(e instanceof Error ? e.message : String(e))); }
+  else if (a === 'points') MW.startPointAlign();
+  else if (a === 'frame') { m.path = 'geom'; m.geo = 'frame'; MW.renderDialog(); }
+  else if (a === 'feat') { m.path = 'geom'; m.geo = 'features'; MW.renderDialog(); }
+}));
+MW.$('#btn-coord-cursor').onclick = () => MW.setCoordCursor(!MW.coordCursor.on);
+MW.$('#btn-coord-normal').onclick = () => MW.setCoordNormal(!MW.coordCursor.normal);
+MW.installCoordCursor();
 
 MW.$('#btn-toggle-curves').onclick = () => MW.toggleCurves();
 MW.setCadMeshWire = function setCadMesh(on: boolean) { setCadMeshWire(on); document.querySelector('#view-gear [data-vg="cadmesh"]')?.classList.toggle('on', on); MW.$('#btn-cad-mesh')?.classList.toggle('on', on); };
@@ -944,7 +958,7 @@ MW.tolLoOf = (x: number | null, raw: string) => (x == null ? 0 : raw.replace(/\s
 MW.kv = (rows: [string, string][]) => `<div class="kv">${rows.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('')}</div>`;
 
 MW.DIALOGS = [
-  { id: 'cad', when: () => cadActive(), render: (d) => cadDialog(d) },
+  { id: 'cad', when: () => cadActive() && !MW.alignMode, render: (d) => cadDialog(d) },
   { id: 'curve-draw', when: () => MW.pe.tool === 'curve', render: (d) => MW.renderCurveDialog(d) },
   { id: 'curve-opts', when: () => MW.pe.tool === 'curveopts', render: (d) => MW.renderCurveOpts(d) },
   { id: 'mesh-tool', when: () => !!MW.pe.tool, render: (d) => MW.renderPolyDialog(d) },

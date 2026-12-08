@@ -23,7 +23,9 @@ import { t as tt } from '../i18n';
 import { featureBuilderLayout } from '../core/nominalui';
 
 
-import { setCadEdges, cadEdgesOn } from '../cadui';
+import { cad, cadPickHit, setCadEdges, cadEdgesOn } from '../cadui';
+import { dirLocal, toLocal } from '../core/csys';
+import { dot, norm, scale, sub, unit, type Vec3 } from '../core/linalg';
 
 
 import { MW } from './mw';
@@ -238,4 +240,92 @@ MW.applyInterior = function applyInterior() {
   v.setClip(b ? sectionPlanes(MW.interior, b) : []);
   cadSetClip(v.clipList);
   MW.syncInteriorUi();
+};
+
+function faceNormalAt(geom: { type?: string; origin?: Vec3; normal?: Vec3; apex?: Vec3; halfAngle?: number; radius?: number } | null | undefined, p: Vec3, fallback: Vec3): Vec3 {
+  if (!geom?.normal || !geom.origin) return fallback;
+  const a = unit(geom.normal);
+  if (geom.type === 'Ebene') return a;
+  if (geom.type === 'Kugel') {
+    const r = sub(p, geom.origin);
+    return norm(r) > 1e-9 ? unit(r) : fallback;
+  }
+  if (geom.type === 'Zylinder' || geom.type === 'Torus' || geom.type === 'Kreis') {
+    const d = sub(p, geom.origin);
+    const radial = sub(d, scale(a, dot(d, a)));
+    return norm(radial) > 1e-9 ? unit(radial) : fallback;
+  }
+  if (geom.type === 'Kegel' && geom.apex && geom.halfAngle != null) {
+    const w = sub(p, geom.apex);
+    const radial = sub(w, scale(a, dot(w, a)));
+    if (norm(radial) < 1e-9) return fallback;
+    const ru = unit(radial);
+    const c = Math.cos(geom.halfAngle), s = Math.sin(geom.halfAngle);
+    return unit(sub(scale(ru, c), scale(a, s)));
+  }
+  return fallback;
+}
+
+MW.coordCursor = { on: localStorage.getItem('mw3d-cursor') === '1', normal: localStorage.getItem('mw3d-cursor-n') === '1' };
+
+MW.installCoordCursor = function installCoordCursor() {
+  const host = MW.viewer.el as HTMLElement;
+  const label = document.createElement('div');
+  label.id = 'coord-cursor';
+  label.className = 'hidden';
+  host.appendChild(label);
+  let queued = false;
+  let xy = { x: 0, y: 0 };
+  const hide = () => label.classList.add('hidden');
+  const showAt = () => {
+    queued = false;
+    if (!MW.coordCursor.on) { hide(); return; }
+    const box = host.getBoundingClientRect();
+    if (xy.x < box.left || xy.y < box.top || xy.x > box.right || xy.y > box.bottom) { hide(); return; }
+    const mesh = MW.viewer.pickSurface(xy.x, xy.y);
+    const cadHit = cad.faces.length ? cadPickHit(xy.x, xy.y, false) : null;
+    const useCad = !!cadHit && (!mesh || cadHit.dist <= mesh.dist);
+    if (!useCad && !mesh) { hide(); return; }
+    const world = (useCad ? cadHit!.p : mesh!.point) as Vec3;
+    let nrm = (useCad ? cadHit!.normal : mesh!.normal) as Vec3;
+    if (useCad) {
+      const face = cad.faces[cadHit!.id];
+      nrm = faceNormalAt(face?.geom, world, nrm);
+      if (dot(nrm, cadHit!.normal) < 0) nrm = [-nrm[0], -nrm[1], -nrm[2]];
+    }
+    const fr = MW.activeFrame?.() ?? null;
+    const p = fr ? toLocal(fr, world) : world;
+    const d = fr ? dirLocal(fr, nrm) : nrm;
+    const f3 = (v: number) => (Number.isFinite(v) ? v : 0).toFixed(3);
+    let text = `X ${f3(p[0])}   Y ${f3(p[1])}   Z ${f3(p[2])} mm`;
+    if (MW.coordCursor.normal) text += `\nI ${f3(d[0])}   J ${f3(d[1])}   K ${f3(d[2])}`;
+    if (useCad) text += `\nFace ${cadHit!.id}`;
+    label.textContent = text;
+    label.style.left = `${xy.x - box.left + 14}px`;
+    label.style.top = `${xy.y - box.top + 16}px`;
+    label.classList.remove('hidden');
+  };
+  host.addEventListener('pointermove', (e) => {
+    if (!MW.coordCursor.on) return;
+    xy = { x: e.clientX, y: e.clientY };
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(showAt);
+  });
+  host.addEventListener('pointerleave', hide);
+  MW.$('#btn-coord-cursor')?.classList.toggle('on', MW.coordCursor.on);
+  MW.$('#btn-coord-normal')?.classList.toggle('on', MW.coordCursor.normal);
+};
+
+MW.setCoordCursor = function setCoordCursor(on: boolean) {
+  MW.coordCursor.on = on;
+  try { localStorage.setItem('mw3d-cursor', on ? '1' : '0'); } catch { /* private mode */ }
+  MW.$('#btn-coord-cursor')?.classList.toggle('on', on);
+  if (!on) document.getElementById('coord-cursor')?.classList.add('hidden');
+};
+
+MW.setCoordNormal = function setCoordNormal(on: boolean) {
+  MW.coordCursor.normal = on;
+  try { localStorage.setItem('mw3d-cursor-n', on ? '1' : '0'); } catch { /* private mode */ }
+  MW.$('#btn-coord-normal')?.classList.toggle('on', on);
 };

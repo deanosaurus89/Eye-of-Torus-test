@@ -24,8 +24,9 @@ export function progressUpdate(info: ProgressInfo) {
   el.setAttribute('aria-valuenow', f === undefined ? '' : String(Math.round(100 * f)));
 }
 export function progressEnd() { if (!el || !depth) return; if (--depth === 0) { el.className = 'hidden'; void t0; } }
-/** Let the browser paint the bar before a long task. Two frames, so layout has happened. */
+/** Paint the bar before the next synchronous chunk. One forced layout, then the frame that draws it. */
 export function progressPaint(): Promise<void> {
+  if (el) void el.offsetHeight;
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn: () => void) => setTimeout(fn, 16);
   return new Promise((resolve) => raf(() => raf(() => resolve())));
 }

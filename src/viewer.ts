@@ -642,6 +642,32 @@ export class Viewer {
     return { tri: h.faceIndex ?? -1, point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z], dist: h.distance };
   }
 
+  /** Mesh hit with the interpolated vertex normal, in world coordinates. Does not replace pick(). */
+  pickSurface(clientX: number, clientY: number): { tri: number; point: [number, number, number]; normal: [number, number, number]; dist: number } | null {
+    if (!this.model || !this.model.visible) return null;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.ray.setFromCamera(ndc, this.camera);
+    const h = this.firstVisibleHit();
+    if (!h) return null;
+    const mesh = h.object as THREE.Mesh;
+    const attr = mesh.geometry?.getAttribute('normal');
+    const bary = (h as THREE.Intersection & { barycoord?: THREE.Vector3 }).barycoord;
+    const n = new THREE.Vector3();
+    if (attr && bary && h.face) {
+      const { a, b, c } = h.face;
+      n.set(0, 0, 0);
+      n.addScaledVector(new THREE.Vector3(attr.getX(a), attr.getY(a), attr.getZ(a)), bary.x);
+      n.addScaledVector(new THREE.Vector3(attr.getX(b), attr.getY(b), attr.getZ(b)), bary.y);
+      n.addScaledVector(new THREE.Vector3(attr.getX(c), attr.getY(c), attr.getZ(c)), bary.z);
+      n.applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld));
+    }
+    if (n.lengthSq() < 1e-12) n.copy(h.face ? h.face.normal : this.camera.position.clone().sub(h.point));
+    if (n.dot(this.ray.ray.direction) > 0) n.negate();
+    n.normalize();
+    return { tri: h.faceIndex ?? -1, point: [h.point.x, h.point.y, h.point.z], normal: [n.x, n.y, n.z], dist: h.distance };
+  }
+
   private brushHi: THREE.Mesh | null = null;
   private hoverPts: THREE.Points[] = [];
   /** Hover marker for Pick on model, before the click is placed. */

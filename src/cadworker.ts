@@ -35,7 +35,10 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: CadReq }>) => {
       const steps = 4;
       const t0 = performance.now(); const first = !oc; if (first) prog('Loading OpenCascade …', { step: 1, steps });
       const o = await getOC(); const tInit = performance.now() - t0;
-      prog('Reading file …', { step: 2, steps }); const sh0 = C.readCAD(o, req.bytes, req.name); const tRead = performance.now() - t0 - tInit;
+      prog('Reading file …', { step: 2, steps });
+      const readStage = { readFile: 0, transfer: 0 };
+      const sh0 = C.readCAD(o, req.bytes, req.name, readStage);
+      const tRead = performance.now() - t0 - tInit;
       prog('Joining faces …', { step: 3, steps, frac: 0 });
       const healed = C.healCadShape(o, sh0);
       const tHeal = performance.now() - t0 - tInit - tRead;
@@ -48,7 +51,7 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: CadReq }>) => {
         tr.push(f.tess.positions.buffer, f.tess.indices.buffer, f.tess.normals.buffer);
         if (f.fitCloud) tr.push(f.fitCloud.positions.buffer, f.fitCloud.normals.buffer);
       }
-      r = { faces: loaded.faces, diag, defl: loaded.defl, ms: { init: tInit, read: tRead, heal: tHeal, tessellate: loaded.ms.tessellate, post: loaded.ms.post, facesBefore: healed.facesBefore, facesAfter: healed.facesAfter }, firstLoad: first };
+      r = { faces: loaded.faces, diag, defl: loaded.defl, ms: { init: tInit, read: tRead, readFile: readStage.readFile, transfer: readStage.transfer, heal: tHeal, tessellate: loaded.ms.tessellate, post: loaded.ms.post, facesBefore: healed.facesBefore, facesAfter: healed.facesAfter, joinError: healed.joinError }, firstLoad: first };
     } else if (req.op === 'retess') {
       if (!shape || !oc) throw new Error('No CAD model loaded');
       const meshes = C.remeshDisplay(oc, shape, req.tol);

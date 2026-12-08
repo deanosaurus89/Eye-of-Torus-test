@@ -262,9 +262,9 @@ export async function cadRetess(tol: TessTol) {
 }
 export async function cadOpen(file: File) {
   if (__OFFLINE__) { X.toast(OFFLINE_CAD_NOTE); return; }
-  const t0 = performance.now(); cad.busy = true; document.body.classList.add('busy');
   progressBegin('Loading CAD');
   await progressPaint();
+  const t0 = performance.now(); cad.busy = true; document.body.classList.add('busy');
   try {
     const bytes = new Uint8Array(await file.arrayBuffer()); const first = !eng.loaded;
     const r = await eng.call<any>({ op: 'load', bytes, name: file.name, tol: savedTess() ?? undefined }, (t) => { X.status(t); if (!/face \d/i.test(t)) X.toast(t); }, [bytes.buffer]);
@@ -286,7 +286,8 @@ export async function cadOpen(file: File) {
     const renderMs = performance.now() - tRender;
     const ms = r.ms ?? {};
     const exInit = performance.now() - t0 - (ms.init ?? 0);
-    const timing = `CAD import ms (OpenCascade start ${(ms.init ?? 0).toFixed(0)} excluded): read ${(ms.read ?? 0).toFixed(0)}, join ${(ms.heal ?? 0).toFixed(0)}, tessellate ${(ms.tessellate ?? 0).toFixed(0)}, post ${(ms.post ?? 0).toFixed(0)}, build ${buildMs.toFixed(0)}, render ${renderMs.toFixed(0)}, total ${exInit.toFixed(0)}; faces ${ms.facesBefore ?? cad.faces.length} → ${ms.facesAfter ?? cad.faces.length}`;
+    const joinNote = ms.joinError ? ` Join: ${ms.joinError}` : '';
+    const timing = `CAD import ms (OpenCascade start ${(ms.init ?? 0).toFixed(0)} excluded): read ${(ms.read ?? 0).toFixed(0)} (file ${(ms.readFile ?? 0).toFixed(0)}, transfer ${(ms.transfer ?? 0).toFixed(0)}), join ${(ms.heal ?? 0).toFixed(0)}, tessellate ${(ms.tessellate ?? 0).toFixed(0)}, post ${(ms.post ?? 0).toFixed(0)}, build ${buildMs.toFixed(0)}, render ${renderMs.toFixed(0)}, total ${exInit.toFixed(0)}; faces ${ms.facesBefore ?? cad.faces.length} → ${ms.facesAfter ?? cad.faces.length}.${joinNote}`;
     console.info(timing);
     if (!X.hasMesh()) { const bs = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere()); X.viewer.center.copy(bs.center); X.viewer.radius = bs.radius; X.viewer.view('iso'); }
     const types: Record<string, number> = {}; for (const f of cad.faces) types[f.type] = (types[f.type] ?? 0) + 1;
@@ -422,7 +423,7 @@ export function cadDialog(d: HTMLElement): boolean {
     h += `<h4>Selection: ${sel.length} face(s)</h4><table class="kv">${sel.length === 1 ? `<tr><td>Type</td><td>${sel[0].type}${sel[0].detail ? ' (' + sel[0].detail + ')' : ''}</td></tr>` : ''}<tr><td>Area original</td><td>${fmtA(a0)}</td></tr><tr><td>after trim</td><td>${fmtA(a1)} (${((1 - a1 / a0) * 100).toFixed(1)} % removed)</td></tr></table>`;
   }
   h += `<div class="row"><button class="btn" id="cad-undo" ${cad.undo.length ? '' : 'disabled'} ${b}>↶ Undo</button><button class="btn" id="cad-redo" ${cad.redo.length ? '' : 'disabled'} ${b}>↷</button>${t ? '<button class="btn" id="cad-close">Close</button>' : ''}</div>`;
-  if (cad.busy) h += `<p class="note">⏳ Rechne … (${$('#status')?.textContent ?? ''})</p>`;
+  if (cad.busy) h += `<p class="note">Working … (${$('#status')?.textContent ?? ''})</p>`;
   d.innerHTML = h;
   { const q = (id: string) => d.querySelector<HTMLButtonElement>(id); const drawing = t === 'cut' || t === 'circle' || t === 'rect';
     setActions('cad', t && t !== 'export' ? { label: t === 'cut' ? (cutStage === 'side' ? 'Choose side' : 'Cut line') : t === 'offset' ? 'Boundary offset' : 'Island', undo: drawing && cad.draft.length ? (q('#cad-cut-back') ?? q('#cad-undo')) : q('#cad-undo'), redo: q('#cad-redo'), ok: t === 'cut' ? q('#cad-cut-ok') : t === 'offset' ? q('#cad-off-ok') : null, cancel: q('#cad-close') } : null); }

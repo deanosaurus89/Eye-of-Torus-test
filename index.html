@@ -16,6 +16,7 @@
     <button type="button" id="btn-new-tab" data-act="new" title="Start a new, empty project (asks before discarding unsaved changes)">📄</button>
     <button class="tab active" data-tab="start">Home</button>
     <button class="tab" data-tab="merkmale" title="Start: features, coordinate systems and mesh editing">Start</button>
+    <button class="tab" data-tab="align" title="Alignment: pre-align, best fit, 3-2-1 and N-point">Alignment</button>
     <button class="tab" data-tab="pruef">Controls</button>
     <button class="tab" data-tab="analyze">Analyze</button>
     <button class="tab" data-tab="re" title="Reverse Engineering"><span class="t-long">Reverse Engineering</span><span class="t-short">RE</span></button>
@@ -78,6 +79,19 @@
           <button class="rb-s more" id="btn-mesh-more" data-pop="mesh-more-pop" title="More mesh tools: Subdivide"><span class="ico">⋯</span><span>More</span></button>
         </div>
       </div><div class="glabel">Mesh Editing · <span id="pe-info">Original</span></div></div>
+    </div>
+    <div class="panel hidden" data-tab="align">
+      <div class="group"><div class="btns">
+        <button class="big" data-align="open" title="Open the alignment dialog: pre-align the scan to the CAD model, then best-fit."><span class="ico">⌖</span>Alignment</button>
+        <button class="big" data-align="auto" title="Automatic pre-alignment of the scan to the CAD model."><span class="ico">◎</span>Auto</button>
+        <button class="big" data-align="points" title="N-point: pick pairs on the scan and on the CAD model."><span class="ico">⋮</span>N-point</button>
+        <button class="big" data-align="best" title="Open best fit. Subsampling and the locks are in the dialog."><span class="ico">⌖</span>Best fit</button>
+      </div><div class="glabel">Scan to CAD <span class="beta">Beta</span></div></div>
+      <div class="group"><div class="btns">
+        <button class="big" data-align="frame" title="3-2-1: primary, secondary and tertiary feature pairs."><span class="ico">⊥</span>3-2-1</button>
+        <button class="big" data-align="feat" title="Best-fit measured features onto their nominals."><span class="ico">⧉</span>Feature fit</button>
+        <button class="big" data-align="orig" title="Show the mesh as imported. The identity alignment."><span class="ico">↺</span>Original</button>
+      </div><div class="glabel">Geometry and reset</div></div>
     </div>
     <div class="panel hidden" data-tab="pruef">
       <div class="group"><div class="btns">
@@ -188,6 +202,8 @@
         <button class="big" id="btn-center-wcs" title="Center the view on the origin of the global coordinate system"><span class="ico">⌖</span>Center origin</button>
         <button class="big on" id="btn-toggle-curves" data-vt="curves" title="Show curves and CAD edges"><span class="ico">〰</span>Curves/edges</button>
         <button class="big" id="btn-cad-mesh" title="Show the triangles of the CAD display mesh. Off by default. Same switch as the gear above the cube."><span class="ico">▦</span>CAD mesh</button>
+        <button class="big" id="btn-coord-cursor" title="Follow the pointer with X Y Z of the surface under it, on CAD or on the scan, in the active coordinate system."><span class="ico">✚</span>Coordinate cursor</button>
+        <button class="big" id="btn-coord-normal" title="Also show the surface normal I J K. CAD uses the face normal. The scan uses the interpolated mesh normal."><span class="ico">↗</span>Cursor normal</button>
       </div><div class="glabel">Display</div></div>
       <div class="rsec" data-phone title="Annotations"><span>Annotations</span></div>
       <div class="group"><div class="btns">

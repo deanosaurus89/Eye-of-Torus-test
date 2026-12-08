@@ -1,5 +1,6 @@
 // Alignment (Beta): one 4×4 moves the polygon mesh and every measured feature. The CAD model stays put.
 import { autoPrealign, eye, featureBestFit, frame321, icpPointToPlaneLive, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
+import { voxelIndices } from '../core/subsample';
 import { snapToCadEdges } from '../core/cadsnap';
 import { nearestTriangleVertex } from '../core/vertsnap';
 import type { Vec3 } from '../core/linalg';
@@ -32,6 +33,8 @@ interface AlignMode {
   wait: 'either' | 'mesh' | 'cad';
   maxDist: number;
   iters: number;
+  /** 1 = every scan point. 4, 16, 64 keep about that fraction, one point per voxel. */
+  sample: 1 | 4 | 16 | 64;
   lock: Record<'tx' | 'ty' | 'tz' | 'rx' | 'ry' | 'rz', boolean>;
   priA: number; priN: number; secA: number; secN: number; terA: number; terN: number;
   featIds: number[];
@@ -172,7 +175,7 @@ function blankMode(): AlignMode {
   const diag = MW.state.data?.diag ?? 100;
   return {
     kind: 'hub', path: 'scan', pre: 'none', geo: 'none', pairs: [], removed: [], wait: 'either',
-    maxDist: Math.max(1, +(diag * 0.02).toFixed(2)), iters: 20,
+    maxDist: Math.max(1, +(diag * 0.02).toFixed(2)), iters: 20, sample: 1,
     lock: { tx: false, ty: false, tz: false, rx: false, ry: false, rz: false },
     priA: 0, priN: 0, secA: 0, secN: 0, terA: 0, terN: 0, featIds: [], last: '',
   };
@@ -349,7 +352,8 @@ MW.alignFromPairs = async function alignFromPairs(pairs: Pair[]) {
   await storeAlign(tt('N-point {0}', MW.nextAlign), delta, 'points', tt('N-point: {0} pairs, RMS {1} mm.', ready.length, rms.toFixed(3)));
 };
 
-function cloudOfMesh(want = 8000): Vec3[] {
+/** Even stride, used by auto pre-alignment. Best fit uses voxelIndices instead. */
+function cloudStride(want = 8000): Vec3[] {
   const model = MW.viewer?.model;
   if (!model) return [];
   const g = model.geometry.getAttribute('position').array as Float32Array;
@@ -364,6 +368,25 @@ function cloudOfMesh(want = 8000): Vec3[] {
     else out.push([m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]]);
   }
   return out;
+}
+
+function cloudOfMesh(every: 1 | 4 | 16 | 64 = 1): { pts: Vec3[]; total: number } {
+  const model = MW.viewer?.model;
+  if (!model) return { pts: [], total: 0 };
+  const g = model.geometry.getAttribute('position').array as Float32Array;
+  const n = (g.length / 3) | 0;
+  const sel = voxelIndices(g, every);
+  const m = MW.alignPose as number[] | undefined;
+  const moved = !!m && m.length === 16 && (Math.abs(m[0] - 1) > 1e-12 || Math.abs(m[5] - 1) > 1e-12 || Math.abs(m[10] - 1) > 1e-12 || Math.abs(m[12]) > 1e-12 || Math.abs(m[13]) > 1e-12 || Math.abs(m[14]) > 1e-12);
+  const out: Vec3[] = [];
+  const take = (i: number) => {
+    const x = g[3 * i], y = g[3 * i + 1], z = g[3 * i + 2];
+    if (!moved || !m) out.push([x, y, z]);
+    else out.push([m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]]);
+  };
+  if (!sel) { for (let i = 0; i < n; i++) take(i); }
+  else for (const i of sel) take(i);
+  return { pts: out, total: n };
 }
 
 function cloudOfCad(want = 12000): { p: Vec3; n: Vec3 }[] {
@@ -408,7 +431,8 @@ MW.runIcp = async function runIcp() {
   progressBegin(tt('Best fit'));
   await progressPaint();
   if (MW.jobCancel) { progressEnd(); MW.status(tt('Cancelled.')); return; }
-  const src = cloudOfMesh();
+  const pack = cloudOfMesh(m.sample ?? 1);
+  const src = pack.pts;
   const tgt = cloudOfCad();
   if (src.length < 10 || tgt.length < 10) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
   const lock: Record<string, boolean> = {};
@@ -431,14 +455,14 @@ MW.runIcp = async function runIcp() {
       progressUpdate({ label: tt('Best fit, refine'), frac: 0.7 + 0.1 * k, step: passes + 1, steps: passes + 1 });
       await new Promise((r) => setTimeout(r, 0));
       if (stop()) return;
-      last = await icpPointToPlaneLive(cloudOfMesh(20000), cloudOfCad(20000), { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose, stop);
+      last = await icpPointToPlaneLive(src, cloudOfCad(20000), { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose, stop);
       pose = last.matrix;
       await new Promise((r) => setTimeout(r, 0));
       if (stop() || last.stopped) return;
     }
   } finally { progressEnd(); }
   if (stop()) { MW.status(tt('Cancelled.')); return; }
-  const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} points.', last.rms.toFixed(3), last.max.toFixed(3), last.n);
+  const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} of {3} points.', last.rms.toFixed(3), last.max.toFixed(3), src.length, pack.total);
   await storeAlign(tt('Best-fit {0}', MW.nextAlign), pose, 'icp', note);
 };
 
@@ -449,7 +473,7 @@ MW.runPca = async function runPca() {
   progressBegin(tt('Auto pre-alignment'));
   await progressPaint();
   if (MW.jobCancel) { progressEnd(); MW.status(tt('Cancelled.')); return; }
-  const src = cloudOfMesh();
+  const src = cloudStride();
   const dst = cloudOfCad();
   if (src.length < 10 || dst.length < 10) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
   MW.status(tt('Auto pre-alignment…'));
@@ -593,7 +617,8 @@ MW.renderAlignDialog = function renderAlignDialog(d: HTMLElement) {
       ${points}${editPairs}
       <h4>${tt('Best fit')}</h4>
       <p class="note">${tt('Point-to-plane from the current pose. Outliers past the max distance are ignored.')}</p>
-      <div class="row"><label>${tt('Max distance')}<input data-k="maxDist" value="${m.maxDist}"></label><label>${tt('Iterations')}<input data-k="iters" value="${m.iters}"></label></div>
+      <div class="row"><label>${tt('Max distance')}<input data-k="maxDist" value="${m.maxDist}"></label><label>${tt('Iterations')}<input data-k="iters" value="${m.iters}"></label>
+      <label title="${tt('How many scan points the best fit uses. All points is the default. 1/4, 1/16 and 1/64 keep one point per voxel, evenly, in a fixed order.')}">${tt('Subsampling')}<select data-k="sample"><option value="1" ${(m.sample ?? 1) === 1 ? 'selected' : ''}>${tt('All points')}</option><option value="4" ${m.sample === 4 ? 'selected' : ''}>1/4</option><option value="16" ${m.sample === 16 ? 'selected' : ''}>1/16</option><option value="64" ${m.sample === 64 ? 'selected' : ''}>1/64</option></select></label></div>
       <div class="seg">${(['tx', 'ty', 'tz', 'rx', 'ry', 'rz'] as const).map((k) => `<button type="button" data-lock="${k}" class="${m.lock[k] ? 'on' : ''}">${k}</button>`).join('')}</div>
       <div class="row"><button type="button" class="btn primary" data-icp>${tt('Run best fit')}</button><button type="button" class="btn" data-cmap>${tt('Color map')}</button></div>`
     : `<p class="note">${tt('Aligns measured features onto nominal features; best for functional datums once features are extracted.')}</p>
@@ -635,6 +660,10 @@ MW.renderAlignDialog = function renderAlignDialog(d: HTMLElement) {
     const k = el.dataset.k as 'maxDist' | 'iters';
     m[k] = k === 'iters' ? Math.max(1, Math.round(+el.value || 1)) : Math.max(0.01, +el.value || 1);
   }));
+  d.querySelector<HTMLSelectElement>('[data-k="sample"]')?.addEventListener('change', (e) => {
+    const v = +((e.target as HTMLSelectElement).value);
+    m.sample = v === 4 || v === 16 || v === 64 ? v : 1;
+  });
   d.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((b) => b.onclick = () => {
     const k = b.dataset.lock as keyof AlignMode['lock'];
     m.lock[k] = !m.lock[k]; MW.renderDialog();
