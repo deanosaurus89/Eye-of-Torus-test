@@ -30,12 +30,14 @@ export interface SollState {
   /** 'aus CAD' */
   method?: string;
   faceId?: number;
-  /** Every CAD face that belongs to this nominal shell. */
+  /** Every CAD face that belongs to this nominal. */
   faceIds?: number[];
   /** samples of the CAD face, world coordinates — seed of a later actual extraction */
   seed?: Vec3[];
   /** face boundary: outer loop, then islands. Trims the drawn analytic patch. */
   loops?: Vec3[][];
+  /** trimmed = the CAD face. full = the analytic surface, for example a 360° cylinder. */
+  extent?: 'trimmed' | 'full';
   aux?: { plane: FitResult; source: string };
   /** Hole (inner) or pin (outer). The extraction angle test keeps the matching side. */
   orient?: 'inner' | 'outer';

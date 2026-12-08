@@ -716,18 +716,28 @@ export class Viewer {
 
   clearPrims() { this.dimHits = []; this.texts = []; for (const c of [...this.prims.children]) { this.prims.remove(c); (c as any).geometry?.dispose?.(); } }
 
-  /** Thick stroke drawn on top of a CAD face so a circle, arc, line, slot or polyline does not z-fight. */
-  private curveStroke(pts: THREE.Vector3[], color: number, closed = false): THREE.Group {
+  /** World size of one screen pixel at a point. The stroke stays a couple of pixels, not a fraction of the part. */
+  private worldPerPixel(at: THREE.Vector3): number {
+    const dist = Math.max(1e-4, this.camera.position.distanceTo(at));
+    const height = 2 * Math.tan((this.camera.fov * Math.PI) / 360) * dist;
+    const px = Math.max(1, this.el.clientHeight || this.renderer.domElement.clientHeight || 800);
+    return height / px;
+  }
+  /** Thin stroke on a curve. Width is about 1.75 pixels, and never more than a small share of the feature. */
+  private curveStroke(pts: THREE.Vector3[], color: number, closed = false, featureR = Infinity, worldAt?: THREE.Vector3): THREE.Group {
     const g = new THREE.Group();
     if (pts.length < 2) return g;
     const curve = pts.length === 2 ? new THREE.LineCurve3(pts[0], pts[1]) : new THREE.CatmullRomCurve3(pts, closed, 'catmullrom', 0);
     const segs = Math.max(8, pts.length * 2);
-    const r = Math.max(0.45, this.radius * 0.004);
-    const mat = (col: number, radius: number) => new THREE.Mesh(new THREE.TubeGeometry(curve, segs, radius, 5, closed), new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: col === 0xffffff, opacity: col === 0xffffff ? 0.95 : 1 }));
-    const halo = mat(0xffffff, r * 1.9), core = mat(color, r);
-    halo.renderOrder = 24; core.renderOrder = 25;
-    halo.raycast = () => {}; core.raycast = () => {};
-    g.add(halo, core);
+    const at = worldAt ?? pts[0];
+    const screen = this.worldPerPixel(at) * 1.75;
+    const cap = Number.isFinite(featureR) && featureR > 0 ? featureR * 0.045 : screen;
+    const r = Math.max(1e-4, Math.min(screen, cap));
+    const mat = (col: number, radius: number) => new THREE.Mesh(new THREE.TubeGeometry(curve, segs, radius, 5, closed), new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.95 }));
+    const core = mat(color, r);
+    core.renderOrder = 25;
+    core.raycast = () => {};
+    g.add(core);
     return g;
   }
 
@@ -771,7 +781,7 @@ export class Viewer {
       case 'Torus': obj = new THREE.Mesh(new THREE.TorusGeometry(f.radius!, f.minorRadius!, 12, 48), mat); obj.quaternion.copy(qz); break;
       case 'Kreis': {
         const arc = nominalArcLocal(f);
-        const stroke = bold ? (p: THREE.Vector3[], cl: boolean) => this.curveStroke(p, color, cl) : (p: THREE.Vector3[], cl: boolean) => this.thinCurve(p, color, cl);
+        const stroke = bold ? (p: THREE.Vector3[], cl: boolean) => this.curveStroke(p, color, cl, f.radius, c) : (p: THREE.Vector3[], cl: boolean) => this.thinCurve(p, color, cl);
         if (arc) { obj = stroke(arc.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false); break; }
         const pts = Array.from({ length: 64 }, (_, i) => new THREE.Vector3(f.radius! * Math.cos((i * Math.PI) / 32), f.radius! * Math.sin((i * Math.PI) / 32), 0));
         obj = stroke(pts, true); obj.quaternion.copy(qz); break;
@@ -780,19 +790,19 @@ export class Viewer {
         const r = f.radius!, h = Math.max(0, f.length! / 2 - r), pts: THREE.Vector3[] = [];
         for (let i = 0; i < 24; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 24; pts.push(new THREE.Vector3(h + r * Math.cos(a), r * Math.sin(a), 0)); }
         for (let i = 0; i < 24; i++) { const a = Math.PI / 2 + (i * Math.PI) / 24; pts.push(new THREE.Vector3(-h + r * Math.cos(a), r * Math.sin(a), 0)); }
-        obj = bold ? this.curveStroke(pts, color, true) : this.thinCurve(pts, color, true);
+        obj = bold ? this.curveStroke(pts, color, true, r, c) : this.thinCurve(pts, color, true);
         const d = new THREE.Vector3(...(f.direction ?? [1, 0, 0])).normalize(), y = new THREE.Vector3().crossVectors(n, d);
         obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(d, y, n)); break;
       }
       case 'Linienzug': {
         const P = (f.pts ?? []).map((p) => new THREE.Vector3(p[0] - c.x, p[1] - c.y, p[2] - c.z));
-        obj = bold ? this.curveStroke(P, color, false) : this.thinCurve(P, color, false);
+        obj = bold ? this.curveStroke(P, color, false, Infinity, c) : this.thinCurve(P, color, false);
         break;
       }
       case 'Linie': {
         const L = (f.length || s * 0.1) / 2, d = new THREE.Vector3(...(f.direction ?? f.normal)).normalize();
         const ends = [d.clone().multiplyScalar(-L), d.clone().multiplyScalar(L)];
-        obj = bold ? this.curveStroke(ends, color, false) : this.thinCurve(ends, color, false); break;
+        obj = bold ? this.curveStroke(ends, color, false, Infinity, c) : this.thinCurve(ends, color, false); break;
       }
       default: obj = new THREE.Mesh(new THREE.SphereGeometry(s / 150, 12, 8), new THREE.MeshBasicMaterial({ color })); break;
     }

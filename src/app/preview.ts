@@ -442,7 +442,7 @@ MW.commitNominal = function commitNominal(p: Preview) {
   };
   const node = asNode(f);
   const keptAux = attachCadAux('soll', t, p.aux?.plane);
-  node.soll = { source: 'cad', fit: { ...p.fit, residuals: undefined }, method: 'aus CAD', faceId: p.cadFace, faceIds: p.cadIds, seed: p.cadSeed, loops: p.loops?.map((L) => L.map((q) => [...q] as Vec3)), aux: keptAux ? { plane: keptAux, source: 'aus CAD' } : undefined, orient: defaultOrient(p.fit.type) };
+  node.soll = { source: 'cad', fit: { ...p.fit, residuals: undefined }, method: 'aus CAD', faceId: p.cadFace, faceIds: p.cadIds, seed: p.cadSeed, loops: p.loops?.map((L) => L.map((q) => [...q] as Vec3)), extent: p.extent === 'full' ? 'full' : 'trimmed', aux: keptAux ? { plane: keptAux, source: 'aus CAD' } : undefined, orient: defaultOrient(p.fit.type) };
   MW.state.features.push(node); MW.touchProject();
   MW.seedNominalControls(node);
   MW.state.sel = [node.id]; MW.state.selControl = null; MW.state.addFeat = node.id;

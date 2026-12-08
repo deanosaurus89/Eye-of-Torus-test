@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.90', date: '2026-12-08', items: [
+    'A nominal created from a CAD face is that whole face: the same outline the hover shows, at one height for a plane, with its holes kept. A wire that only covered one triangle is not used.',
+    'Trimmed follows the CAD face. Untrimmed is the full analytic surface, for example a complete cylinder. Two CAD faces that are halves of one cylinder become one cylinder. Add region still joins a face the automatic match missed.',
+    'A circle, slot or line highlight is a thin stroke a couple of pixels wide, so neighbouring curves stay separate. The CAD model is one colour. Curves and edges are a second colour, still switched with View › Curves/edges.',
+  ] },
   { version: '2026.0.89', date: '2026-12-08', items: [
     'CAD import joins faces that lie on the same surface and drops the split edge between them. Spline concatenation is off, because it aborted the whole join on some files. If that pass throws, the error is shown in the status line and the join is retried. Unify edges and unify faces stay on, and internal edges are not kept.',
     'A nominal plane is trimmed to the CAD outer contour and its holes. Margin moves that boundary inward. Max distance is only the band normal to the plane, so it does not grow past an edge or close a hole.',
@@ -52,16 +57,16 @@ export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
     'Right-click a multi-selection in the tree to extract measured geometry for every selected nominal. One undo step, with a count of done, failed and skipped.',
     'Home has Color map. It compares the aligned scan to the CAD model and says so when the scan or the CAD model is missing.',
     'Extracting a circle, slot, line or polyline can use Auto, Ring, or an existing plane as the support plane. Re-extract applies the current settings, and the used scan points stay visible.',
-    'Full cylinder and full cone join unsewn NURBS halves by fitting both faces together, so a tilted half-shell fit no longer drops its mate. Hover and the created nominal show the full shell.',
+    'Full cylinder and full cone join unsewn NURBS halves by fitting both faces together, so a tilted half no longer drops its mate. Hover and the created nominal show the whole surface.',
   ] },
   { version: '2026.0.81', date: '2026-12-03', items: [
     'Alignment is a decision tree: Scan to CAD (pre-align, then best fit) or Geometry to Geometry. N-point Solve returns to the one 3D view; Edit pairs reopens the split. Switching an alignment refreshes every control and label.',
     'Right-click a nominal, or Features, to extract the measured feature from the aligned scan. Max distance, max angle and margin stay on the feature. One undo step.',
     'Scan to CAD is a color map in the tree: signed distance, blue / green / red, and a scale you can change without recomputing.',
-    'Auto and Cylinder, Cone or Sphere join every adjacent unsewn half-shell on hover and on the created nominal, including a NURBS half whose own fit is a few tenths of a millimetre off.',
+    'Auto and Cylinder, Cone or Sphere join every adjacent unsewn half on hover and on the created nominal, including a NURBS half whose own fit is a few tenths of a millimetre off.',
   ] },
   { version: '2026.0.80.1', date: '2026-12-03', items: [
-    'Full circle and full cylinder (cone, sphere) are the defaults. Arc and Half-shell are the other choice. Adjacent unsewn half-shells join on the first click, including a flipped axis.',
+    'Full circle and full cylinder (cone, sphere) are the defaults. Arc is the other choice for a circle. Adjacent unsewn halves join on the first click, including a flipped axis.',
     'A circle, arc, line, slot or polyline is drawn thick only while you hover or preview it. After Create it is a normal line.',
     'Auto and Slot mode follow a slot across faces. Pick on model for a slot is 3 points on the first end arc, then 2 on the opposite arc.',
     'Alignment split view shows one scan mesh and a center divider. A pair can start on CAD or on the scan. N-point uses the original scan coordinates, so Solve does not apply an alignment twice. Auto tries axis flips and swaps, then a short best fit, and keeps the closest.',

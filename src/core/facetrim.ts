@@ -108,6 +108,85 @@ export function loopsFromMesh(pos: ArrayLike<number>, idx: ArrayLike<number>): V
   return loops;
 }
 
+/** Area of an indexed triangle mesh. */
+export function meshArea(pos: ArrayLike<number>, idx: ArrayLike<number>): number {
+  let a = 0;
+  const P = (i: number): Vec3 => [pos[3 * i] || 0, pos[3 * i + 1] || 0, pos[3 * i + 2] || 0];
+  for (let i = 0; i + 2 < idx.length; i += 3) a += 0.5 * norm(cross(sub(P(idx[i + 1]), P(idx[i])), sub(P(idx[i + 2]), P(idx[i]))));
+  return a;
+}
+/** Area of a non-indexed triangle buffer (nine numbers per triangle). */
+export function bufferArea(tri: ArrayLike<number>): number {
+  let a = 0;
+  for (let i = 0; i + 8 < tri.length; i += 9) {
+    const A: Vec3 = [tri[i], tri[i + 1], tri[i + 2]];
+    const B: Vec3 = [tri[i + 3], tri[i + 4], tri[i + 5]];
+    const C: Vec3 = [tri[i + 6], tri[i + 7], tri[i + 8]];
+    a += 0.5 * norm(cross(sub(B, A), sub(C, A)));
+  }
+  return a;
+}
+function onPlane(fit: FitResult, p: Vec3): Vec3 {
+  const n = unit(fit.normal);
+  return sub(p, scale(n, dot(sub(p, fit.center), n)));
+}
+function projectLoops(fit: FitResult, loops: Vec3[][]): Vec3[][] {
+  if (fit.type !== 'Ebene') return loops;
+  return loops.map((L) => L.map((p) => onPlane(fit, p)));
+}
+/** Boundary loops after welding vertices that the tessellator split. One triangle per face is not a boundary. */
+export function loopsFromWelded(pos: ArrayLike<number>, idx: ArrayLike<number>, tol = 1e-4): Vec3[][] {
+  const n = Math.floor(pos.length / 3);
+  const map = new Map<string, number>();
+  const srcOf: number[] = [];
+  const remap = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = `${Math.round(pos[3 * i] / tol)},${Math.round(pos[3 * i + 1] / tol)},${Math.round(pos[3 * i + 2] / tol)}`;
+    let id = map.get(k);
+    if (id == null) { id = srcOf.length; srcOf.push(i); map.set(k, id); }
+    remap[i] = id;
+  }
+  const upos = new Float32Array(srcOf.length * 3);
+  srcOf.forEach((src, id) => { upos[3 * id] = pos[3 * src]; upos[3 * id + 1] = pos[3 * src + 1]; upos[3 * id + 2] = pos[3 * src + 2]; });
+  const uidx = new Uint32Array(idx.length);
+  for (let i = 0; i < idx.length; i++) uidx[i] = remap[idx[i]] ?? 0;
+  return loopsFromMesh(upos, uidx);
+}
+/** The face mesh, flattened onto the plane, so a nominal cannot stop at one triangle. */
+function projectFaceMesh(fit: FitResult, pos: ArrayLike<number>, idx: ArrayLike<number>): { tri: Float32Array; edges: Float32Array } {
+  const P = (i: number) => onPlane(fit, [pos[3 * i] || 0, pos[3 * i + 1] || 0, pos[3 * i + 2] || 0]);
+  const tri: number[] = [];
+  for (let t = 0; t + 2 < idx.length; t += 3) {
+    const a = P(idx[t]), b = P(idx[t + 1]), c = P(idx[t + 2]);
+    if (norm(cross(sub(b, a), sub(c, a))) < 1e-10) continue;
+    tri.push(...a, ...b, ...c);
+  }
+  const edges: number[] = [];
+  for (const L of projectLoops(fit, loopsFromWelded(pos, idx))) for (let i = 0; i < L.length; i++) edges.push(...L[i], ...L[(i + 1) % L.length]);
+  return { tri: new Float32Array(tri), edges: new Float32Array(edges) };
+}
+/**
+ * What a plane nominal draws. The CAD wires win when they fill the face.
+ * A wire that is only one triangle, or a fill that stops early, is replaced by the whole face mesh.
+ */
+export function planeNominalDraw(fit: FitResult, loops: Vec3[][] | undefined, pos?: ArrayLike<number> | null, idx?: ArrayLike<number> | null): { tri: Float32Array; edges: Float32Array } | null {
+  const meshA = pos && idx && idx.length >= 3 ? meshArea(pos, idx) : 0;
+  const from = loops?.length ? facePatch(fit, loops) : null;
+  const got = from ? bufferArea(from.tri) : 0;
+  if (from && (meshA <= 1e-6 || got >= meshA * 0.82)) return from;
+  if (pos && idx && idx.length >= 3) return projectFaceMesh(fit, pos, idx);
+  return from;
+}
+/** Loops stored on the nominal. Preview and the created feature both start here, so their areas match. */
+export function loopsForNominal(fit: FitResult, wires: Vec3[][] | null | undefined, pos?: ArrayLike<number> | null, idx?: ArrayLike<number> | null): Vec3[][] {
+  const base = projectLoops(fit, wiresForFace(wires, pos, idx));
+  if (fit.type !== 'Ebene' || !pos || !idx || idx.length < 3) return base;
+  const meshA = meshArea(pos, idx);
+  const filled = base.length ? facePatch(fit, base) : null;
+  if (filled && bufferArea(filled.tri) >= meshA * 0.82) return base;
+  const welded = projectLoops(fit, loopsFromWelded(pos, idx));
+  return welded.length ? welded : base;
+}
 /** CAD wires only. The display-mesh boundary is not a substitute for a missing wire. */
 export function trimLoops(wires: Vec3[][] | null | undefined): Vec3[][] {
   return wires && wires.length ? wires.filter((L) => L.length >= 3) : [];

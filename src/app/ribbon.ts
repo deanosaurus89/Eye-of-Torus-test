@@ -168,7 +168,7 @@ MW.startFitMode = function startFitMode(t: GeomType | 'auto', side?: SideMode) {
   // Typwahl im Menüband startet immer mit „Klick + Wachstum“ – ein vergessener Pinsel blockiert so nie die Extraktion
   MW.state.mode = { kind: 'fit', type: t, method: 'Klick' };
   MW.state.preview = null; MW.clearBrush();
-  MW.shellHalf = false; MW.wantArc = false;
+  MW.cadExtent = 'trimmed'; MW.wantArc = false;
   if (featureBuilderHost(localStorage.getItem('mw3d-fb-layout')) === 'dialog') { setPaneOpen('dialog', true); MW.togglePanel('dialog', true); }
   MW.renderAll();
 }

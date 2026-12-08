@@ -61,6 +61,8 @@ export interface Preview { fit: FitResult; indices: Uint32Array; candidates: { t
   role?: 'soll' | 'ist'; cadFace?: number; cadIds?: number[]; cadSeed?: Vec3[]; cadPoint?: Vec3;
   /** CAD face boundary (outer loop, then islands) the analytic patch is trimmed to */
   loops?: Vec3[][];
+  /** Trimmed follows the CAD face. Untrimmed is the full analytic surface. */
+  extent?: 'trimmed' | 'full';
   aux?: PreviewAux; hit?: Hit; dev?: Float32Array; /** Wall points are kept, but the curve still needs an existing plane. */ needsPlane?: boolean; /** multi-seed plane: index sets of the merged regions */ regions?: Uint32Array[]; /** zone from the fitted geometry (Boundary from: Fitted geometry) */ zone?: import("../core/reextract").SearchRegion; /** raw region-growing result (before extraction parameters) */ grown?: Uint32Array; /** All inside boundary: search distance used (auto = 3 × RMS) */ bandUsed?: number; /** region-grown points before 'capture all inside outer boundary' */ seed?: Uint32Array; filled?: number; /** All inside boundary: raised-feature points and the outer contour loops */ raised?: Uint32Array; contour?: number[][][]; /** All inside boundary: detected islands (0.31) */ islands?: Island[]; /** aux plane captured with All inside boundary */ auxFill?: boolean; }
 
 export type V3 = [number, number, number];

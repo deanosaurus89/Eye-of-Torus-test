@@ -38,7 +38,7 @@ try {
     const sweep = A.state.preview?.fit?.arcSweep ?? null;
     return { type: A.state.preview?.fit?.type, tubes, fullOn, sweep };
   });
-  if (circle.type !== 'Kreis' || circle.tubes < 2 || !circle.fullOn || circle.sweep != null) fail('full circle is not the default preview ' + JSON.stringify(circle));
+  if (circle.type !== 'Kreis' || circle.tubes < 1 || !circle.fullOn || circle.sweep != null) fail('full circle is not the default preview ' + JSON.stringify(circle));
   await page.click('#fb-ok, #d-create-nom');
   await page.waitForFunction(() => window.__app.state.features.some((f) => f.type === 'Kreis'));
   const thin = await page.evaluate(() => {
@@ -57,12 +57,13 @@ try {
     const face = A.cad.faces.find((f) => f.geom?.type === 'Zylinder');
     await A.previewFromCad({ id: face.id, p: face.center, normal: face.geom.normal });
     return {
-      full: document.querySelector('[data-a="shellfull"]')?.classList.contains('on') ?? false,
+      trimmed: document.querySelector('[data-a="trimface"]')?.classList.contains('on') ?? false,
+      untrimmed: !!document.querySelector('[data-a="trimfull"]'),
       half: !!document.querySelector('[data-a="shellhalf"]'),
       ids: A.state.preview?.cadIds?.length ?? 0,
     };
   });
-  if (!cyl.full || !cyl.half) fail('full cylinder is not the default ' + JSON.stringify(cyl));
+  if (!cyl.trimmed || !cyl.untrimmed || cyl.half) fail('Trimmed is not the default ' + JSON.stringify(cyl));
 
   await page.setInputFiles('#file', STL);
   await page.waitForSelector('#unit-dlg', { timeout: 180000 });

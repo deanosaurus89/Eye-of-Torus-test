@@ -47,6 +47,9 @@ export interface CadCtx {
   setCadOpacityUi?: (on: boolean, amt?: number) => void;
 }
 const TYPE_COLOR: Record<FaceType, number> = { Ebene: 0x9fb4cc, Zylinder: 0x9cc79a, Kegel: 0xd1bb8a, Kugel: 0xc4a0d6, Torus: 0x8ccccc, NURBS: 0xd6a3a3 };
+/** One colour for every CAD face. Edges use CAD_EDGE and stay on their own toggle. */
+export const CAD_COLOR = 0xb7c4d4;
+export const CAD_EDGE = 0x243044;
 const TYPE_ICON: Record<FaceType, string> = { Ebene: '▱', Zylinder: '⌭', Kegel: '△', Kugel: '◯', Torus: '◎', NURBS: '∿' };
 const OP_NAME = (o: TrimOp) => o.kind === 'offset' ? `Boundary offset ${o.d.toFixed(2)} mm` : o.kind === 'cut' ? (o.pts.length > 2 ? `Cut polyline (${o.pts.length - 1} segments)` : 'Cut line') : o.shape === 'circle' ? 'Island circle' : 'Island rectangle';
 
@@ -102,17 +105,17 @@ function backTint<M extends THREE.Material>(m: M): M {
 }
 function buildFace(f: CadFace) {
   const old = meshes[f.id]; if (old) { group.remove(old); old.geometry.dispose(); } const og = ghosts[f.id]; if (og) { group.remove(og); og.geometry.dispose(); ghosts[f.id] = null; }
-  const m = new THREE.Mesh(geo(f.res ? f.res.tess : f.tess), backTint(new THREE.MeshStandardMaterial({ color: TYPE_COLOR[f.type], roughness: 0.5, metalness: 0.08, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, clippingPlanes: activeClip })));
+  const m = new THREE.Mesh(geo(f.res ? f.res.tess : f.tess), backTint(new THREE.MeshStandardMaterial({ color: CAD_COLOR, roughness: 0.5, metalness: 0.08, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, clippingPlanes: activeClip })));
   m.userData.face = f.id; meshes[f.id] = m; group.add(m);
   const wires = f.geom?.loops?.filter((L) => L.length >= 2) ?? [];
   if (wires.length) {
     for (const loop of wires) {
       const seg = edgeSegments(loop);
-      const e = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(seg, 3)), new THREE.LineBasicMaterial({ color: 0x1a2330, clippingPlanes: activeClip }));
+      const e = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(seg, 3)), new THREE.LineBasicMaterial({ color: CAD_EDGE, clippingPlanes: activeClip }));
       e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn; m.add(e);
     }
   }
-  { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 50), new THREE.LineBasicMaterial({ color: 0x23303d, clippingPlanes: activeClip })); e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn && !wires.length; m.add(e); }
+  { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 50), new THREE.LineBasicMaterial({ color: CAD_EDGE, clippingPlanes: activeClip })); e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn && !wires.length; m.add(e); }
   { const w = new THREE.LineSegments(new THREE.WireframeGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x3d5166, transparent: true, opacity: 0.45, clippingPlanes: activeClip })); w.raycast = () => {}; w.userData.cadTri = true; w.visible = cadMeshWireOn; m.add(w); }
   if (f.res) { const g = new THREE.Mesh(geo(f.tess), new THREE.MeshBasicMaterial({ color: 0xe53935, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3, clippingPlanes: activeClip })); g.raycast = () => {}; g.renderOrder = 1; ghosts[f.id] = g; group.add(g); }
 }
@@ -176,12 +179,12 @@ export function cadPaint() {
       mat.emissiveIntensity = 0.95;
       paintCadMat(mat, Math.max(cadOpacity, SURFACE_HIGHLIGHT.opacity));
     } else {
-      mat.color.setHex(sel ? 0xffb300 : TYPE_COLOR[f.type]);
+      mat.color.setHex(sel ? 0xffb300 : CAD_COLOR);
       mat.emissive.setHex(sel ? 0x3a2600 : 0);
       mat.emissiveIntensity = 1;
       paintCadMat(mat, cadOpacity);
     }
-    if (edge) (edge.material as THREE.LineBasicMaterial).color.setHex(hov ? 0x7c2d12 : 0x23303d);
+    if (edge) (edge.material as THREE.LineBasicMaterial).color.setHex(hov ? 0x7c2d12 : CAD_EDGE);
     const g = ghosts[f.id]; if (g) g.visible = f.visible && cad.showRemoved;
   }
 }

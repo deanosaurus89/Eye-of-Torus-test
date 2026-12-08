@@ -20,6 +20,7 @@ import { attachCadAux, nominalHighlightsFace, roleWord } from '../core/nominalui
 import { trimLoops, wireOversized, wiresForFace } from '../core/facetrim';
 
 import { canJoin, fitAsAnalytic, joinedFit, joinLoops, sameSurfaceIds } from '../core/cadjoin';
+import { loopsForNominal } from '../core/facetrim';
 
 
 import { cad, cadPickHit, cadHighlight, cadHighlightIds } from '../cadui';
@@ -73,13 +74,13 @@ MW.cadTessFaces = function cadTessFaces(): TessFace[] {
   });
 }
 
-MW.faceLoopsOf = function faceLoopsOf(face: { geom?: { loops?: Vec3[][] } | null; tess?: { positions: ArrayLike<number>; indices: ArrayLike<number> }; res?: { tess: { positions: ArrayLike<number>; indices: ArrayLike<number> } } | null }): Vec3[][] {
-  // Exact CAD wires when they match the face. An untrimmed surface rectangle is replaced
-  // by the mesh outline so the patch cannot grow past the face.
+MW.faceLoopsOf = function faceLoopsOf(face: { geom?: { type?: string; origin?: Vec3; normal?: Vec3; loops?: Vec3[][] } | null; center?: Vec3; tess?: { positions: ArrayLike<number>; indices: ArrayLike<number> }; res?: { tess: { positions: ArrayLike<number>; indices: ArrayLike<number> } } | null }): Vec3[][] {
   const tess = face.res?.tess ?? face.tess;
   const wires = trimLoops(face.geom?.loops);
-  // A dense face does not walk every triangle. An untrimmed rectangle is still dropped
-  // when a sample of the mesh shows the wire running past the face.
+  const origin = face.geom?.origin ?? face.center ?? [0, 0, 0];
+  const normal = face.geom?.normal ?? [0, 0, 1];
+  const fit = { type: (face.geom?.type === 'Ebene' ? 'Ebene' : 'Ebene') as 'Ebene', center: origin as Vec3, normal: normal as Vec3, rms: 0, form: 0, maxPos: 0, maxNeg: 0, n: 0 };
+  if (face.geom?.type === 'Ebene' || !face.geom?.type) return loopsForNominal(fit, wires, tess?.positions, tess?.indices);
   if (tess?.indices && tess.indices.length > 10000) {
     if (!tess.positions || !wires.length) return wires;
     const kept = wires.filter((L) => !wireOversized(L, tess.positions));
@@ -231,7 +232,8 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
     if (fit.arc0 != null) MW.arcBackup = { arc0: fit.arc0, arcSweep: fit.arcSweep };
     if (!MW.wantArc) { delete fit.arc0; delete fit.arcSweep; }
   }
-  MW.state.preview = { fit, indices: new Uint32Array(0), candidates: [], method: 'Klick', role, cadFace: ids[0], cadIds: ids, cadSeed: seed, cadPoint: c.p, loops,
+  if (MW.cadExtent === 'full') loops = undefined;
+  MW.state.preview = { fit, indices: new Uint32Array(0), candidates: [], method: 'Klick', role, cadFace: ids[0], cadIds: ids, cadSeed: seed, cadPoint: c.p, loops, extent: MW.cadExtent,
     aux: auxPlane ? { plane: auxPlane, indices: new Uint32Array(0), source: tt('From CAD') } : undefined };
   MW.hoverNominal = null;
   MW.status(role === 'soll'
