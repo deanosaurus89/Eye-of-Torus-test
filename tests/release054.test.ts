@@ -119,6 +119,15 @@ describe('2026.0.54 plane wires and half shells', () => {
     expect(wireToEdgeGap([outer, h1, h2], holed.edges)).toBeLessThan(0.2);
   });
 
+  it('keeps the hole when the first loop is the inner one', () => {
+    const plane = fit({ type: 'Ebene' });
+    const hole: Vec3[] = [[6, 6, 0], [12, 6, 0], [12, 12, 0], [6, 12, 0]];
+    const outer: Vec3[] = [[0, 0, 0], [20, 0, 0], [20, 20, 0], [0, 20, 0]];
+    const patch = facePatch(plane, [hole, outer])!;
+    expect(covers(patch.tri, plane.normal, plane.center, [9, 9, 0])).toBe(false);
+    expect(covers(patch.tri, plane.normal, plane.center, [1, 1, 0])).toBe(true);
+  });
+
   it('joins a second half-shell into one full cylinder, cone or sphere', () => {
     const arc = (a0: number, a1: number, z0: number, z1: number, r = 10): Vec3[] => {
       const n = 16, up: Vec3[] = [], dn: Vec3[] = [];

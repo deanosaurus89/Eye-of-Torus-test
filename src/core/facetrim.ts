@@ -381,9 +381,10 @@ function earClip(poly: Uv[]): Uv[][] {
   return tris;
 }
 /**
- * The first loop of a face is the outer wire (BRepTools.OuterWire); later loops are holes.
- * A loop whose centre lies inside an outer already accepted is a hole, however close the two
- * areas are. A thin ring is not two discs. A loop outside every outer is another face's outer.
+ * In (u, v), the outer loop is the largest one that contains the others. A smaller loop
+ * inside it is a hole, even when the two areas differ by less than 2 % (a thin ring).
+ * Wire order is not used: the kernel's outer wire is sometimes the hole. A loop outside
+ * every outer is another face's outer.
  */
 function groupLoops(loops: Uv[][]): { outer: Uv[]; holes: Uv[][] }[] {
   const groups: { outer: Uv[]; holes: Uv[][] }[] = [];
@@ -392,8 +393,10 @@ function groupLoops(loops: Uv[][]): { outer: Uv[]; holes: Uv[][] }[] {
     for (const p of L) { x += p[0]; y += p[1]; }
     return [x / L.length, y / L.length];
   };
-  for (const L of loops) {
-    if (L.length < 3 || Math.abs(signedArea(L)) < 1e-8) continue;
+  const usable = loops.filter((L) => L.length >= 3 && Math.abs(signedArea(L)) > 1e-8);
+  const order = usable.map((_, i) => i).sort((a, b) => Math.abs(signedArea(usable[b])) - Math.abs(signedArea(usable[a])));
+  for (const i of order) {
+    const L = usable[i];
     const c = cent(L);
     let host = -1;
     for (let g = 0; g < groups.length; g++) if (inside(groups[g].outer, c[0], c[1])) { host = g; break; }

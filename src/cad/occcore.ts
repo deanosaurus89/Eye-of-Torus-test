@@ -596,7 +596,7 @@ function surfaceFrame(oc: OC, face: any): { uPeriod: number; vPeriod: number; uA
   } catch { /* analytic frame is optional; 3D wires still trim the face */ }
   return { uPeriod, vPeriod, uAxis, origin, domain, surf };
 }
-/** Outer wire first (BRepTools.OuterWire), then holes. Pcurves are sampled in that same order. */
+/** Every wire, in explorer order. Which loop is the outer is decided in (u, v), not by OuterWire. */
 export function faceBoundary(oc: OC, face: any): FaceBoundary {
   const empty: FaceBoundary = { loops: [], uv: [], uPeriod: 0, vPeriod: 0, uAxis: null, origin: null, domain: null };
   const frame = surfaceFrame(oc, face);
@@ -606,13 +606,10 @@ export function faceBoundary(oc: OC, face: any): FaceBoundary {
     for (; ex.More(); ex.Next()) wires.push(oc.TopoDS.Wire_1(ex.Current()));
     ex.delete();
     if (!wires.length) return { ...empty, uPeriod: frame.uPeriod, vPeriod: frame.vPeriod, uAxis: frame.uAxis, origin: frame.origin, domain: frame.domain };
-    let outer = wires[0];
-    try { const ow = oc.BRepTools.OuterWire(face); if (ow && !ow.IsNull?.()) outer = ow; } catch { /* first wire */ }
     const take = (w: any) => sampleWire(oc, w, face, frame.surf);
-    const first = take(outer);
-    const loops = [first.xyz];
-    const uv = [first.uv];
-    for (const w of wires) if (outer.IsSame && !outer.IsSame(w)) {
+    const loops: V3[][] = [];
+    const uv: [number, number][][] = [];
+    for (const w of wires) {
       const s = take(w);
       loops.push(s.xyz);
       uv.push(s.uv);
@@ -625,7 +622,7 @@ export function faceBoundary(oc: OC, face: any): FaceBoundary {
   } catch { return empty; }
   finally { frame.surf.delete?.(); }
 }
-/** Outer wire first, then holes. Empty when the kernel cannot walk the wires. */
+/** Face wires. Which loop is the outer is decided in (u, v). Empty when the kernel cannot walk them. */
 export function faceLoops(oc: OC, face: any): V3[][] {
   return faceBoundary(oc, face).loops;
 }
