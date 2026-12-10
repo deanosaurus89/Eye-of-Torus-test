@@ -106,8 +106,17 @@ function edgeTips(e: CadCurve): Vec3[] {
   return e.mid ? [e.mid] : e.center ? [e.center] : [];
 }
 const packCell = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
-/** Tips of line and circle edges, so a slot walk only visits edges that actually meet. */
-function edgeGrid(faces: NominalFaceRef[]) {
+type EdgeGrid = { recs: { id: number; e: CadCurve; tips: Vec3[] }[]; near: (p: Vec3, rad: number) => Set<number> };
+let edgeCache: { stamp: string; grid: EdgeGrid } | null = null;
+let nominalStop: () => boolean = () => false;
+let gridBuilds = 0;
+/** The nominal worker sets this so Cancel can abandon a grid build or a click search. */
+export function setNominalStop(fn: () => boolean) { nominalStop = fn; }
+/** How many times the edge grid was actually built. A repeat click on the same model stays at the same count. */
+export function nominalGridBuilds(): number { return gridBuilds; }
+/** One grid for the loaded model. A click reuses it; a new face list drops it. */
+export function clearNominalIndex() { faceIndex = null; edgeCache = null; }
+function edgeGrid(faces: NominalFaceRef[]): EdgeGrid | null {
   const cell = 4;
   const recs: { id: number; e: CadCurve; tips: Vec3[] }[] = [];
   const bins = new Map<number, number[]>();
@@ -117,13 +126,17 @@ function edgeGrid(faces: NominalFaceRef[]) {
     if (!a) bins.set(k, [idx]);
     else if (a[a.length - 1] !== idx) a.push(idx);
   };
+  let seen = 0;
   for (const f of faces) for (const e of f.geom?.edges ?? []) {
+    if ((++seen & 2047) === 0 && nominalStop()) return null;
     if (e.kind !== 'line' && e.kind !== 'circle') continue;
     const tips = edgeTips(e);
     const idx = recs.length;
     recs.push({ id: f.id, e, tips });
     for (const p of tips) add(idx, p);
   }
+  if (nominalStop()) return null;
+  gridBuilds++;
   const near = (p: Vec3, rad: number) => {
     const r = Math.max(0, Math.ceil(rad / cell));
     const ix = Math.floor(p[0] / cell), iy = Math.floor(p[1] / cell), iz = Math.floor(p[2] / cell);
@@ -136,12 +149,27 @@ function edgeGrid(faces: NominalFaceRef[]) {
   };
   return { recs, near };
 }
+const EMPTY_EDGES: EdgeGrid = { recs: [], near: () => new Set() };
+function cachedEdges(faces: NominalFaceRef[]): EdgeGrid {
+  const stamp = faceStamp(faces);
+  if (edgeCache?.stamp === stamp) return edgeCache.grid;
+  const grid = edgeGrid(faces);
+  if (!grid) return EMPTY_EDGES;
+  edgeCache = { stamp, grid };
+  return grid;
+}
+/** Build the face and edge indexes once. Safe to call again; a repeat is free. */
+export function indexNominalFaces(faces: NominalFaceRef[]) {
+  ensureFaceIndex(faces);
+  cachedEdges(faces);
+}
 export function slotAcross(faces: NominalFaceRef[], point: Vec3, edgeTol: number): { id: number; pick: NominalPick } | null {
-  const g = edgeGrid(faces);
+  const g = cachedEdges(faces);
   if (g.recs.length < 4) return null;
   const seedTol = Math.max(edgeTol, 1.2);
-  let seed = -1, bd = Infinity;
+  let seed = -1, bd = Infinity, seen = 0;
   for (const i of g.near(point, seedTol + 4)) {
+    if ((++seen & 2047) === 0 && nominalStop()) return null;
     const e = g.recs[i].e;
     const d = e.kind === 'line' && e.a && e.b ? distSeg(point, e.a, e.b)
       : e.kind === 'circle' && e.center && e.normal && e.radius != null ? distCircle(point, e.center, e.normal, e.radius) : Infinity;
@@ -149,14 +177,18 @@ export function slotAcross(faces: NominalFaceRef[], point: Vec3, edgeTol: number
   }
   if (seed < 0 || !(bd <= seedTol)) return null;
   const join = Math.max(2.5, Math.abs(edgeTol));
+  // A tessellated cylinder can chain thousands of short edges. Stay near the click.
+  const cap = Math.max(30, Math.abs(edgeTol) * 4);
+  const nearClick = (tips: Vec3[]) => tips.some((p) => norm(sub(p, point)) <= cap);
   const used = new Set<number>([seed]);
   const qq = [seed];
-  while (qq.length) {
+  while (qq.length && used.size < 400) {
+    if (nominalStop()) return null;
     const i = qq.pop()!;
     const cand = new Set<number>();
     for (const p of g.recs[i].tips) for (const j of g.near(p, join)) cand.add(j);
     for (const j of cand) {
-      if (used.has(j)) continue;
+      if (used.has(j) || !nearClick(g.recs[j].tips)) continue;
       const tb = g.recs[j].tips;
       if (g.recs[i].tips.some((p) => tb.some((r) => norm(sub(p, r)) <= join))) { used.add(j); qq.push(j); }
     }
@@ -252,14 +284,7 @@ function ensureFaceIndex(faces: NominalFaceRef[]): { cell: number; bins: Map<num
   };
   for (const f of faces) {
     const g = f.geom;
-    if (!g) continue;
-    add(f.id, g.origin);
-    for (const e of g.edges ?? []) {
-      if (e.mid) add(f.id, e.mid);
-      if (e.center) add(f.id, e.center);
-      if (e.a) add(f.id, e.a);
-      if (e.b) add(f.id, e.b);
-    }
+    if (g) add(f.id, g.origin);
   }
   faceIndex = { stamp, cell, bins };
   return faceIndex;
@@ -269,20 +294,8 @@ function ensureFaceIndex(faces: NominalFaceRef[]): { cell: number; bins: Map<num
 export function facesNear(faces: NominalFaceRef[], hitId: number, point: Vec3, tol: number): NominalFaceRef[] {
   if (faces.length < 80) return faces;
   const hitFace = faces.find((f) => f.id === hitId) ?? null;
-  let diag = 0;
-  const g0 = hitFace?.geom;
-  if (g0) {
-    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-    const acc = (p?: Vec3) => {
-      if (!p) return;
-      if (p[0] < x0) x0 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[2] < z0) z0 = p[2];
-      if (p[0] > x1) x1 = p[0]; if (p[1] > y1) y1 = p[1]; if (p[2] > z1) z1 = p[2];
-    };
-    acc(g0.origin);
-    for (const e of g0.edges ?? []) { acc(e.mid); acc(e.a); acc(e.b); acc(e.center); }
-    if (x0 < Infinity) diag = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
-  }
-  const reach = Math.max(Math.abs(tol), diag > 0.2 ? diag * 1.5 : Math.max(Math.abs(tol) * 2, 4));
+  // Local to the click. A long cylinder's own diagonal is the whole part and must not be the window.
+  const reach = Math.max(Math.abs(tol) * 2, 12);
   const ix = ensureFaceIndex(faces);
   const r = Math.max(1, Math.ceil(reach / ix.cell));
   const hit = new Set<number>();
@@ -292,27 +305,50 @@ export function facesNear(faces: NominalFaceRef[], hitId: number, point: Vec3, t
     const bucket = ix.bins.get(packFace(x + dx, y + dy, z + dz));
     if (bucket) for (const id of bucket) hit.add(id);
   }
+  const edges = cachedEdges(faces);
+  for (const i of edges.near(point, reach)) hit.add(edges.recs[i].id);
   const near = faces.filter((f) => hit.has(f.id));
   if (near.length) return near;
   return hitFace ? [hitFace] : [];
 }
+/** Curve tests on a dense face use the edges next to the pointer. The surface itself still comes from the analytic. */
+function geomForPick(face: NominalFaceRef, point: Vec3, edgeTol: number, want: GeomType | 'auto'): CadAnalytic | null {
+  const g0 = face.geom;
+  if (!g0) return null;
+  const nEdge = g0.edges?.length ?? 0;
+  if (nEdge < 96 || edgeTol < 0 || !edgeCache) return g0;
+  const rad = want === 'Linienzug'
+    ? Math.max(30, Math.abs(edgeTol) * 4)
+    : Math.max(Math.abs(edgeTol), 1.2) + 4;
+  const edges: CadCurve[] = [];
+  for (const i of edgeCache.grid.near(point, rad)) {
+    const rec = edgeCache.grid.recs[i];
+    if (rec.id === face.id) edges.push(rec.e);
+  }
+  return { ...g0, edges };
+}
 export function nominalAtPointer(faces: NominalFaceRef[], hitId: number, point: Vec3, want: GeomType | 'auto', edgeTol: number): { id: number; pick: NominalPick } | null {
+  const all = faces;
+  if (all.length >= 80) indexNominalFaces(all);
+  if (nominalStop()) return null;
   if (faces.length >= 80) faces = facesNear(faces, hitId, point, edgeTol);
-  const hit = faces.find((f) => f.id === hitId) ?? null;
+  const hit = faces.find((f) => f.id === hitId) ?? all.find((f) => f.id === hitId) ?? null;
+  const hitGeom = hit ? geomForPick(hit, point, edgeTol, want) : null;
   if (want === 'auto' || want === 'Langloch') {
-    const across = slotAcross(faces, point, edgeTol < 0 ? 1e6 : edgeTol);
+    const across = slotAcross(all, point, edgeTol < 0 ? 1e6 : edgeTol);
     if (across && (want === 'Langloch' || across.pick.fit.type === 'Langloch')) return across;
   }
   if (want === 'auto') {
-    const direct = hit?.geom ? nominalFromCad(hit.geom, point, 'auto', edgeTol) : null;
+    const direct = hitGeom ? nominalFromCad(hitGeom, point, 'auto', edgeTol) : null;
     if (direct && isCurveGeom(direct.fit.type)) return { id: hitId, pick: direct };
     let best: { id: number; pick: NominalPick; d: number } | null = null;
     for (const f of faces) {
-      if (!f.geom) continue;
-      const prox = curveProximity(f.geom, point);
+      const geom = geomForPick(f, point, edgeTol, want);
+      if (!geom) continue;
+      const prox = curveProximity(geom, point);
       const d = Math.min(prox.circle, prox.line, prox.slot);
       if (!(d <= edgeTol)) continue;
-      const n = nominalFromCad(f.geom, point, 'auto', edgeTol);
+      const n = nominalFromCad(geom, point, 'auto', edgeTol);
       if (!n || !isCurveGeom(n.fit.type)) continue;
       if (!best || d < best.d) best = { id: f.id, pick: n, d };
     }
@@ -322,10 +358,11 @@ export function nominalAtPointer(faces: NominalFaceRef[], hitId: number, point: 
   if (CURVE_WANT.has(want)) {
     let best: { id: number; pick: NominalPick; d: number } | null = null;
     for (const f of faces) {
-      if (!f.geom) continue;
-      const n = nominalFromCad(f.geom, point, want, edgeTol);
+      const geom = geomForPick(f, point, edgeTol, want);
+      if (!geom) continue;
+      const n = nominalFromCad(geom, point, want, edgeTol);
       if (!n) continue;
-      const d = wantedDist(f.geom, point, want);
+      const d = wantedDist(geom, point, want);
       if (!(d <= edgeTol)) continue;
       if (!best || d < best.d) best = { id: f.id, pick: n, d };
     }
@@ -333,7 +370,7 @@ export function nominalAtPointer(faces: NominalFaceRef[], hitId: number, point: 
     // A miss is a miss. The face under the cursor is not a circle, slot, line or polyline.
     return null;
   }
-  const direct = hit?.geom ? nominalFromCad(hit.geom, point, want, edgeTol) : null;
+  const direct = hitGeom ? nominalFromCad(hitGeom, point, want, edgeTol) : null;
   return direct && hit ? { id: hit.id, pick: direct } : null;
 }
 export function nominalFromCad(face: CadAnalytic, point: Vec3, want: GeomType | 'auto', edgeTol: number): NominalPick | null {

@@ -1,6 +1,7 @@
 // Alignment (Beta): one 4×4 moves the polygon mesh and every measured feature. The CAD model stays put.
 import { autoPrealign, eye, featureBestFit, frame321, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
-import { strideIndices, voxelIndices } from '../core/subsample';
+import { voxelIndices } from '../core/subsample';
+import { cloneTyped } from '../core/cadtarget';
 import { snapToCadEdges } from '../core/cadsnap';
 import { nearestTriangleVertex } from '../core/vertsnap';
 import type { Vec3 } from '../core/linalg';
@@ -445,23 +446,22 @@ MW.runIcp = async function runIcp() {
   setProgressCancel(() => { MW.jobCancel = true; MW.engine.cancel(); });
   let last: { matrix: number[]; rms: number; max: number; n: number; used?: number; total?: number; stopped?: boolean } | null = null;
   const prevProg = MW.engine.onProgress;
+  let maxF = 0.02;
   MW.engine.onProgress = (label, frac) => {
-    const f = frac == null ? undefined : 0.15 + 0.85 * Math.max(0, Math.min(1, frac));
+    const f = frac == null ? maxF : 0.22 + 0.78 * Math.max(0, Math.min(1, frac));
+    if (f + 1e-6 < maxF) return;
+    maxF = f;
     progressUpdate({ label: label || tt('Best fit'), frac: f });
   };
   try {
-    progressUpdate({ label: tt('Best fit'), frac: 0, step: 1, steps: 2 });
-    const tgt = await cadTargetChunked(12000, stop);
-    if (stop() || !tgt || tgt.length < 10) { if (!stop()) MW.toast(tt('Need a mesh and a CAD model.')); return; }
-    const packed = new Float32Array(tgt.length * 6);
-    for (let i = 0; i < tgt.length; i++) {
-      const p = tgt[i].p, n = tgt[i].n;
-      packed[6 * i] = p[0]; packed[6 * i + 1] = p[1]; packed[6 * i + 2] = p[2];
-      packed[6 * i + 3] = n[0]; packed[6 * i + 4] = n[1]; packed[6 * i + 5] = n[2];
-    }
-    progressUpdate({ label: tt('Best fit'), frac: 0.15, step: 2, steps: 2 });
-    // The worker holds the scan. The fit is a delta from the current alignment, not a global search.
-    last = await MW.engine.call({ op: 'icp', percent, world: pose(), maxDist: m.maxDist, iters: Math.min(8, Math.max(4, m.iters)), lock, target: packed });
+    progressUpdate({ label: tt('Best fit'), frac: 0.02, step: 1, steps: 2 });
+    const packed = await cadTargetPacked(12000, stop);
+    if (stop() || !packed || packed.length < 60) { if (!stop()) MW.toast(tt('Need a mesh and a CAD model.')); return; }
+    maxF = Math.max(maxF, 0.22);
+    progressUpdate({ label: tt('Best fit'), frac: maxF, step: 2, steps: 2 });
+    // The worker holds the scan in the current alignment. The fit is a delta from that pose.
+    const target = packed.slice();
+    last = await MW.engine.call({ op: 'icp', percent, world: pose(), maxDist: m.maxDist, iters: Math.min(8, Math.max(4, m.iters)), lock, target }, [target.buffer]);
   } catch (e) {
     if (stop() || /cancel/i.test(String((e as { message?: string })?.message ?? e))) { MW.status(tt('Cancelled.')); return; }
     throw e;
@@ -472,48 +472,76 @@ MW.runIcp = async function runIcp() {
   await storeAlign(tt('Best-fit {0}', MW.nextAlign), last.matrix, 'icp', note);
 };
 
-/** CAD target points, yielding at least every 50 ms so the progress bar can paint. */
-async function cadTargetChunked(want: number, stop: () => boolean): Promise<{ p: Vec3; n: Vec3 }[] | null> {
+let cadPackedCache: { key: string; packed: Float32Array } | null = null;
+/**
+ * CAD target for best fit. Triangle walks run in the calculation thread.
+ * The page only copies buffers, one short slice at a time, and reuses the packed cloud for the same model.
+ */
+async function cadTargetPacked(want: number, stop: () => boolean): Promise<Float32Array | null> {
+  const faces: { p: Float32Array; ix: Uint32Array }[] = [];
   let trisAll = 0;
-  const faces: { p: Float32Array; ix: Uint32Array; tris: number }[] = [];
   for (const f of cad.faces) {
     if (f.dropped) continue;
     const tess = f.res?.tess ?? f.tess;
     const p = tess?.positions as Float32Array | undefined;
     const ix = tess?.indices as Uint32Array | undefined;
     if (!p || !ix?.length) continue;
-    const tris = ix.length / 3;
-    faces.push({ p, ix, tris });
-    trisAll += tris;
+    faces.push({ p, ix });
+    trisAll += ix.length / 3;
   }
-  const stepAll = Math.max(1, Math.floor(trisAll / Math.max(want, 1)));
-  const out: { p: Vec3; n: Vec3 }[] = [];
-  let last = performance.now();
-  for (const f of faces) {
-    for (let t = 0; t < f.tris; t += stepAll) {
-      const ix = f.ix, p = f.p;
-      const a = ix[3 * t], b = ix[3 * t + 1], c = ix[3 * t + 2];
-      if (a == null || b == null || c == null) continue;
-      const pa: Vec3 = [p[3 * a], p[3 * a + 1], p[3 * a + 2]];
-      const pb: Vec3 = [p[3 * b], p[3 * b + 1], p[3 * b + 2]];
-      const pc: Vec3 = [p[3 * c], p[3 * c + 1], p[3 * c + 2]];
-      const nrm: Vec3 = [
-        (pb[1] - pa[1]) * (pc[2] - pa[2]) - (pb[2] - pa[2]) * (pc[1] - pa[1]),
-        (pb[2] - pa[2]) * (pc[0] - pa[0]) - (pb[0] - pa[0]) * (pc[2] - pa[2]),
-        (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]),
-      ];
-      const ln = Math.hypot(nrm[0], nrm[1], nrm[2]);
-      if (ln < 1e-12) continue;
-      out.push({ p: [(pa[0] + pb[0] + pc[0]) / 3, (pa[1] + pb[1] + pc[1]) / 3, (pa[2] + pb[2] + pc[2]) / 3], n: [nrm[0] / ln, nrm[1] / ln, nrm[2] / ln] });
+  const key = `${cad.faces.length}:${cad.faces[0]?.id ?? 0}:${cad.faces[cad.faces.length - 1]?.id ?? 0}:${trisAll}:${want}`;
+  if (cadPackedCache?.key === key) return cadPackedCache.packed;
+  if (trisAll < 4) return null;
+  const step = Math.max(1, Math.floor(trisAll / Math.max(want, 1)));
+  await MW.engine.call({ op: 'cadBegin', want: Math.ceil(want * 1.5) + faces.length });
+  let posParts: Float32Array[] = [];
+  let ixParts: Uint32Array[] = [];
+  let bytes = 0;
+  const flush = async () => {
+    if (!posParts.length) return;
+    let pn = 0, inn = 0;
+    for (const p of posParts) pn += p.length;
+    for (const ix of ixParts) inn += ix.length;
+    const positions = new Float32Array(pn);
+    const indices = new Uint32Array(inn);
+    const spans = new Uint32Array(posParts.length * 4);
+    let po = 0, io = 0;
+    for (let i = 0; i < posParts.length; i++) {
+      positions.set(posParts[i], po);
+      indices.set(ixParts[i], io);
+      spans[4 * i] = po; spans[4 * i + 1] = posParts[i].length;
+      spans[4 * i + 2] = io; spans[4 * i + 3] = ixParts[i].length;
+      po += posParts[i].length; io += ixParts[i].length;
     }
-    if (performance.now() - last > 50) {
-      if (stop()) return null;
-      progressUpdate({ label: tt('Best fit'), frac: Math.min(0.14, 0.14 * out.length / Math.max(want, 1)) });
-      await new Promise((r) => setTimeout(r, 0));
-      last = performance.now();
+    posParts = []; ixParts = []; bytes = 0;
+    await MW.engine.call({ op: 'cadAdd', positions, indices, spans, step }, [positions.buffer, indices.buffer, spans.buffer]);
+  };
+  const sendAlone = async (p: Float32Array, ix: Uint32Array) => {
+    const spans = new Uint32Array([0, p.length, 0, ix.length]);
+    await MW.engine.call({ op: 'cadAdd', positions: p, indices: ix, spans, step }, [p.buffer, ix.buffer, spans.buffer]);
+  };
+  for (let i = 0; i < faces.length; i++) {
+    if (stop()) throw new Error('Cancelled');
+    const copiedP = await cloneTyped(faces[i].p, stop);
+    const copiedI = await cloneTyped(faces[i].ix, stop);
+    progressUpdate({ label: tt('Best fit'), frac: 0.02 + 0.18 * ((i + 1) / faces.length), step: 1, steps: 2 });
+    const faceBytes = copiedP.copy.byteLength + copiedI.copy.byteLength;
+    if (faceBytes > 1_500_000) {
+      await flush();
+      await sendAlone(copiedP.copy, copiedI.copy);
+      continue;
     }
+    posParts.push(copiedP.copy);
+    ixParts.push(copiedI.copy);
+    bytes += faceBytes;
+    if (bytes > 1_500_000) await flush();
   }
-  return out;
+  await flush();
+  if (stop()) throw new Error('Cancelled');
+  const packed = await MW.engine.call<Float32Array>({ op: 'cadEnd' });
+  if (!packed || packed.length < 60) return null;
+  cadPackedCache = { key, packed };
+  return packed;
 }
 
 MW.runPca = async function runPca() {

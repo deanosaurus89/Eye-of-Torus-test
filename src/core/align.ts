@@ -407,8 +407,9 @@ export async function icpPointToPlaneRaw(xyz: Float32Array, index: Uint32Array |
       const Atb = [0, 0, 0, 0, 0, 0];
       let sse = 0, n = 0, mx = 0;
       let lastPost = performance.now();
+      let seen = 0;
       for (let k = 0; k < count; k += stage.stride) {
-        if ((k & 8191) === 0 && performance.now() - lastPost > 50) {
+        if ((++seen & 255) === 0 && performance.now() - lastPost > 40) {
           lastPost = performance.now();
           const walked = k / Math.max(count, 1);
           opt.onStep?.(Math.min(0.99, (stageDone + iter + walked) / stageWeight));

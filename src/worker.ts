@@ -7,8 +7,9 @@ import { MeshTopology, brushSelect, gather } from './core/region';
 import { FitCrit, applyCrit, critSupported, formByCrit } from './core/chebyshev';
 import { autoFit, fitType, FitResult, GeomType, modelNormal, normalFilter, NormalFilter, signedDistance } from './core/fit';
 import { setFitAbort } from './core/linalg';
-import { eye, icpPointToPlaneRaw, type Mat4 } from './core/align';
+import { eye, icpPointToPlaneRaw } from './core/align';
 import { strideIndices } from './core/subsample';
+import { sampleTriangles } from './core/cadtarget';
 import type { Vec3 } from './core/linalg';
 import { autoExtract, circleInPlane, curveFromPlaneAndWall, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane, fitOnAssignedPlane, mergeAuxWall } from './core/aux';
 import { computeNormals } from './core/mesh';
@@ -86,6 +87,8 @@ function ensureWorld(matrix?: number[]) {
   }
   appliedPose = matrix.slice();
 }
+let cadOut = new Float32Array(0);
+let cadAt = 0;
 let origBVH: ReturnType<typeof buildBVH> | null = null;
 let eg: EdgeGraph | null = null, ebvh: ReturnType<typeof buildBVH> | null = null;
 const curveCtx = () => { if (!eg) { eg = new EdgeGraph(mesh!); ebvh = buildBVH({ positions: mesh!.positions, indices: mesh!.indices }); } return { g: eg, bvh: ebvh! }; };
@@ -138,6 +141,9 @@ export type Req =
   | { op: 'dev'; indices: Uint32Array; fit: FitResult }
   | { op: 'reex'; fit: FitResult; indices: Uint32Array; params: ReexParams; seedPts?: Vec3[]; auxPlane?: FitResult | null; matrix?: number[] }
   | { op: 'icp'; percent: number; world: number[]; maxDist: number; iters?: number; lock?: Partial<Record<'tx' | 'ty' | 'tz' | 'rx' | 'ry' | 'rz', boolean>>; target: Float32Array }
+  | { op: 'cadBegin'; want: number }
+  | { op: 'cadAdd'; positions: Float32Array; indices: Uint32Array; spans: Uint32Array; step: number }
+  | { op: 'cadEnd' }
   | { op: 'arm'; stop: Int32Array }
   | { op: 'auxLine'; tri: number; point: Vec3; maxAngleDeg: number; side: 0 | 1; plane?: FitResult; ring?: { gap: number; width: number }; fill?: FillParams | null };
 
@@ -338,16 +344,36 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: Req }>) => {
       result = { indices: brushSelect(mesh!, req.center, req.radius, req.facing) };
     } else if (req.op === 'nurbs') {
       result = doNurbs(req);
+    } else if (req.op === 'cadBegin') {
+      cadOut = new Float32Array(Math.max(64, (req.want || 12000) * 6));
+      cadAt = 0;
+      result = { ok: true };
+    } else if (req.op === 'cadAdd') {
+      const halt = () => !!(stopFlag && stopFlag[0]);
+      const spans = req.spans, pos = req.positions, ix = req.indices;
+      for (let s = 0; s + 3 < spans.length; s += 4) {
+        const p0 = spans[s], pn = spans[s + 1], i0 = spans[s + 2], ni = spans[s + 3];
+        cadAt = sampleTriangles(pos.subarray(p0, p0 + pn), ix.subarray(i0, i0 + ni), req.step, cadOut, cadAt, halt);
+        if (halt()) throw new Error('Cancelled');
+      }
+      result = { n: (cadAt / 6) | 0 };
+    } else if (req.op === 'cadEnd') {
+      const packed = cadOut.slice(0, cadAt);
+      cadOut = new Float32Array(0);
+      cadAt = 0;
+      result = packed;
+      transfer.push(packed.buffer);
     } else if (req.op === 'icp') {
       if (!mesh) throw new Error('Load a polygon model first.');
-      step('Best fit', 0);
+      step('Best fit', 0.01);
       const n = (mesh.positions.length / 3) | 0;
+      // The mesh is stored in the current alignment. Applying that pose again shifts every point.
+      if (req.world?.length === 16) ensureWorld(req.world);
       const sel = strideIndices(mesh.positions, req.percent);
       const tgt: { p: Vec3; n: Vec3 }[] = [];
       const tp = req.target;
       for (let i = 0; i + 5 < tp.length; i += 6) tgt.push({ p: [tp[i], tp[i + 1], tp[i + 2]], n: [tp[i + 3], tp[i + 4], tp[i + 5]] });
-      const world = (req.world?.length === 16 ? req.world : eye()) as Mat4;
-      const fit = await icpPointToPlaneRaw(mesh.positions, sel, world, tgt, {
+      const fit = await icpPointToPlaneRaw(mesh.positions, sel, eye(), tgt, {
         maxDist: req.maxDist, iters: req.iters ?? 8, lock: req.lock,
         onStep: (frac) => step('Best fit', frac),
       }, () => !!(stopFlag && stopFlag[0]));

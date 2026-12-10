@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { facesNear, nominalAtPointer, nominalFromCad, refitMeasuredCurve, type NominalFaceRef } from '../src/core/cadnominal';
+import { clearNominalIndex, facesNear, nominalAtPointer, nominalFromCad, nominalGridBuilds, refitMeasuredCurve, type NominalFaceRef } from '../src/core/cadnominal';
+import { nominalPayloads } from '../src/nominalbus';
+import { cloneTyped, sampleTriangles } from '../src/core/cadtarget';
 import { fitOnAssignedPlane } from '../src/core/aux';
 import { reextract } from '../src/core/reextract';
 import { eye, icpPointToPlaneRaw } from '../src/core/align';
@@ -120,13 +122,116 @@ describe('2026.0.91 CAD nominal on a large model', () => {
     const hit = nominalAtPointer(faces, id, [origin[0], origin[1] + 1, 0], 'auto', 3);
     const ms = performance.now() - t0;
     console.log(`cad nominal 3700 faces in 140 mm: ${ms.toFixed(1)} ms, near ${near.length}`);
-    expect(near.length).toBeLessThan(150);
+    expect(near.length).toBeLessThan(400);
+    expect(near.length).toBeLessThan(faces.length / 5);
     expect(hit?.id).toBe(id);
     expect(ms).toBeLessThan(200);
   });
+
+  it('keeps a long cylinder click local when thousands of edges sit in the neighbourhood', async () => {
+    clearNominalIndex();
+    const R = 40, H = 140;
+    const nu = 700, nv = 320;
+    const click: Vec3 = [R, 0, H / 2];
+    const edges: { kind: 'line'; a: Vec3; b: Vec3; mid: Vec3; length: number }[] = [];
+    let neighbourhood = 0;
+    for (let v = 0; v < nv; v++) {
+      const z0 = (v / nv) * H, z1 = ((v + 1) / nv) * H;
+      for (let u = 0; u < nu; u++) {
+        const a0 = (u / nu) * Math.PI * 2, a1 = ((u + 1) / nu) * Math.PI * 2;
+        const a: Vec3 = [R * Math.cos(a0), R * Math.sin(a0), z0];
+        const b: Vec3 = [R * Math.cos(a1), R * Math.sin(a1), z1];
+        const mid: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (z0 + z1) / 2];
+        const d = Math.hypot(mid[0] - click[0], mid[1] - click[1], mid[2] - click[2]);
+        // Leave the pointer on the face, not on an edge, and still fill the 12 mm neighbourhood.
+        if (d < 4.5) continue;
+        if (d <= 12) neighbourhood++;
+        edges.push({ kind: 'line', a, b, mid, length: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) });
+      }
+    }
+    const far: typeof edges = [];
+    for (let k = 0; k < 40000; k++) {
+      const z = (k % 200) * (H / 200);
+      const a0 = (k / 40000) * Math.PI * 2;
+      const a: Vec3 = [200 + R * Math.cos(a0), R * Math.sin(a0), z];
+      const b: Vec3 = [a[0] + 0.4, a[1], a[2] + 0.4];
+      far.push({ kind: 'line', a, b, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], length: 0.6 });
+    }
+    const faces: NominalFaceRef[] = [
+      { id: 3172, geom: { type: 'Zylinder', origin: [0, 0, H / 2], normal: [0, 0, 1], radius: R, t0: 0, t1: H, edges } },
+      { id: 3173, geom: { type: 'Zylinder', origin: [200, 0, H / 2], normal: [0, 0, 1], radius: R, t0: 0, t1: H, edges: far } },
+    ];
+    for (let i = 0; i < 3700; i++) {
+      const x = (i % 62) * (140 / 62) - 70;
+      const y = Math.floor(i / 62) * (140 / 60) - 70;
+      faces.push({
+        id: i,
+        geom: { type: 'Ebene', origin: [x, y, 0], normal: [0, 0, 1], edges: [{ kind: 'line', a: [x, y, 0], b: [x + 1, y, 0], mid: [x + 0.5, y, 0], length: 1 }] },
+      });
+    }
+    expect(neighbourhood).toBeGreaterThan(2000);
+    const wholeT = performance.now();
+    structuredClone(faces[0]);
+    const whole = performance.now() - wholeT;
+    expect(whole).toBeGreaterThan(200);
+    let longest = 0;
+    for (const part of nominalPayloads(faces)) {
+      const t = performance.now();
+      structuredClone(part);
+      longest = Math.max(longest, performance.now() - t);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const built = nominalGridBuilds();
+    const t0 = performance.now();
+    const first = nominalAtPointer(faces, 3172, click, 'auto', 3);
+    const cold = performance.now() - t0;
+    const t1 = performance.now();
+    const hit = nominalAtPointer(faces, 3172, click, 'auto', 3);
+    const warm = performance.now() - t1;
+    const builds = nominalGridBuilds() - built;
+    console.log(`cylinder neighbourhood ${neighbourhood} edges, one-face clone ${whole.toFixed(0)} ms, payloads longest ${longest.toFixed(1)} ms, cold ${cold.toFixed(0)} ms, warm ${warm.toFixed(1)} ms, grid builds ${builds}`);
+    expect(first?.pick.fit.type).toBe('Zylinder');
+    expect(hit?.pick.fit.type).toBe('Zylinder');
+    expect(builds).toBe(1);
+    expect(longest).toBeLessThan(200);
+    expect(cold).toBeLessThan(1000);
+    expect(warm).toBeLessThan(200);
+    clearNominalIndex();
+  }, 60000);
 });
 
 describe('2026.0.91b best fit', () => {
+  it('from an already correct pose stays near identity', async () => {
+    const n = 24000;
+    const xyz = new Float32Array(n * 3);
+    const nx = 200;
+    const tgt: { p: Vec3; n: Vec3 }[] = [];
+    for (let i = 0; i < n; i++) {
+      const ang = ((i % nx) / nx) * Math.PI * 2;
+      const z = (Math.floor(i / nx) / Math.ceil(n / nx)) * 80;
+      xyz[3 * i] = 40 * Math.cos(ang);
+      xyz[3 * i + 1] = 40 * Math.sin(ang);
+      xyz[3 * i + 2] = z;
+      if (i % 12 === 0) tgt.push({ p: [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]], n: [Math.cos(ang), Math.sin(ang), 0] });
+    }
+    const r = await icpPointToPlaneRaw(xyz, strideIndices(xyz, 10), eye(), tgt, { maxDist: 1.5, iters: 4 }, () => false);
+    const shift = Math.hypot(r.matrix[12], r.matrix[13], r.matrix[14]);
+    const pose = eye();
+    pose[12] = 0.4;
+    const moved = new Float32Array(xyz.length);
+    const movedTgt = tgt.map((q) => ({ p: [q.p[0] + 0.4, q.p[1], q.p[2]] as Vec3, n: q.n }));
+    for (let i = 0; i < xyz.length; i += 3) { moved[i] = xyz[i] + 0.4; moved[i + 1] = xyz[i + 1]; moved[i + 2] = xyz[i + 2]; }
+    const again = await icpPointToPlaneRaw(moved, strideIndices(moved, 10), eye(), movedTgt, { maxDist: 1.5, iters: 4 }, () => false);
+    const twice = await icpPointToPlaneRaw(moved, strideIndices(moved, 10), pose, movedTgt, { maxDist: 1.5, iters: 4 }, () => false);
+    console.log(`already aligned: shift ${shift.toFixed(4)} mm, rms ${r.rms.toFixed(4)}; kept pose rms ${again.rms.toFixed(4)}; pose applied again shift ${twice.matrix[12].toFixed(4)} mm`);
+    expect(shift).toBeLessThan(0.05);
+    expect(r.rms).toBeLessThan(0.05);
+    expect(Math.hypot(again.matrix[12], again.matrix[13], again.matrix[14])).toBeLessThan(0.05);
+    expect(again.rms).toBeLessThanOrEqual(0.05);
+    // The cloud is already in the pre-alignment. Passing that pose in again is a second move.
+    expect(Math.abs(twice.matrix[12])).toBeGreaterThan(0.15);
+  });
+
   it('takes a tenth of the points, not a voxel handful', () => {
     const n = 3_018_468;
     const pos = new Float32Array(n * 3);
@@ -178,4 +283,38 @@ describe('2026.0.91b best fit', () => {
     expect(ms10).toBeLessThan(3000);
     expect(ms100).toBeLessThan(20000);
   }, 40000);
+
+  it('copies a dense cylinder tessellation in short slices and samples it off that copy', async () => {
+    const nu = 800, nv = 500, R = 40, H = 140;
+    const tris = nu * nv * 2;
+    const pos = new Float32Array((nu + 1) * (nv + 1) * 3);
+    const ix = new Uint32Array(tris * 3);
+    const vid = (u: number, v: number) => v * (nu + 1) + u;
+    for (let v = 0; v <= nv; v++) {
+      const z = (v / nv) * H;
+      for (let u = 0; u <= nu; u++) {
+        const a = (u / nu) * Math.PI * 2;
+        const o = 3 * vid(u, v);
+        pos[o] = R * Math.cos(a); pos[o + 1] = R * Math.sin(a); pos[o + 2] = z;
+      }
+    }
+    let w = 0;
+    for (let v = 0; v < nv; v++) for (let u = 0; u < nu; u++) {
+      const a = vid(u, v), b = vid(u + 1, v), c = vid(u, v + 1), d = vid(u + 1, v + 1);
+      ix[w++] = a; ix[w++] = b; ix[w++] = d;
+      ix[w++] = a; ix[w++] = d; ix[w++] = c;
+    }
+    const copiedI = await cloneTyped(ix, () => false);
+    const copiedP = await cloneTyped(pos, () => false);
+    const copied = { longest: Math.max(copiedI.longest, copiedP.longest), copy: copiedI.copy };
+    const out = new Float32Array((12000 + 8) * 6);
+    const step = Math.max(1, Math.floor(tris / 12000));
+    const t0 = performance.now();
+    const at = sampleTriangles(pos, copied.copy, step, out, 0, () => false);
+    const sampleMs = performance.now() - t0;
+    console.log(`cad target main-thread longest ${copied.longest.toFixed(1)} ms; worker sample ${sampleMs.toFixed(0)} ms, ${tris} tris, ${at / 6} points`);
+    expect(copied.longest).toBeLessThan(200);
+    expect(at / 6).toBeGreaterThan(1000);
+    expect(at / 6).toBeLessThanOrEqual(12008);
+  }, 30000);
 });

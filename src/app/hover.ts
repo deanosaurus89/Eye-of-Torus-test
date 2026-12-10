@@ -33,7 +33,8 @@ import { fitFreeform } from '../core/nurbs';
 import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalOnCad, nearerTarget, samplePositions, type TessFace } from '../core/cadnominal';
 
 import { edgeWindowMm } from '../ui/cadpick';
-import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate } from '../progress';
+import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate, setProgressCancel } from '../progress';
+import { cancelNominal, loadNominalModel, nominalReady, queryNominal } from '../nominalbus';
 import type { FitMode, FeatureView, V3 } from './types';
 import { MW } from './mw';
 
@@ -109,7 +110,7 @@ MW.prepareCadShell = async function prepareCadShell(seq?: number) {
   for (let i = 0; i < faces.length; i++) {
     if (performance.now() - last > 50) {
       if (progressCancelled() || (seq != null && seq !== MW.cadHoverSeq)) return;
-      progressUpdate({ label: tt('Nominal from CAD'), frac: 0.5 * i / Math.max(faces.length, 1), step: i, steps: faces.length });
+      progressUpdate({ label: tt('Nominal from CAD') });
       await new Promise((r) => setTimeout(r, 0));
       last = performance.now();
     }
@@ -151,6 +152,26 @@ MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: nu
   return { ids, fit: joined, loops };
 };
 
+async function nominalPick(id: number, point: V3, want: FitMode['type'], tol: number, seq?: number): Promise<{ id: number; pick: { fit: any; aux?: any; freeform?: boolean } } | null | 'local' | 'cancel'> {
+  const halted = () => progressCancelled() || (seq != null && seq !== MW.cadHoverSeq);
+  if (cad.faces.length > 40) {
+    const key = `${cad.faces.length}:${cad.faces[0]?.id ?? 0}:${cad.faces[cad.faces.length - 1]?.id ?? 0}`;
+    try {
+      await loadNominalModel(cad.faces.map((f) => ({ id: f.id, geom: f.geom ?? null })), key, halted);
+    } catch (e) {
+      if (halted() || /cancel/i.test(String((e as { message?: string })?.message ?? e))) return 'cancel';
+      throw e;
+    }
+  }
+  if (halted()) return 'cancel';
+  if (nominalReady()) {
+    await nominalReady();
+    if ((seq != null && seq !== MW.cadHoverSeq) || progressCancelled()) return 'cancel';
+    return queryNominal(id, point, want, tol);
+  }
+  return 'local';
+}
+
 MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: V3 }) {
   clearTimeout(MW.cadHoverT); const seq = ++MW.cadHoverSeq;
   MW.cadHoverT = window.setTimeout(() => { void (async () => {
@@ -158,16 +179,14 @@ MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: 
     const heavy = cad.faces.length > 200;
     if (heavy) {
       progressBegin(tt('Nominal from CAD'));
-      progressUpdate({ label: tt('Nominal from CAD'), frac: 0, step: 1, steps: 2 });
+      setProgressCancel(() => { cancelNominal(); });
       await progressPaint();
     }
     try {
     if (seq !== MW.cadHoverSeq || MW.state.preview || progressCancelled()) return;
-    await MW.prepareCadShell(seq);
-    if (seq !== MW.cadHoverSeq || MW.state.preview || progressCancelled()) return;
-    progressUpdate({ label: tt('Nominal from CAD'), frac: 0.6, step: 2, steps: 2 });
-    await new Promise((r) => setTimeout(r, 0));
-    if (seq !== MW.cadHoverSeq || MW.state.preview || progressCancelled()) return;
+    const wantEarly = (MW.state.mode as FitMode).type;
+    const queried = await nominalPick(c.id, [...c.p] as V3, wantEarly, MW.edgeTol(false), seq);
+    if (seq !== MW.cadHoverSeq || MW.state.preview || progressCancelled() || queried === 'cancel') return;
     const face = cad.faces[c.id];
     const want = (MW.state.mode as FitMode).type;
     const role = MW.state.opts.side;
@@ -178,7 +197,7 @@ MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: 
       MW.hoverType = null;
       MW.renderModeBar(); MW.renderScene(); return;
     }
-    const found = nominalOnCad(MW.cadTessFaces(), c.id, c.p, want, MW.edgeTol(false), c.normal);
+    const found = queried === 'local' ? nominalOnCad(MW.cadTessFaces(), c.id, c.p, want, MW.edgeTol(false), c.normal) : queried;
     if (explicitSurfaceMiss(want, found?.pick.fit.type)) {
       cadHighlight(-1);
       MW.hoverNominal = { role, type: '', fit: null, cadId: c.id, cadPoint: [...c.p] as V3 };
@@ -192,6 +211,8 @@ MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: 
     let loops: Vec3[][] | undefined;
     let cadIds = [found?.id ?? c.id];
     if (fit && nominalHighlightsFace(fit.type)) {
+      await MW.prepareCadShell(seq);
+      if (seq !== MW.cadHoverSeq || progressCancelled()) return;
       const ex = MW.expandShell(found?.id ?? c.id, fit);
       fit = ex.fit; loops = ex.loops; cadIds = ex.ids;
     }
@@ -199,7 +220,7 @@ MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: 
     cadHighlightIds(fit && nominalHighlightsFace(fit.type) ? cadIds : []);
     const same = MW.hoverNominal?.role === next.role && MW.hoverNominal.type === next.type && MW.hoverNominal.cadId === next.cadId && !!MW.hoverNominal.fit === !!next.fit;
     MW.hoverNominal = next; MW.hoverType = next.type; if (!same) { MW.renderModeBar(); MW.renderDialog(); } MW.renderScene();
-    } finally { if (heavy) progressEnd(); }
+    } finally { if (heavy) { setProgressCancel(() => {}); progressEnd(); } }
   })(); }, 60);
 }
 
@@ -216,18 +237,15 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
   const heavy = cad.faces.length > 200;
   if (heavy) {
     progressBegin(tt('Nominal from CAD'));
-    progressUpdate({ label: tt('Nominal from CAD'), frac: 0, step: 1, steps: 2 });
+    setProgressCancel(() => { cancelNominal(); });
     await progressPaint();
   }
   try {
   if (progressCancelled()) { MW.status(tt('Cancelled.')); return; }
-  await MW.prepareCadShell();
-  if (progressCancelled()) { MW.status(tt('Cancelled.')); return; }
-  progressUpdate({ label: tt('Nominal from CAD'), frac: 0.6, step: 2, steps: 2 });
-  await new Promise((r) => setTimeout(r, 0));
-  if (progressCancelled()) { MW.status(tt('Cancelled.')); return; }
   const hitFace = cad.faces[c.id];
   const want = (MW.state.mode as FitMode).type;
+  const queried = await nominalPick(c.id, c.p, want, MW.edgeTol(touch));
+  if (queried === 'cancel' || progressCancelled()) { MW.status(tt('Cancelled.')); return; }
   const role = MW.state.opts.side;
   const faceType = hitFace?.geom?.type ?? hitFace?.type;
   if (explicitSurfaceRejected(want, faceType)) {
@@ -235,7 +253,7 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
     MW.status(tt('No {0} on this CAD face ({1}).', typeName(want), hitFace?.type ?? ''));
     MW.renderModeBar(); MW.renderScene(); return;
   }
-  const found = nominalOnCad(MW.cadTessFaces(), c.id, c.p, want, MW.edgeTol(touch), c.normal);
+  const found = queried === 'local' ? nominalOnCad(MW.cadTessFaces(), c.id, c.p, want, MW.edgeTol(touch), c.normal) : queried;
   if (explicitSurfaceMiss(want, found?.pick.fit.type)) {
     cadHighlight(-1); MW.hoverNominal = null;
     MW.status(tt('No {0} on this CAD face ({1}).', typeName(want), hitFace?.type ?? ''));
@@ -272,6 +290,8 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
   let loops = curveOrPoint ? undefined : MW.faceLoopsOf(face);
   let fit = nom.fit;
   if (!MW.state.opts.multi && !curveOrPoint) {
+    await MW.prepareCadShell();
+    if (progressCancelled()) { MW.status(tt('Cancelled.')); return; }
     const ex = MW.expandShell(face.id, fit);
     ids = ex.ids; fit = ex.fit; loops = ex.loops;
   }
@@ -295,7 +315,7 @@ MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal
     ? tt(ids.length > 1 ? 'Nominal preview: {0} from {1} faces of the same surface.' : 'Nominal preview: {0}. Create nominal adds it to the tree – the scan is not used yet.', typeName(fit.type), ids.length)
     : tt('Measured preview: {0}. ✓ adds it to the tree.', typeName(fit.type)));
   MW.renderAll();
-  } finally { if (heavy) progressEnd(); }
+  } finally { if (heavy) { setProgressCancel(() => {}); progressEnd(); } }
 }
 
 MW.sideBadge = function sideBadge(role: 'soll' | 'ist' | null | undefined, type?: string): string {
