@@ -406,7 +406,14 @@ export async function icpPointToPlaneRaw(xyz: Float32Array, index: Uint32Array |
       const AtA = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
       const Atb = [0, 0, 0, 0, 0, 0];
       let sse = 0, n = 0, mx = 0;
+      let lastPost = performance.now();
       for (let k = 0; k < count; k += stage.stride) {
+        if ((k & 8191) === 0 && performance.now() - lastPost > 50) {
+          lastPost = performance.now();
+          const walked = k / Math.max(count, 1);
+          opt.onStep?.(Math.min(0.99, (stageDone + iter + walked) / stageWeight));
+          if (stop()) return { matrix: pose, rms, max, n: used, stopped: true };
+        }
         const i = index ? index[k] : k;
         const x = xyz[3 * i], y = xyz[3 * i + 1], z = xyz[3 * i + 2];
         const px = M[0] * x + M[4] * y + M[8] * z + M[12];

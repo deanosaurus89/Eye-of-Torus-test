@@ -7,6 +7,10 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.91b', date: '2026-12-10', items: [
+    'Smart Detect on a large CAD model only looks at faces next to the one you picked. A slot is found from edges that meet, and the progress bar stays up, with Cancel, until that search has finished.',
+    'Best fit’s 10 % is a tenth of the scan points, taken in an even stride. The fit runs off the page thread, and the progress bar starts at once and only moves forward.',
+  ] },
   { version: '2026.0.91', date: '2026-12-10', items: [
     'Smart Detect on a large CAD model no longer freezes the page. Face samples are built once, with a progress bar and Cancel, and a click only looks at faces near the pointer.',
     'Best fit starts from the current alignment. A full scan of about 6 million points finishes in under 20 seconds, and 10 % of the points in a few seconds, with progress and Cancel.',

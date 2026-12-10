@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { nominalAtPointer, nominalFromCad, refitMeasuredCurve, type NominalFaceRef } from '../src/core/cadnominal';
+import { facesNear, nominalAtPointer, nominalFromCad, refitMeasuredCurve, type NominalFaceRef } from '../src/core/cadnominal';
 import { fitOnAssignedPlane } from '../src/core/aux';
 import { reextract } from '../src/core/reextract';
-import { icpPointToPlaneRaw } from '../src/core/align';
-import { eye } from '../src/core/align';
+import { eye, icpPointToPlaneRaw } from '../src/core/align';
+import { strideIndices } from '../src/core/subsample';
 import { dot, sub, unit, type Vec3 } from '../src/core/linalg';
 import type { FitResult } from '../src/core/fit';
 
@@ -89,53 +89,93 @@ describe('2026.0.91 CAD nominal on a large model', () => {
     const t1 = performance.now();
     const hit = nominalAtPointer(faces, 10, point, 'auto', 4);
     const indexed = performance.now() - t1;
-    console.log(`cad nominal 3500 faces: naive ~${naive.toFixed(0)} ms, indexed ${indexed.toFixed(1)} ms`);
+    const near = facesNear(faces, 10, point, 4);
+    console.log(`cad nominal 3500 faces on a 14 m row: naive ~${naive.toFixed(0)} ms, indexed ${indexed.toFixed(1)} ms, near ${near.length}`);
     expect(hit?.id).toBe(10);
     expect(hit?.pick.fit.type).toBe('Kreis');
+    expect(near.length).toBeLessThan(40);
     expect(indexed).toBeLessThan(Math.max(30, naive / 5));
+  });
+
+  it('keeps a 140 mm part’s search on the picked face, not the whole model', () => {
+    const faces: NominalFaceRef[] = [];
+    const span = 140;
+    for (let i = 0; i < 3700; i++) {
+      const x = (i % 62) * (span / 62);
+      const y = Math.floor(i / 62) * (span / 60);
+      faces.push({
+        id: i,
+        geom: {
+          type: 'Ebene', origin: [x, y, 0], normal: [0, 0, 1], edges: [
+            { kind: 'line', mid: [x, y, 0], a: [x - 1, y, 0], b: [x + 1, y, 0], length: 2 },
+            { kind: 'circle', center: [x, y + 1, 0], normal: [0, 0, 1], radius: 0.8, mid: [x, y + 1, 0], length: 5 },
+          ],
+        },
+      });
+    }
+    const id = 100;
+    const origin = faces[id].geom!.origin;
+    const t0 = performance.now();
+    const near = facesNear(faces, id, origin, 3);
+    const hit = nominalAtPointer(faces, id, [origin[0], origin[1] + 1, 0], 'auto', 3);
+    const ms = performance.now() - t0;
+    console.log(`cad nominal 3700 faces in 140 mm: ${ms.toFixed(1)} ms, near ${near.length}`);
+    expect(near.length).toBeLessThan(150);
+    expect(hit?.id).toBe(id);
+    expect(ms).toBeLessThan(200);
   });
 });
 
-describe('2026.0.91 best fit', () => {
-  function cloud(n: number, z: number): Float32Array {
-    const side = Math.ceil(Math.sqrt(n));
+describe('2026.0.91b best fit', () => {
+  it('takes a tenth of the points, not a voxel handful', () => {
+    const n = 3_018_468;
+    const pos = new Float32Array(n * 3);
+    const ids = strideIndices(pos, 10)!;
+    expect(ids.length).toBe(Math.round(n * 0.1));
+  });
+
+  /** Cylinder scan, 0.2 mm outside a CAD of several thousand face samples. Already pre-aligned. */
+  function cylinderScan(n: number, radius: number, height: number): Float32Array {
     const xyz = new Float32Array(n * 3);
+    const nx = Math.max(16, Math.round(Math.sqrt(n * 2 * Math.PI * radius / height)));
+    const nz = Math.ceil(n / nx);
     for (let i = 0; i < n; i++) {
-      xyz[3 * i] = (i % side) * 0.15;
-      xyz[3 * i + 1] = Math.floor(i / side) * 0.15;
-      xyz[3 * i + 2] = z;
+      const ang = ((i % nx) / nx) * Math.PI * 2;
+      const z = (Math.floor(i / nx) / nz) * height;
+      xyz[3 * i] = radius * Math.cos(ang) + 0.15;
+      xyz[3 * i + 1] = radius * Math.sin(ang) - 0.08;
+      xyz[3 * i + 2] = z + 0.05;
     }
     return xyz;
   }
-  function target(src: Float32Array, keep: number) {
-    const n = src.length / 3;
-    const step = Math.max(1, Math.floor(n / keep));
+  function cadFaces(samples: number, radius: number, height: number) {
     const out: { p: Vec3; n: Vec3 }[] = [];
-    for (let i = 0; i < n; i += step) out.push({ p: [src[3 * i], src[3 * i + 1], 0], n: [0, 0, 1] });
+    const nx = Math.max(8, Math.round(Math.sqrt(samples)));
+    const nz = Math.ceil(samples / nx);
+    for (let i = 0; i < samples; i++) {
+      const ang = ((i % nx) / nx) * Math.PI * 2;
+      const z = (Math.floor(i / nx) / nz) * height;
+      out.push({ p: [radius * Math.cos(ang), radius * Math.sin(ang), z], n: [Math.cos(ang), Math.sin(ang), 0] });
+    }
     return out;
   }
 
-  it('fits 600k points from the current pose in a few seconds', async () => {
-    const src = cloud(600_000, 0.2);
-    const tgt = target(src, 8000);
+  it('fits a 3M-point curved scan at 10 % and at 100 %', async () => {
+    const n = 3_000_000;
+    const src = cylinderScan(n, 40, 80);
+    const tgt = cadFaces(4000, 40, 80);
+    const ten = strideIndices(src, 10)!;
+    expect(ten.length).toBe(Math.round(n * 0.1));
     const t0 = performance.now();
-    const r = await icpPointToPlaneRaw(src, null, eye(), tgt, { maxDist: 2, iters: 6 }, () => false);
-    const ms = performance.now() - t0;
-    console.log(`best fit 600k: ${ms.toFixed(0)} ms, rms ${r.rms.toFixed(4)}, n ${r.n}`);
-    expect(r.n).toBeGreaterThan(1000);
-    expect(r.rms).toBeLessThan(0.05);
-    expect(ms).toBeLessThan(5000);
-  }, 20000);
-
-  it('fits 6M points from the current pose in under 20 seconds', async () => {
-    const src = cloud(6_000_000, 0.2);
-    const tgt = target(src, 12000);
-    const t0 = performance.now();
-    const r = await icpPointToPlaneRaw(src, null, eye(), tgt, { maxDist: 2, iters: 6 }, () => false);
-    const ms = performance.now() - t0;
-    console.log(`best fit 6M: ${ms.toFixed(0)} ms, rms ${r.rms.toFixed(4)}, n ${r.n}`);
-    expect(r.n).toBeGreaterThan(1000);
-    expect(r.rms).toBeLessThan(0.05);
-    expect(ms).toBeLessThan(20000);
+    const a = await icpPointToPlaneRaw(src, ten, eye(), tgt, { maxDist: 1.5, iters: 6 }, () => false);
+    const ms10 = performance.now() - t0;
+    const t1 = performance.now();
+    const b = await icpPointToPlaneRaw(src, null, eye(), tgt, { maxDist: 1.5, iters: 6 }, () => false);
+    const ms100 = performance.now() - t1;
+    console.log(`curved best fit 3M / 4000 faces: 10% ${ten.length} pts ${ms10.toFixed(0)} ms rms ${a.rms.toFixed(4)}; 100% ${ms100.toFixed(0)} ms rms ${b.rms.toFixed(4)}`);
+    expect(a.rms).toBeLessThan(0.05);
+    expect(b.rms).toBeLessThan(0.05);
+    expect(ms10).toBeLessThan(3000);
+    expect(ms100).toBeLessThan(20000);
   }, 40000);
 });

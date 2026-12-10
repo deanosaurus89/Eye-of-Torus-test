@@ -1,3 +1,16 @@
+/** Even stride: 10 % of 3 million points is about 300 000 points, spread through the cloud. 100 keeps every point. */
+export function strideIndices(pos: ArrayLike<number>, percent: number): Uint32Array | null {
+  const n = Math.floor(pos.length / 3);
+  if (n <= 0) return new Uint32Array(0);
+  if (!(percent > 0) || percent >= 100) return null;
+  const want = Math.max(1, Math.min(n, Math.round(n * percent / 100)));
+  if (want >= n) return null;
+  const out = new Uint32Array(want);
+  const step = n / want;
+  for (let k = 0; k < want; k++) out[k] = Math.min(n - 1, Math.floor(k * step));
+  return out;
+}
+
 /** Best-fit source thinning. 100 keeps every point. Any smaller percent keeps about that share, one point per voxel, lowest index in each voxel. */
 export function voxelIndices(pos: ArrayLike<number>, percent: number): Uint32Array | null {
   const n = Math.floor(pos.length / 3);

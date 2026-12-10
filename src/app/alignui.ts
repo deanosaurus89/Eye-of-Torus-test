@@ -1,6 +1,6 @@
 // Alignment (Beta): one 4×4 moves the polygon mesh and every measured feature. The CAD model stays put.
-import { autoPrealign, eye, featureBestFit, frame321, icpPointToPlaneRaw, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
-import { voxelIndices } from '../core/subsample';
+import { autoPrealign, eye, featureBestFit, frame321, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
+import { strideIndices, voxelIndices } from '../core/subsample';
 import { snapToCadEdges } from '../core/cadsnap';
 import { nearestTriangleVertex } from '../core/vertsnap';
 import type { Vec3 } from '../core/linalg';
@@ -8,7 +8,7 @@ import { norm, sub } from '../core/linalg';
 import { cad, cadPickHit, cadRoot } from '../cadui';
 import { splitClose, splitHoldScan, splitOn, splitOpen, splitPick, splitScanMeshes, splitTags } from './splitscene';
 import { t as tt } from '../i18n';
-import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate } from '../progress';
+import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate, setProgressCancel } from '../progress';
 import { mwApp } from './appapi';
 import { MW } from './mw';
 
@@ -436,32 +436,85 @@ MW.runIcp = async function runIcp() {
   progressBegin(tt('Best fit'));
   await progressPaint();
   if (MW.jobCancel) { progressEnd(); MW.status(tt('Cancelled.')); return; }
-  const model = MW.viewer?.model;
-  const buf = model?.geometry.getAttribute('position').array as Float32Array | undefined;
-  if (!buf || buf.length < 30) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
-  const total = (buf.length / 3) | 0;
-  const sel = voxelIndices(buf, samplePct(m.sample ?? 100));
-  const usedN = sel ? sel.length : total;
-  const tgt = cloudOfCad(12000);
-  if (usedN < 10 || tgt.length < 10) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
+  const total = MW.state.data?.vertexCount ?? 0;
+  if (total < 10) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
+  const percent = samplePct(m.sample ?? 100);
   const lock: Record<string, boolean> = {};
   for (const k of Object.keys(m.lock) as (keyof AlignMode['lock'])[]) if (m.lock[k]) lock[k] = true;
-  let last: { matrix: number[]; rms: number; max: number; n: number; stopped?: boolean } = { matrix: eye(), rms: 0, max: 0, n: 0 };
   const stop = () => !!(MW.jobCancel || progressCancelled());
+  setProgressCancel(() => { MW.jobCancel = true; MW.engine.cancel(); });
+  let last: { matrix: number[]; rms: number; max: number; n: number; used?: number; total?: number; stopped?: boolean } | null = null;
+  const prevProg = MW.engine.onProgress;
+  MW.engine.onProgress = (label, frac) => {
+    const f = frac == null ? undefined : 0.15 + 0.85 * Math.max(0, Math.min(1, frac));
+    progressUpdate({ label: label || tt('Best fit'), frac: f });
+  };
   try {
-    progressUpdate({ label: tt('Best fit'), frac: 0.02, step: 1, steps: 3 });
-    await progressPaint();
-    if (stop()) return;
-    // Points stay in the current alignment. The fit is a delta from that pose, not a global search.
-    last = await icpPointToPlaneRaw(buf, sel, pose(), tgt, {
-      maxDist: m.maxDist, iters: Math.min(12, Math.max(4, m.iters)), lock,
-      onStep: (frac) => progressUpdate({ label: tt('Best fit'), frac, step: Math.max(1, Math.round(frac * 3)), steps: 3 }),
-    }, stop);
-  } finally { progressEnd(); }
-  if (stop() || last.stopped) { MW.status(tt('Cancelled.')); return; }
-  const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} of {3} points.', last.rms.toFixed(3), last.max.toFixed(3), usedN, total);
+    progressUpdate({ label: tt('Best fit'), frac: 0, step: 1, steps: 2 });
+    const tgt = await cadTargetChunked(12000, stop);
+    if (stop() || !tgt || tgt.length < 10) { if (!stop()) MW.toast(tt('Need a mesh and a CAD model.')); return; }
+    const packed = new Float32Array(tgt.length * 6);
+    for (let i = 0; i < tgt.length; i++) {
+      const p = tgt[i].p, n = tgt[i].n;
+      packed[6 * i] = p[0]; packed[6 * i + 1] = p[1]; packed[6 * i + 2] = p[2];
+      packed[6 * i + 3] = n[0]; packed[6 * i + 4] = n[1]; packed[6 * i + 5] = n[2];
+    }
+    progressUpdate({ label: tt('Best fit'), frac: 0.15, step: 2, steps: 2 });
+    // The worker holds the scan. The fit is a delta from the current alignment, not a global search.
+    last = await MW.engine.call({ op: 'icp', percent, world: pose(), maxDist: m.maxDist, iters: Math.min(8, Math.max(4, m.iters)), lock, target: packed });
+  } catch (e) {
+    if (stop() || /cancel/i.test(String((e as { message?: string })?.message ?? e))) { MW.status(tt('Cancelled.')); return; }
+    throw e;
+  } finally { MW.engine.onProgress = prevProg; setProgressCancel(() => {}); progressEnd(); }
+  if (!last || stop()) { MW.status(tt('Cancelled.')); return; }
+  const usedN = last.used ?? last.n;
+  const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} of {3} points.', last.rms.toFixed(3), last.max.toFixed(3), usedN, last.total ?? total);
   await storeAlign(tt('Best-fit {0}', MW.nextAlign), last.matrix, 'icp', note);
 };
+
+/** CAD target points, yielding at least every 50 ms so the progress bar can paint. */
+async function cadTargetChunked(want: number, stop: () => boolean): Promise<{ p: Vec3; n: Vec3 }[] | null> {
+  let trisAll = 0;
+  const faces: { p: Float32Array; ix: Uint32Array; tris: number }[] = [];
+  for (const f of cad.faces) {
+    if (f.dropped) continue;
+    const tess = f.res?.tess ?? f.tess;
+    const p = tess?.positions as Float32Array | undefined;
+    const ix = tess?.indices as Uint32Array | undefined;
+    if (!p || !ix?.length) continue;
+    const tris = ix.length / 3;
+    faces.push({ p, ix, tris });
+    trisAll += tris;
+  }
+  const stepAll = Math.max(1, Math.floor(trisAll / Math.max(want, 1)));
+  const out: { p: Vec3; n: Vec3 }[] = [];
+  let last = performance.now();
+  for (const f of faces) {
+    for (let t = 0; t < f.tris; t += stepAll) {
+      const ix = f.ix, p = f.p;
+      const a = ix[3 * t], b = ix[3 * t + 1], c = ix[3 * t + 2];
+      if (a == null || b == null || c == null) continue;
+      const pa: Vec3 = [p[3 * a], p[3 * a + 1], p[3 * a + 2]];
+      const pb: Vec3 = [p[3 * b], p[3 * b + 1], p[3 * b + 2]];
+      const pc: Vec3 = [p[3 * c], p[3 * c + 1], p[3 * c + 2]];
+      const nrm: Vec3 = [
+        (pb[1] - pa[1]) * (pc[2] - pa[2]) - (pb[2] - pa[2]) * (pc[1] - pa[1]),
+        (pb[2] - pa[2]) * (pc[0] - pa[0]) - (pb[0] - pa[0]) * (pc[2] - pa[2]),
+        (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]),
+      ];
+      const ln = Math.hypot(nrm[0], nrm[1], nrm[2]);
+      if (ln < 1e-12) continue;
+      out.push({ p: [(pa[0] + pb[0] + pc[0]) / 3, (pa[1] + pb[1] + pc[1]) / 3, (pa[2] + pb[2] + pc[2]) / 3], n: [nrm[0] / ln, nrm[1] / ln, nrm[2] / ln] });
+    }
+    if (performance.now() - last > 50) {
+      if (stop()) return null;
+      progressUpdate({ label: tt('Best fit'), frac: Math.min(0.14, 0.14 * out.length / Math.max(want, 1)) });
+      await new Promise((r) => setTimeout(r, 0));
+      last = performance.now();
+    }
+  }
+  return out;
+}
 
 MW.runPca = async function runPca() {
   if (!MW.state.data) { MW.toast(tt('Import a polygon model first.')); return; }

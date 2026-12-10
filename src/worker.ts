@@ -7,6 +7,8 @@ import { MeshTopology, brushSelect, gather } from './core/region';
 import { FitCrit, applyCrit, critSupported, formByCrit } from './core/chebyshev';
 import { autoFit, fitType, FitResult, GeomType, modelNormal, normalFilter, NormalFilter, signedDistance } from './core/fit';
 import { setFitAbort } from './core/linalg';
+import { eye, icpPointToPlaneRaw, type Mat4 } from './core/align';
+import { strideIndices } from './core/subsample';
 import type { Vec3 } from './core/linalg';
 import { autoExtract, circleInPlane, curveFromPlaneAndWall, extractAtRim, extractLine, extractWithAuxPlane, fitInPlane, fitOnAssignedPlane, mergeAuxWall } from './core/aux';
 import { computeNormals } from './core/mesh';
@@ -135,6 +137,7 @@ export type Req =
   | { op: 'auxMerge'; tri: number; point: Vec3; maxAngleDeg: number; type: 'Kreis' | 'Langloch'; plane: FitResult; indices: Uint32Array; seedR?: number }
   | { op: 'dev'; indices: Uint32Array; fit: FitResult }
   | { op: 'reex'; fit: FitResult; indices: Uint32Array; params: ReexParams; seedPts?: Vec3[]; auxPlane?: FitResult | null; matrix?: number[] }
+  | { op: 'icp'; percent: number; world: number[]; maxDist: number; iters?: number; lock?: Partial<Record<'tx' | 'ty' | 'tz' | 'rx' | 'ry' | 'rz', boolean>>; target: Float32Array }
   | { op: 'arm'; stop: Int32Array }
   | { op: 'auxLine'; tri: number; point: Vec3; maxAngleDeg: number; side: 0 | 1; plane?: FitResult; ring?: { gap: number; width: number }; fill?: FillParams | null };
 
@@ -199,7 +202,7 @@ function doFit(idx: Uint32Array, type: GeomType | 'auto'): { fit: FitResult; can
   return { fit, candidates: cands.map((c) => ({ type: c.type, rms: c.rms })) };
 }
 
-self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
+self.onmessage = async (e: MessageEvent<{ id: number; req: Req }>) => {
   const { id, req } = e.data;
   const t0 = performance.now();
   const step = (label: string, frac?: number) => { (self as any).postMessage({ id, progress: frac == null ? label : { label, frac } }); };
@@ -335,6 +338,21 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       result = { indices: brushSelect(mesh!, req.center, req.radius, req.facing) };
     } else if (req.op === 'nurbs') {
       result = doNurbs(req);
+    } else if (req.op === 'icp') {
+      if (!mesh) throw new Error('Load a polygon model first.');
+      step('Best fit', 0);
+      const n = (mesh.positions.length / 3) | 0;
+      const sel = strideIndices(mesh.positions, req.percent);
+      const tgt: { p: Vec3; n: Vec3 }[] = [];
+      const tp = req.target;
+      for (let i = 0; i + 5 < tp.length; i += 6) tgt.push({ p: [tp[i], tp[i + 1], tp[i + 2]], n: [tp[i + 3], tp[i + 4], tp[i + 5]] });
+      const world = (req.world?.length === 16 ? req.world : eye()) as Mat4;
+      const fit = await icpPointToPlaneRaw(mesh.positions, sel, world, tgt, {
+        maxDist: req.maxDist, iters: req.iters ?? 8, lock: req.lock,
+        onStep: (frac) => step('Best fit', frac),
+      }, () => !!(stopFlag && stopFlag[0]));
+      if (fit.stopped || (stopFlag && stopFlag[0])) throw new Error('Cancelled');
+      result = { matrix: fit.matrix, rms: fit.rms, max: fit.max, n: fit.n, used: sel ? sel.length : n, total: n };
     } else if (req.op === 'reex') {
       if (req.matrix) ensureWorld(req.matrix);
       setFitAbort(() => !!(stopFlag && stopFlag[0]));
