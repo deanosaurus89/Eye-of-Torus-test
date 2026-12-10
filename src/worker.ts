@@ -305,8 +305,15 @@ self.onmessage = (e: MessageEvent<{ id: number; req: Req }>) => {
       }
     } else if (req.op === 'fit') {
       step(req.plane ? 'Fitting circle…' : 'Fitting the feature…');
-      result = req.params && req.type !== 'auto' ? fitWithParams(req.indices, req.type, req.params) : req.plane && (req.type === 'Kreis' || req.type === 'Langloch' || req.type === 'Linie' || req.type === 'Zylinder')
-        ? (() => { const g = gather(mesh!, req.indices, Infinity); const fit = fitOnAssignedPlane(req.type, g.p, req.plane!); delete fit.residuals; fit.n = req.indices.length; fit.outliers = 0; return { indices: req.indices, fit, candidates: [] }; })()
+      result = req.params && req.type !== 'auto' ? fitWithParams(req.indices, req.type, req.params) : req.plane && (req.type === 'Kreis' || req.type === 'Langloch' || req.type === 'Linie' || req.type === 'Linienzug' || req.type === 'Zylinder')
+        ? (() => {
+          const g = gather(mesh!, req.indices, Infinity);
+          const kind = req.type === 'Linienzug' ? 'Linie' : req.type;
+          const fit = fitOnAssignedPlane(kind, g.p, req.plane!);
+          if (req.type === 'Linienzug') fit.type = 'Linienzug';
+          delete fit.residuals; fit.n = req.indices.length; fit.outliers = 0;
+          return { indices: req.indices, fit, candidates: [] };
+        })()
         : { indices: req.indices, ...doFit(req.indices, req.type) };
     } else if (req.op === 'auxMerge') {
       const r = mergeAuxWall(mesh!, topo!, req.tri, req.point, { maxAngleDeg: req.maxAngleDeg, radius: 0, seedR: req.seedR }, req.type, req.plane, req.indices);

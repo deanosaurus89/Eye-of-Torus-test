@@ -7,6 +7,11 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.91', date: '2026-12-10', items: [
+    'Smart Detect on a large CAD model no longer freezes the page. Face samples are built once, with a progress bar and Cancel, and a click only looks at faces near the pointer.',
+    'Best fit starts from the current alignment. A full scan of about 6 million points finishes in under 20 seconds, and 10 % of the points in a few seconds, with progress and Cancel.',
+    'A circle, slot, line or polyline keeps the auxiliary plane you selected, including after a refit, a reload, and a brush selection on the mesh.',
+  ] },
   { version: '2026.0.90', date: '2026-12-08', items: [
     'A nominal created from a CAD face is that whole face. Wires follow each edge’s direction in the face, so a reversed edge is no longer sampled backwards. A hole is the smaller loop inside the largest one, including a thin ring, even when the kernel’s outer wire is the hole. Trimmed follows the CAD face in its own parameter domain, split at the seam, for a plane, cylinder, cone, sphere or torus. A partial wall stays partial. Untrimmed is the full analytic surface. Two CAD faces that are halves of one cylinder become one cylinder.',
     'Add region still joins a face the automatic match missed.',

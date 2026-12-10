@@ -1,5 +1,5 @@
 // Alignment (Beta): one 4×4 moves the polygon mesh and every measured feature. The CAD model stays put.
-import { autoPrealign, eye, featureBestFit, frame321, icpPointToPlaneLive, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
+import { autoPrealign, eye, featureBestFit, frame321, icpPointToPlaneRaw, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
 import { voxelIndices } from '../core/subsample';
 import { snapToCadEdges } from '../core/cadsnap';
 import { nearestTriangleVertex } from '../core/vertsnap';
@@ -436,39 +436,31 @@ MW.runIcp = async function runIcp() {
   progressBegin(tt('Best fit'));
   await progressPaint();
   if (MW.jobCancel) { progressEnd(); MW.status(tt('Cancelled.')); return; }
-  const pack = cloudOfMesh(samplePct(m.sample ?? 100));
-  const src = pack.pts;
-  const tgt = cloudOfCad();
-  if (src.length < 10 || tgt.length < 10) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
+  const model = MW.viewer?.model;
+  const buf = model?.geometry.getAttribute('position').array as Float32Array | undefined;
+  if (!buf || buf.length < 30) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
+  const total = (buf.length / 3) | 0;
+  const sel = voxelIndices(buf, samplePct(m.sample ?? 100));
+  const usedN = sel ? sel.length : total;
+  const tgt = cloudOfCad(12000);
+  if (usedN < 10 || tgt.length < 10) { progressEnd(); MW.toast(tt('Need a mesh and a CAD model.')); return; }
   const lock: Record<string, boolean> = {};
   for (const k of Object.keys(m.lock) as (keyof AlignMode['lock'])[]) if (m.lock[k]) lock[k] = true;
-  let pose = eye();
-  let last: { matrix: number[]; rms: number; max: number; n: number; stopped?: boolean } = { matrix: pose, rms: 0, max: 0, n: 0 };
+  let last: { matrix: number[]; rms: number; max: number; n: number; stopped?: boolean } = { matrix: eye(), rms: 0, max: 0, n: 0 };
   const stop = () => !!(MW.jobCancel || progressCancelled());
   try {
-    const passes = Math.max(1, m.iters);
-    for (let i = 0; i < passes; i++) {
-      if (stop()) return;
-      last = await icpPointToPlaneLive(src, tgt, { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose, stop);
-      pose = last.matrix;
-      progressUpdate({ label: tt('Best fit'), frac: (i + 1) / (passes + 1), step: i + 1, steps: passes + 1 });
-      await new Promise((r) => setTimeout(r, 0));
-      if (stop() || last.stopped) return;
-    }
-    for (let k = 0; k < 3; k++) {
-      if (stop()) return;
-      progressUpdate({ label: tt('Best fit, refine'), frac: 0.7 + 0.1 * k, step: passes + 1, steps: passes + 1 });
-      await new Promise((r) => setTimeout(r, 0));
-      if (stop()) return;
-      last = await icpPointToPlaneLive(src, cloudOfCad(20000), { maxDist: m.maxDist, iters: 1, lock, step: 1 }, pose, stop);
-      pose = last.matrix;
-      await new Promise((r) => setTimeout(r, 0));
-      if (stop() || last.stopped) return;
-    }
+    progressUpdate({ label: tt('Best fit'), frac: 0.02, step: 1, steps: 3 });
+    await progressPaint();
+    if (stop()) return;
+    // Points stay in the current alignment. The fit is a delta from that pose, not a global search.
+    last = await icpPointToPlaneRaw(buf, sel, pose(), tgt, {
+      maxDist: m.maxDist, iters: Math.min(12, Math.max(4, m.iters)), lock,
+      onStep: (frac) => progressUpdate({ label: tt('Best fit'), frac, step: Math.max(1, Math.round(frac * 3)), steps: 3 }),
+    }, stop);
   } finally { progressEnd(); }
-  if (stop()) { MW.status(tt('Cancelled.')); return; }
-  const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} of {3} points.', last.rms.toFixed(3), last.max.toFixed(3), src.length, pack.total);
-  await storeAlign(tt('Best-fit {0}', MW.nextAlign), pose, 'icp', note);
+  if (stop() || last.stopped) { MW.status(tt('Cancelled.')); return; }
+  const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} of {3} points.', last.rms.toFixed(3), last.max.toFixed(3), usedN, total);
+  await storeAlign(tt('Best-fit {0}', MW.nextAlign), last.matrix, 'icp', note);
 };
 
 MW.runPca = async function runPca() {

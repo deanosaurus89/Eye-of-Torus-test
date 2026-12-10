@@ -119,7 +119,9 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
   const seg = !p ? `<span class="cp-seg cp-selm">${smart}${pickBtn}</span>`
     : `<span class="cp-seg cp-selm">${smart}<button data-a="addreg" class="${m.method === 'Klick' && MW.state.opts.multi ? 'on' : ''}" title="${tt('Add region: the next click grows a further region and adds it – the original region stays; the union is fitted again. The selection only grows. A region is more of this face, not an island.')}">＋ ${tt('Add region')}</button><button data-a="brushadd" title="${tt('Brush add: paint further points onto the SAME feature (no region growing) – the current selection stays, ✓ creates the feature from both.')}">🖌＋ ${tt('Brush add')}</button>${p.regions || MW.regionOps.length ? `<button data-a="unregion" title="${tt('Undo the last added or excluded region')}">↶ ${tt('Region')}</button>` : ''}</span>`;
   const type = `<select id="cp-type" title="${tt('Feature type')}">${MW.typeOptions(p ? p.fit.type : m.type)}</select>`;
-  const AUXT = ['Kreis', 'Langloch', 'Linie'], auxable = m.method === 'Klick' && !!p && AUXT.includes(p.fit.type);
+  const AUXT = ['Kreis', 'Langloch', 'Linie', 'Linienzug'];
+  const shownCurve = String(p ? p.fit.type : m.type);
+  const auxable = AUXT.includes(shownCurve) && (m.method === 'Pinsel' || (m.method === 'Klick' && !!p));
   const ao = MW.state.opts.aux;
   const slotT = (p ? p.fit.type : m.type) === 'Langloch', isLine = (p ? p.fit.type : m.type) === 'Linie';
   const auxCtl = auxable ? `<span class="cp-seg cp-aux" title="${tt('Auxiliary plane: the circle/slot/line is the intersection of the wall with this plane')}"><button data-aux="auto" class="${ao === 'auto' ? 'on' : ''}" title="${tt('Auto: the detected adjacent planar face is the auxiliary plane')}">▱ ${tt('Auto')}</button><button data-aux="ring" class="${ao === 'ring' ? 'on' : ''}" title="${slotT ? tt('Band zone: only the plane points in a stadium band around the detected slot – offset from the edge and width in mm (shown in the 3D view)') : isLine ? tt('Band zone: only the plane points in a band along the detected line – offset and width in mm') : tt('Ring zone: only the plane points in an annulus around the detected circle – offset from the edge and width in mm (shown in the 3D view)')}">${slotT || isLine ? '⊂⊃ ' + tt('Band') : '◎ ' + tt('Ring')}</button><button data-aux="plane" class="${typeof ao === 'number' ? 'on' : ''}" title="${tt('Assigned plane: the circle/slot/line lies in a plane you already measured – only the wall is taken from the click, its points are projected onto that plane')}">▭ ${tt('Plane')}</button></span>`
@@ -142,7 +144,7 @@ MW.ctxSpec = function ctxSpec(): CtxSpec | null {
   const ctl = sollUi
     ? `${type}${detectBadge(detected)}${classHint}${makeNom}<span class="cp-hint">${MW.nominalPointerNote()}</span>`
     : m.method === 'Klick' ? scanCtl + detectBadge(detected)
-    : `${seg}${type}${dsel}<label>r <input id="cp-brush" data-num="abs" type="number" min="0.05" step="0.1" value="${MW.state.opts.brush}" inputmode="decimal"> mm</label>
+    : `${seg}${type}${dsel}${auxCtl}<label>r <input id="cp-brush" data-num="abs" type="number" min="0.05" step="0.1" value="${MW.state.opts.brush}" inputmode="decimal"> mm</label>
        <button data-a="paint" class="${MW.brushErase ? '' : 'on'}">🖌 ${tt('Paint')}</button><button data-a="erase" class="${MW.brushErase ? 'on' : ''}" title="${tt('Eraser (or Shift while painting)')}">🧽 ${tt('Erase')}</button>
        <span><b>${MW.state.brushCount}</b> ${tt('pts')}</span><button data-a="clear" class="warn" ${MW.state.brushCount ? '' : 'disabled'}>🗑</button>`;
   const ptype = (p ? p.fit.type : m.type) as string, isPl = ptype === 'Ebene', x = MW.state.opts.ex;

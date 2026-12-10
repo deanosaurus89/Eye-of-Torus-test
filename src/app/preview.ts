@@ -576,15 +576,14 @@ MW.extractActualFromNominal = async function extractActualFromNominal(f: Feature
         if (Math.abs(t) <= side.ring && Math.abs(radial - (fit.radius ?? 0)) <= side.band) planeIdx.push(i);
       }
     }
-    const pts = curve && opt.planeMode === 'plane' ? featIdx.map((i) => atPoint(i)) : [];
-    const planePts = opt.planeMode === 'plane' ? planeIdx.map((i) => atPoint(i)) : [];
+    const pts = curve ? featIdx.map((i) => atPoint(i)) : [];
+    const planePts = planeIdx.map((i) => atPoint(i));
     let measured = { ...r.fit, residuals: undefined, type: fit.type };
     const enough = !curve || featIdx.length >= opt.minPoints;
-    if (curve && opt.planeMode === 'plane' && enough && pts.length >= 3) {
+    if (curve && aux && enough && pts.length >= 3) {
       try {
-        const plane = opt.planeMode === 'plane' ? aux : planeLockedToNormal(fit, planePts.length ? planePts : pts);
-        measured = { ...refitMeasuredCurve(fit, pts, plane), residuals: undefined };
-        if (plane) f.aux = { plane, pointCount: planePts.length, source: opt.planeMode === 'plane' ? tt('Existing plane') : opt.planeMode === 'ring' ? tt('Ring') : tt('Auto (nearby points)') };
+        measured = { ...refitMeasuredCurve(fit, pts, aux), residuals: undefined };
+        f.aux = { plane: aux, pointCount: planePts.length, source: opt.planeMode === 'plane' ? tt('Existing plane') : opt.planeMode === 'ring' ? tt('Ring') : tt('Auto (nearby points)') };
       } catch { /* keep the extraction fit when the support plane cannot be determined */ }
     } else if (f.soll!.aux) f.aux = { plane: f.soll!.aux.plane, pointCount: 0, source: tt('From CAD') };
     MW.extractMiss = [] as string[];
@@ -722,6 +721,10 @@ MW.commitPreview = function commitPreview() {
     src: p.seed ?? p.indices, hit: p.hit,     fp: MW.defaultFp(), dev: p.dev, alignId: MW.activeAlign ?? 0,
   };
   if (f.fp) f.fp.crit = MW.state.opts.crit;
+  if (f.fp && (t === 'Kreis' || t === 'Langloch' || t === 'Linie' || t === 'Linienzug')) {
+    const ao = p.aux?.refId != null ? p.aux.refId : MW.state.opts.aux;
+    if (ao === 'auto' || ao === 'ring' || ao === 'none' || typeof ao === 'number') f.fp.aux = ao;
+  }
   if (p.auxFill) f.fp!.fill = { on: true, band: MW.state.opts.fill.band ?? 0, exRaised: MW.state.opts.fill.exRaised };
   if (p.grown || p.seed) { const x = MW.state.opts.ex; f.src = p.zone ? p.indices : (p.grown ?? p.seed!); f.fp!.k = 0; f.fp!.nf = { on: x.angleOn, angleDeg: x.angleDeg, maxPct: 100 };
     const zChoice = zoneSrcFor(t, MW.state.opts.ex.zoneSrc, !!p.aux);
@@ -783,8 +786,9 @@ MW.refitFeature = async function refitFeature(f: FeatureView, type: GeomType = f
       MW.renderAll(); MW.scheduleAutosave(); return;
     }
     let idx = f.src ?? f.indices, auxR: any = null;
-    const inPlane = (type === 'Kreis' || type === 'Langloch' || type === 'Linie') && fp.aux !== 'none';
-    if (f.hit && f.method === 'Klick') {
+    const curveFit = type === 'Kreis' || type === 'Langloch' || type === 'Linie' || type === 'Linienzug';
+    const inPlane = curveFit && fp.aux !== 'none';
+    if (f.hit && f.method === 'Klick' && type !== 'Linienzug') {
       if (inPlane) {
         // 0.32 fix: an existing aux plane is respected on refit – never re-detected elsewhere (assigned plane by id stays live)
         const keep = typeof fp.aux !== 'number' && f.aux?.plane ? { aux: f.aux, idx: f.auxIndices } : null;
@@ -797,6 +801,14 @@ MW.refitFeature = async function refitFeature(f: FeatureView, type: GeomType = f
     if (auxR) {
       f.measured = auxR.fit; f.indices = auxR.indices; f.src = auxR.indices;
       f.aux = { plane: auxR.aux.plane, pointCount: auxR.aux.indices.length, source: auxR.source, refId: auxR.refId } as AuxPlane; f.auxIndices = auxR.aux.indices;
+    } else if (curveFit && fp.aux !== 'none' && (f.aux?.plane || typeof fp.aux === 'number')) {
+      const ref = typeof fp.aux === 'number' ? MW.state.features.find((g) => g.id === fp.aux) : undefined;
+      const plane = ref?.measured?.type === 'Ebene' ? ref.measured : f.aux?.plane;
+      if (!plane) throw new Error('Choose an existing plane.');
+      const r = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: idx, type, crit: fp.crit ?? 'lsq', formBy: true, plane }));
+      f.measured = r.fit; f.indices = r.indices; f.src = idx;
+      f.aux = { plane, pointCount: f.aux?.pointCount ?? 0, source: ref?.name ?? f.aux?.source ?? tt('Existing plane'), refId: ref?.id ?? f.aux?.refId } as AuxPlane;
+      f.auxIndices = f.auxIndices;
     } else {
       const r = await MW.busy(MW.engine.call<any>({ op: 'fit', indices: idx, type, crit: fp.crit ?? 'lsq', formBy: true, params: { k: fp.k, nf: fp.nf.on ? fp.nf : null, fill: fp.fill?.on && type === 'Ebene' ? { band: fp.fill.band, excludeRaised: !!fp.fill.exRaised, islands: fp.fill.islands !== false, inset: fp.inset ?? 0, isl: fp.fill.isl } : null, inset: type === 'Ebene' && !fp.fill?.on ? fp.inset ?? 0 : 0 } }));
       f.measured = r.fit; f.indices = r.indices; f.src = idx; f.aux = undefined; f.auxIndices = undefined; f.dev = undefined;

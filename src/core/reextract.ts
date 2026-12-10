@@ -13,7 +13,7 @@
 import { FitResult, GeomType, fitCircle3D, fitType, modelNormal, signedDistance } from './fit';
 import { Vec3, basis, cross, dot, norm, scale, sub, unit } from './linalg';
 import { fillOuterBoundary, insetPlane, rasterTris } from './fillplane';
-import { fitInPlane } from './aux';
+import { fitInPlane, fitOnAssignedPlane } from './aux';
 import { FrozenBoundary, frozenCells, frozenTester } from './frozen';
 import { inNominalArc, surfaceAxial } from './trim';
 import { fitIndexed } from './fitall';
@@ -180,10 +180,17 @@ export function inRegion(R: SearchRegion, q: Vec3): boolean {
 
 export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLike<number> | null, current: Uint32Array, p0: ReexParams, seedPts: Vec3[] = [], tris: ArrayLike<number> | null = null, auxPlane: FitResult | null = null, onProgress?: (frac: number) => void, stop?: Int32Array | null): ReexResult {
   // 0.32 fix: features with an aux plane (circle, slot, line) keep THEIR plane – the curve is fitted in it, never re-detected
-  const inPl = auxPlane && (fit0.type === 'Kreis' || fit0.type === 'Langloch' || fit0.type === 'Linie') ? auxPlane : null;
-  const fitT = (t: GeomType, Pp: Vec3[], Nn: Vec3[]): FitResult => !inPl ? fitType(t, Pp, Nn, false)
-    : t === 'Linie' ? { ...fitType('Linie', Pp.map((q) => sub(q, scale(inPl.normal, dot(sub(q, inPl.center), inPl.normal)))), Nn, false) }
-    : fitInPlane(t as 'Kreis' | 'Langloch', Pp, inPl, false);
+  const curve = fit0.type === 'Kreis' || fit0.type === 'Langloch' || fit0.type === 'Linie' || fit0.type === 'Linienzug';
+  const inPl = auxPlane && auxPlane.type === 'Ebene' && curve ? auxPlane : null;
+  const fitT = (t: GeomType, Pp: Vec3[], Nn: Vec3[]): FitResult => {
+    if (!inPl) return fitType(t, Pp, Nn, false);
+    if (t === 'Linie' || t === 'Linienzug') {
+      const line = fitOnAssignedPlane('Linie', Pp, inPl);
+      return t === 'Linienzug' ? { ...line, type: 'Linienzug' } : line;
+    }
+    if (t === 'Kreis' || t === 'Langloch') return fitInPlane(t, Pp, inPl, false);
+    return fitType(t, Pp, Nn, false);
+  };
   const p0f = fit0.type === 'Ebene' && p0.frozen ? { ...p0, fill: false } : p0; // frozen boundary: no inner/outer/island questions
   const p = normReex(p0f);
   const type = fit0.type as GeomType;

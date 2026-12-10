@@ -291,6 +291,8 @@ export interface IcpOpts {
   lock?: Partial<Record<'tx' | 'ty' | 'tz' | 'rx' | 'ry' | 'rz', boolean>>;
   /** Use every n-th source point. */
   step?: number;
+  /** Called between iterations so the UI can show percent and Cancel. */
+  onStep?: (frac: number) => void;
 }
 
 export interface IcpResult { matrix: Mat4; rms: number; max: number; n: number; stopped?: boolean }
@@ -356,68 +358,113 @@ export function icpPointToPlane(src: Vec3[], tgt: { p: Vec3; n: Vec3 }[], opt: I
   return { matrix: pose, rms, max, n: used };
 }
 
-/** Same fit as icpPointToPlane, but it returns to the event loop often enough for Cancel to be seen. */
-export async function icpPointToPlaneLive(src: Vec3[], tgt: { p: Vec3; n: Vec3 }[], opt: IcpOpts, start: Mat4 | undefined, stop: () => boolean): Promise<IcpResult> {
-  const step = Math.max(1, opt.step ?? 1);
-  const moving = src.filter((_, i) => i % step === 0);
-  let pose = start ? start.slice() : eye();
-  let rms = 0, max = 0, used = 0;
-  const locks = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz'].map((k) => !!opt.lock?.[k as 'tx']);
+const packCell = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
+
+/** Point-to-plane ICP on a raw coordinate buffer. `world` is the current alignment; the returned matrix is the delta from that pose. No global search. */
+export async function icpPointToPlaneRaw(xyz: Float32Array, index: Uint32Array | null, world: Mat4, tgt: { p: Vec3; n: Vec3 }[], opt: IcpOpts, stop: () => boolean): Promise<IcpResult> {
+  const count = index ? index.length : (xyz.length / 3) | 0;
+  const nt = tgt.length;
+  const P = new Float32Array(nt * 3), Nn = new Float32Array(nt * 3);
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < nt; i++) {
+    const p = tgt[i].p, q = tgt[i].n;
+    P[3 * i] = p[0]; P[3 * i + 1] = p[1]; P[3 * i + 2] = p[2];
+    Nn[3 * i] = q[0]; Nn[3 * i + 1] = q[1]; Nn[3 * i + 2] = q[2];
+    if (p[0] < x0) x0 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[2] < z0) z0 = p[2];
+    if (p[0] > x1) x1 = p[0]; if (p[1] > y1) y1 = p[1]; if (p[2] > z1) z1 = p[2];
+  }
   const cell = Math.max(opt.maxDist, 0.5);
-  const bins = new Map<number, number[]>();
-  const pack = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
-  tgt.forEach((t, i) => {
-    const k = pack(Math.floor(t.p[0] / cell), Math.floor(t.p[1] / cell), Math.floor(t.p[2] / cell));
-    const a = bins.get(k); if (a) a.push(i); else bins.set(k, [i]);
-  });
-  const nearest = (p: Vec3) => {
-    const ix = Math.floor(p[0] / cell), iy = Math.floor(p[1] / cell), iz = Math.floor(p[2] / cell);
-    let best = 1e18, q = tgt[0];
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
-      const bucket = bins.get(pack(ix + dx, iy + dy, iz + dz));
-      if (!bucket) continue;
-      for (const i of bucket) {
-        const t = tgt[i];
-        const d = (p[0] - t.p[0]) ** 2 + (p[1] - t.p[1]) ** 2 + (p[2] - t.p[2]) ** 2;
-        if (d < best) { best = d; q = t; }
+  const bins = new Map<number, Uint32Array>();
+  const fill = new Map<number, number>();
+  const keys = new Int32Array(nt);
+  for (let i = 0; i < nt; i++) {
+    const k = packCell(Math.floor(P[3 * i] / cell), Math.floor(P[3 * i + 1] / cell), Math.floor(P[3 * i + 2] / cell));
+    keys[i] = k; fill.set(k, (fill.get(k) ?? 0) + 1);
+  }
+  for (const [k, c] of fill) bins.set(k, new Uint32Array(c));
+  fill.clear();
+  for (let i = 0; i < nt; i++) {
+    const k = keys[i], a = bins.get(k)!;
+    const at = fill.get(k) ?? 0; a[at] = i; fill.set(k, at + 1);
+  }
+  const max2 = opt.maxDist * opt.maxDist;
+  const pad = opt.maxDist;
+  const locks = ['rx', 'ry', 'rz', 'tx', 'ty', 'tz'].map((k) => !!opt.lock?.[k as 'tx']);
+  let pose = eye();
+  let rms = 0, max = 0, used = 0;
+  const stages = count > 80000
+    ? [{ stride: 32, iters: 4 }, { stride: 4, iters: 3 }, { stride: 1, iters: 1 }]
+    : [{ stride: Math.max(1, opt.step ?? 1), iters: opt.iters ?? 12 }];
+  let stageDone = 0;
+  const stageWeight = stages.reduce((s, st) => s + st.iters, 0);
+  for (const stage of stages) {
+    for (let iter = 0; iter < stage.iters; iter++) {
+      await new Promise((r) => setTimeout(r, 0));
+      if (stop()) return { matrix: pose, rms, max, n: used, stopped: true };
+      opt.onStep?.((stageDone + iter) / stageWeight);
+      const M = mul(pose, world);
+      const AtA = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      const Atb = [0, 0, 0, 0, 0, 0];
+      let sse = 0, n = 0, mx = 0;
+      for (let k = 0; k < count; k += stage.stride) {
+        const i = index ? index[k] : k;
+        const x = xyz[3 * i], y = xyz[3 * i + 1], z = xyz[3 * i + 2];
+        const px = M[0] * x + M[4] * y + M[8] * z + M[12];
+        const py = M[1] * x + M[5] * y + M[9] * z + M[13];
+        const pz = M[2] * x + M[6] * y + M[10] * z + M[14];
+        if (px < x0 - pad || px > x1 + pad || py < y0 - pad || py > y1 + pad || pz < z0 - pad || pz > z1 + pad) continue;
+        const ix = Math.floor(px / cell), iy = Math.floor(py / cell), iz = Math.floor(pz / cell);
+        let best = 1e18, bi = 0;
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+          const bucket = bins.get(packCell(ix + dx, iy + dy, iz + dz));
+          if (!bucket) continue;
+          for (let b = 0; b < bucket.length; b++) {
+            const j = bucket[b];
+            const ddx = px - P[3 * j], ddy = py - P[3 * j + 1], ddz = pz - P[3 * j + 2];
+            const d = ddx * ddx + ddy * ddy + ddz * ddz;
+            if (d < best) { best = d; bi = j; }
+          }
+        }
+        if (best > max2) continue;
+        const nx = Nn[3 * bi], ny = Nn[3 * bi + 1], nz = Nn[3 * bi + 2];
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        const ux = nx / nl, uy = ny / nl, uz = nz / nl;
+        const qx = P[3 * bi], qy = P[3 * bi + 1], qz = P[3 * bi + 2];
+        const cx = py * uz - pz * uy, cy = pz * ux - px * uz, cz = px * uy - py * ux;
+        const row0 = cx, row1 = cy, row2 = cz, row3 = ux, row4 = uy, row5 = uz;
+        const rhs = ux * (qx - px) + uy * (qy - py) + uz * (qz - pz);
+        const row = [row0, row1, row2, row3, row4, row5];
+        for (let a = 0; a < 6; a++) if (!locks[a]) {
+          Atb[a] += row[a] * rhs;
+          for (let b = 0; b < 6; b++) if (!locks[b]) AtA[a * 6 + b] += row[a] * row[b];
+        }
+        const e = Math.abs(ux * (px - qx) + uy * (py - qy) + uz * (pz - qz));
+        sse += e * e; if (e > mx) mx = e; n++;
       }
+      rms = n ? Math.sqrt(sse / n) : 0; max = mx; used = n;
+      if (n < 6) break;
+      const A = Array.from({ length: 6 }, (_, r) => Array.from({ length: 6 }, (__, c) => AtA[r * 6 + c]));
+      for (let a = 0; a < 6; a++) if (locks[a] || Math.abs(A[a][a]) < 1e-6) A[a][a] = 1;
+      const sol = solve6(A, Atb);
+      if (!sol) break;
+      const inc = fromRT(rodrigues([sol[0], sol[1], sol[2]]), [sol[3], sol[4], sol[5]]);
+      pose = orthonormal(mul(inc, pose));
+      if (Math.hypot(sol[0], sol[1], sol[2], sol[3], sol[4], sol[5]) < 1e-6) break;
     }
-    return { best, q };
-  };
-  for (let iter = 0; iter < (opt.iters ?? 15); iter++) {
-    const AtA = Array.from({ length: 6 }, () => new Array<number>(6).fill(0));
-    const Atb = new Array<number>(6).fill(0);
-    let sse = 0, n = 0, mx = 0, seen = 0;
-    for (const p0 of moving) {
-      if ((seen++ & 255) === 0) {
-        await new Promise((r) => setTimeout(r, 0));
-        if (stop()) return { matrix: pose, rms, max, n: used, stopped: true };
-      }
-      const p = transformPoint(pose, p0);
-      const { best, q } = nearest(p);
-      const dist = Math.sqrt(best);
-      if (dist > opt.maxDist) continue;
-      const nn = unit(q.n);
-      const pxn = cross(p, nn);
-      const row = [pxn[0], pxn[1], pxn[2], nn[0], nn[1], nn[2]];
-      const rhs = dot(nn, sub(q.p, p));
-      for (let i = 0; i < 6; i++) if (!locks[i]) {
-        Atb[i] += row[i] * rhs;
-        for (let j = 0; j < 6; j++) if (!locks[j]) AtA[i][j] += row[i] * row[j];
-      }
-      const e = Math.abs(dot(nn, sub(p, q.p)));
-      sse += e * e; mx = Math.max(mx, e); n++;
-    }
-    rms = n ? Math.sqrt(sse / n) : 0; max = mx; used = n;
-    if (n < 6) break;
-    for (let i = 0; i < 6; i++) if (locks[i]) AtA[i][i] = 1;
-    const x = solve6(AtA, Atb);
-    if (!x) break;
-    const inc = fromRT(rodrigues([x[0], x[1], x[2]]), [x[3], x[4], x[5]]);
-    pose = orthonormal(mul(inc, pose));
-    if (Math.hypot(x[0], x[1], x[2], x[3], x[4], x[5]) < 1e-7) break;
+    stageDone += stage.iters;
+    opt.onStep?.(Math.min(1, stageDone / stageWeight));
   }
   return { matrix: pose, rms, max, n: used };
+}
+
+/** Same fit as icpPointToPlane. Yields between iterations so Cancel is seen, not on every point. */
+export async function icpPointToPlaneLive(src: Vec3[], tgt: { p: Vec3; n: Vec3 }[], opt: IcpOpts, start: Mat4 | undefined, stop: () => boolean): Promise<IcpResult> {
+  const n = src.length;
+  const xyz = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { xyz[3 * i] = src[i][0]; xyz[3 * i + 1] = src[i][1]; xyz[3 * i + 2] = src[i][2]; }
+  const world = start ?? eye();
+  const got = await icpPointToPlaneRaw(xyz, null, world, tgt, opt, stop);
+  return { ...got, matrix: mul(got.matrix, world) };
 }
 
 export interface FrameEl { kind: 'plane' | 'axis' | 'point'; origin: Vec3; dir: Vec3 }

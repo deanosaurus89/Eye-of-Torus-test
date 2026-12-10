@@ -199,7 +199,57 @@ export interface NominalFaceRef { id: number; geom: CadAnalytic | null }
  * the nearest match within `edgeTol`, and otherwise the hit face’s own geometry.
  * Surfaces and curves both return a pick the confirm step can commit.
  */
+const packFace = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
+let faceIndex: { stamp: string; cell: number; bins: Map<number, number[]> } | null = null;
+function faceStamp(faces: NominalFaceRef[]): string {
+  const n = faces.length;
+  const a = faces[0], b = faces[n - 1];
+  return `${n}:${a?.id ?? 0}:${b?.id ?? 0}:${a?.geom?.edges?.length ?? 0}:${b?.geom?.edges?.length ?? 0}`;
+}
+/** Grid of edge and origin samples so a hover does not walk every face. */
+function ensureFaceIndex(faces: NominalFaceRef[]): { cell: number; bins: Map<number, number[]> } {
+  const stamp = faceStamp(faces);
+  if (faceIndex && faceIndex.stamp === stamp) return faceIndex;
+  const cell = 25;
+  const bins = new Map<number, number[]>();
+  const add = (id: number, p: Vec3) => {
+    const k = packFace(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
+    const a = bins.get(k);
+    if (!a) bins.set(k, [id]);
+    else if (a[a.length - 1] !== id) a.push(id);
+  };
+  for (const f of faces) {
+    const g = f.geom;
+    if (!g) continue;
+    add(f.id, g.origin);
+    for (const e of g.edges ?? []) {
+      if (e.mid) add(f.id, e.mid);
+      if (e.center) add(f.id, e.center);
+      if (e.a) add(f.id, e.a);
+      if (e.b) add(f.id, e.b);
+    }
+  }
+  faceIndex = { stamp, cell, bins };
+  return faceIndex;
+}
+/** Faces that own an edge or an origin near the pointer, plus the face under the pointer. */
+export function facesNear(faces: NominalFaceRef[], hitId: number, point: Vec3, tol: number): NominalFaceRef[] {
+  if (faces.length < 80) return faces;
+  const ix = ensureFaceIndex(faces);
+  const reach = Math.max(tol, 150);
+  const r = Math.max(1, Math.ceil(reach / ix.cell));
+  const hit = new Set<number>();
+  if (hitId >= 0) hit.add(hitId);
+  const x = Math.floor(point[0] / ix.cell), y = Math.floor(point[1] / ix.cell), z = Math.floor(point[2] / ix.cell);
+  for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) {
+    const bucket = ix.bins.get(packFace(x + dx, y + dy, z + dz));
+    if (bucket) for (const id of bucket) hit.add(id);
+  }
+  const near = faces.filter((f) => hit.has(f.id));
+  return near.length ? near : faces;
+}
 export function nominalAtPointer(faces: NominalFaceRef[], hitId: number, point: Vec3, want: GeomType | 'auto', edgeTol: number): { id: number; pick: NominalPick } | null {
+  if (faces.length >= 80) faces = facesNear(faces, hitId, point, edgeTol);
   const hit = faces.find((f) => f.id === hitId) ?? null;
   if (want === 'auto' || want === 'Langloch') {
     const across = slotAcross(faces, point, edgeTol < 0 ? 1e6 : edgeTol);

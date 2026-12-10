@@ -33,6 +33,7 @@ import { fitFreeform } from '../core/nurbs';
 import { creationSide, explicitSurfaceMiss, explicitSurfaceRejected, nominalOnCad, nearerTarget, samplePositions, type TessFace } from '../core/cadnominal';
 
 import { edgeWindowMm } from '../ui/cadpick';
+import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate } from '../progress';
 import type { FitMode, FeatureView, V3 } from './types';
 import { MW } from './mw';
 
@@ -86,12 +87,43 @@ MW.faceLoopsOf = function faceLoopsOf(face: { geom?: { loops?: Vec3[][] } | null
   return wiresForFace(wires, tess?.positions, tess?.indices);
 }
 
+let shellPacked: { key: number; rows: { id: number; geom: import('../cad/analytic').CadAnalytic | null; samples: Vec3[] }[] } | null = null;
+function shellKey(): number {
+  const f = cad.faces;
+  return ((f.length * 131) ^ (f[0]?.id ?? 0) ^ ((f[f.length - 1]?.id ?? 0) << 8)) | 0;
+}
 function shellSamples(f: { geom?: { loops?: Vec3[][] } | null; tess?: { positions: ArrayLike<number> }; res?: { tess: { positions: ArrayLike<number> } } | null }): Vec3[] {
   const tess = f.res?.tess ?? f.tess;
   const loops = (f.geom?.loops ?? []).flat();
   const cloud = tess?.positions ? samplePositions(tess.positions, 80) : [];
   return loops.length ? loops.concat(cloud) : cloud;
 }
+
+/** Sample every CAD face once. A large model yields so the page can paint progress and Cancel. */
+MW.prepareCadShell = async function prepareCadShell(seq?: number) {
+  const key = shellKey();
+  if (shellPacked && shellPacked.key === key) return;
+  const faces = cad.faces.filter((f) => !f.dropped);
+  const heavy = faces.length > 400;
+  if (heavy) {
+    progressBegin(tt('Nominal from CAD'));
+    progressUpdate({ label: tt('Nominal from CAD'), frac: 0, step: 0, steps: faces.length });
+    await progressPaint();
+  }
+  const rows: { id: number; geom: import('../cad/analytic').CadAnalytic | null; samples: Vec3[] }[] = [];
+  try {
+    for (let i = 0; i < faces.length; i++) {
+      if (heavy && i % 200 === 0) {
+        if (progressCancelled() || (seq != null && seq !== MW.cadHoverSeq)) return;
+        progressUpdate({ label: tt('Nominal from CAD'), frac: i / faces.length, step: i, steps: faces.length });
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      const f = faces[i];
+      rows.push({ id: f.id, geom: f.geom ?? null, samples: shellSamples(f) });
+    }
+    shellPacked = { key, rows };
+  } finally { if (heavy) progressEnd(); }
+};
 
 /** Full cylinder, cone, sphere or torus from every adjacent half, including an unsewn NURBS neighbour.
  *  A plane is already one face: import joined the same-domain patches, so a click does not walk the model again. */
@@ -100,7 +132,11 @@ MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: nu
   const own = face ? MW.faceLoopsOf(face) : undefined;
   if (!face || !nominalHighlightsFace(fit.type) || fit.type === 'Ebene') return { ids: [faceId], fit, loops: own };
   const t0 = performance.now();
-  const packed = cad.faces.filter((f) => !f.dropped).map((f) => ({ id: f.id, geom: f.geom ?? null, samples: shellSamples(f) }));
+  const key = shellKey();
+  if (!shellPacked || shellPacked.key !== key) {
+    shellPacked = { key, rows: cad.faces.filter((f) => !f.dropped).map((f) => ({ id: f.id, geom: f.geom ?? null, samples: shellSamples(f) })) };
+  }
+  const packed = shellPacked.rows;
   const ids = sameSurfaceIds(packed, faceId, fit, false, 200);
   if (performance.now() - t0 > 200) return { ids: [faceId], fit, loops: own };
   let loops: Vec3[][] = [];
@@ -122,7 +158,9 @@ MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: nu
 
 MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: V3 }) {
   clearTimeout(MW.cadHoverT); const seq = ++MW.cadHoverSeq;
-  MW.cadHoverT = window.setTimeout(() => {
+  MW.cadHoverT = window.setTimeout(() => { void (async () => {
+    if (seq !== MW.cadHoverSeq || MW.state.preview) return;
+    await MW.prepareCadShell(seq);
     if (seq !== MW.cadHoverSeq || MW.state.preview) return;
     const face = cad.faces[c.id];
     const want = (MW.state.mode as FitMode).type;
@@ -155,7 +193,7 @@ MW.scheduleCadHover = function scheduleCadHover(c: { id: number; p: V3; normal: 
     cadHighlightIds(fit && nominalHighlightsFace(fit.type) ? cadIds : []);
     const same = MW.hoverNominal?.role === next.role && MW.hoverNominal.type === next.type && MW.hoverNominal.cadId === next.cadId && !!MW.hoverNominal.fit === !!next.fit;
     MW.hoverNominal = next; MW.hoverType = next.type; if (!same) { MW.renderModeBar(); MW.renderDialog(); } MW.renderScene();
-  }, 60);
+  })(); }, 60);
 }
 
 MW.freeformNominal = function freeformNominal(positions: ArrayLike<number>, normals: ArrayLike<number>): FitResult {
@@ -168,6 +206,7 @@ MW.freeformNominal = function freeformNominal(positions: ArrayLike<number>, norm
 }
 
 MW.previewFromCad = async function previewFromCad(c: { id: number; p: V3; normal?: V3 }, touch = MW.lastNominalTouch) {
+  await MW.prepareCadShell();
   const hitFace = cad.faces[c.id];
   const want = (MW.state.mode as FitMode).type;
   const role = MW.state.opts.side;
