@@ -7,6 +7,9 @@ export const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : { version: '
 export const versionText = () => `${t('Version')} ${BUILD.version} · ${BUILD.date}`;
 /** Newest first. Keep entries short; shown after a deploy and under Help › What's new. */
 export const CHANGELOG: { version: string; date: string; items: string[] }[] = [
+  { version: '2026.0.91d', date: '2026-12-10', items: [
+    'The first best fit after a CAD model is loaded is much faster. The CAD target is built in one pass and sent to the calculation thread once.',
+  ] },
   { version: '2026.0.91c', date: '2026-12-10', items: [
     'Smart Detect builds its edge index once per CAD model, off the page thread, and a click only searches the edges next to the pointer. A face with thousands of edges is sent in small pieces, so the page does not freeze. The progress bar stays indeterminate until the search has finished, and Cancel stops it.',
     'Best fit uses the scan in its current alignment and does not apply that alignment a second time, so the residual stays as good as the pre-alignment. The CAD target is built in the calculation thread. Progress moves forward from the start.',

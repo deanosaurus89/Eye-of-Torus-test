@@ -87,8 +87,6 @@ function ensureWorld(matrix?: number[]) {
   }
   appliedPose = matrix.slice();
 }
-let cadOut = new Float32Array(0);
-let cadAt = 0;
 let origBVH: ReturnType<typeof buildBVH> | null = null;
 let eg: EdgeGraph | null = null, ebvh: ReturnType<typeof buildBVH> | null = null;
 const curveCtx = () => { if (!eg) { eg = new EdgeGraph(mesh!); ebvh = buildBVH({ positions: mesh!.positions, indices: mesh!.indices }); } return { g: eg, bvh: ebvh! }; };
@@ -141,9 +139,7 @@ export type Req =
   | { op: 'dev'; indices: Uint32Array; fit: FitResult }
   | { op: 'reex'; fit: FitResult; indices: Uint32Array; params: ReexParams; seedPts?: Vec3[]; auxPlane?: FitResult | null; matrix?: number[] }
   | { op: 'icp'; percent: number; world: number[]; maxDist: number; iters?: number; lock?: Partial<Record<'tx' | 'ty' | 'tz' | 'rx' | 'ry' | 'rz', boolean>>; target: Float32Array }
-  | { op: 'cadBegin'; want: number }
-  | { op: 'cadAdd'; positions: Float32Array; indices: Uint32Array; spans: Uint32Array; step: number }
-  | { op: 'cadEnd' }
+  | { op: 'cadSample'; positions: Float32Array; indices: Uint32Array; spans: Uint32Array; want: number }
   | { op: 'arm'; stop: Int32Array }
   | { op: 'auxLine'; tri: number; point: Vec3; maxAngleDeg: number; side: 0 | 1; plane?: FitResult; ring?: { gap: number; width: number }; fill?: FillParams | null };
 
@@ -344,24 +340,22 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: Req }>) => {
       result = { indices: brushSelect(mesh!, req.center, req.radius, req.facing) };
     } else if (req.op === 'nurbs') {
       result = doNurbs(req);
-    } else if (req.op === 'cadBegin') {
-      cadOut = new Float32Array(Math.max(64, (req.want || 12000) * 6));
-      cadAt = 0;
-      result = { ok: true };
-    } else if (req.op === 'cadAdd') {
+    } else if (req.op === 'cadSample') {
       const halt = () => !!(stopFlag && stopFlag[0]);
+      const t0 = performance.now();
+      const tris = (req.indices.length / 3) | 0;
+      const step = Math.max(1, Math.floor(tris / Math.max(req.want, 1)));
       const spans = req.spans, pos = req.positions, ix = req.indices;
+      const cap = (Math.ceil(req.want * 1.5) + (spans.length / 4) + 8) * 6;
+      const out = new Float32Array(Math.max(64, cap));
+      let at = 0;
       for (let s = 0; s + 3 < spans.length; s += 4) {
         const p0 = spans[s], pn = spans[s + 1], i0 = spans[s + 2], ni = spans[s + 3];
-        cadAt = sampleTriangles(pos.subarray(p0, p0 + pn), ix.subarray(i0, i0 + ni), req.step, cadOut, cadAt, halt);
+        at = sampleTriangles(pos.subarray(p0, p0 + pn), ix.subarray(i0, i0 + ni), step, out, at, halt);
         if (halt()) throw new Error('Cancelled');
       }
-      result = { n: (cadAt / 6) | 0 };
-    } else if (req.op === 'cadEnd') {
-      const packed = cadOut.slice(0, cadAt);
-      cadOut = new Float32Array(0);
-      cadAt = 0;
-      result = packed;
+      const packed = out.slice(0, at);
+      result = { packed, sampleMs: performance.now() - t0 };
       transfer.push(packed.buffer);
     } else if (req.op === 'icp') {
       if (!mesh) throw new Error('Load a polygon model first.');
@@ -369,14 +363,18 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: Req }>) => {
       const n = (mesh.positions.length / 3) | 0;
       // The mesh is stored in the current alignment. Applying that pose again shifts every point.
       if (req.world?.length === 16) ensureWorld(req.world);
+      const tScan = performance.now();
       const sel = strideIndices(mesh.positions, req.percent);
+      console.info(`[perf] bestfit scan sampling ${(performance.now() - tScan).toFixed(0)}`);
       const tgt: { p: Vec3; n: Vec3 }[] = [];
       const tp = req.target;
       for (let i = 0; i + 5 < tp.length; i += 6) tgt.push({ p: [tp[i], tp[i + 1], tp[i + 2]], n: [tp[i + 3], tp[i + 4], tp[i + 5]] });
+      const tIcp = performance.now();
       const fit = await icpPointToPlaneRaw(mesh.positions, sel, eye(), tgt, {
         maxDist: req.maxDist, iters: req.iters ?? 8, lock: req.lock,
         onStep: (frac) => step('Best fit', frac),
       }, () => !!(stopFlag && stopFlag[0]));
+      console.info(`[perf] bestfit ICP iterations ${(performance.now() - tIcp).toFixed(0)}`);
       if (fit.stopped || (stopFlag && stopFlag[0])) throw new Error('Cancelled');
       result = { matrix: fit.matrix, rms: fit.rms, max: fit.max, n: fit.n, used: sel ? sel.length : n, total: n };
     } else if (req.op === 'reex') {

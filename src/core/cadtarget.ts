@@ -18,6 +18,30 @@ export async function cloneTyped<T extends Float32Array | Uint32Array>(src: T, s
   return { copy, longest };
 }
 
+export interface CadFaceMesh { p: Float32Array; ix: Uint32Array }
+
+/** One buffer for every face. Indices stay local to each face; `spans` is posStart, posLen, ixStart, ixLen. */
+export function gatherCadTarget(faces: CadFaceMesh[]): { positions: Float32Array; indices: Uint32Array; spans: Uint32Array; tris: number } | null {
+  let pn = 0, inn = 0, tris = 0, n = 0;
+  for (const f of faces) {
+    if (!f.p?.length || !f.ix?.length) continue;
+    pn += f.p.length; inn += f.ix.length; tris += f.ix.length / 3; n++;
+  }
+  if (tris < 4 || !n) return null;
+  const positions = new Float32Array(pn);
+  const indices = new Uint32Array(inn);
+  const spans = new Uint32Array(n * 4);
+  let po = 0, io = 0, s = 0;
+  for (const f of faces) {
+    if (!f.p?.length || !f.ix?.length) continue;
+    positions.set(f.p, po);
+    indices.set(f.ix, io);
+    spans[s++] = po; spans[s++] = f.p.length; spans[s++] = io; spans[s++] = f.ix.length;
+    po += f.p.length; io += f.ix.length;
+  }
+  return { positions, indices, spans, tris };
+}
+
 /** Append triangle centroids and unit normals. `step` skips triangles. Returns the new write index (floats). */
 export function sampleTriangles(pos: ArrayLike<number>, ix: ArrayLike<number>, step: number, out: Float32Array, at: number, stop: () => boolean): number {
   const tris = (ix.length / 3) | 0;

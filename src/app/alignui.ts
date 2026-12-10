@@ -1,7 +1,7 @@
 // Alignment (Beta): one 4×4 moves the polygon mesh and every measured feature. The CAD model stays put.
 import { autoPrealign, eye, featureBestFit, frame321, invertRigid, kabsch, mul, transformDir, transformPoint, type FrameEl, type Mat4 } from '../core/align';
 import { voxelIndices } from '../core/subsample';
-import { cloneTyped } from '../core/cadtarget';
+import { gatherCadTarget } from '../core/cadtarget';
 import { snapToCadEdges } from '../core/cadsnap';
 import { nearestTriangleVertex } from '../core/vertsnap';
 import type { Vec3 } from '../core/linalg';
@@ -434,7 +434,7 @@ MW.runIcp = async function runIcp() {
   const m = MW.alignMode as AlignMode | null;
   if (!m) return;
   MW.jobCancel = false;
-  progressBegin(tt('Best fit'));
+  progressBegin(tt('Best fit running…'));
   await progressPaint();
   if (MW.jobCancel) { progressEnd(); MW.status(tt('Cancelled.')); return; }
   const total = MW.state.data?.vertexCount ?? 0;
@@ -454,11 +454,9 @@ MW.runIcp = async function runIcp() {
     progressUpdate({ label: label || tt('Best fit'), frac: f });
   };
   try {
-    progressUpdate({ label: tt('Best fit'), frac: 0.02, step: 1, steps: 2 });
     const packed = await cadTargetPacked(12000, stop);
     if (stop() || !packed || packed.length < 60) { if (!stop()) MW.toast(tt('Need a mesh and a CAD model.')); return; }
     maxF = Math.max(maxF, 0.22);
-    progressUpdate({ label: tt('Best fit'), frac: maxF, step: 2, steps: 2 });
     // The worker holds the scan in the current alignment. The fit is a delta from that pose.
     const target = packed.slice();
     last = await MW.engine.call({ op: 'icp', percent, world: pose(), maxDist: m.maxDist, iters: Math.min(8, Math.max(4, m.iters)), lock, target }, [target.buffer]);
@@ -469,14 +467,13 @@ MW.runIcp = async function runIcp() {
   if (!last || stop()) { MW.status(tt('Cancelled.')); return; }
   const usedN = last.used ?? last.n;
   const note = tt('Best-fit: RMS {0} mm, max {1} mm, {2} of {3} points.', last.rms.toFixed(3), last.max.toFixed(3), usedN, last.total ?? total);
+  const tApply = performance.now();
   await storeAlign(tt('Best-fit {0}', MW.nextAlign), last.matrix, 'icp', note);
+  console.info(`[perf] bestfit apply ${(performance.now() - tApply).toFixed(0)}`);
 };
 
 let cadPackedCache: { key: string; packed: Float32Array } | null = null;
-/**
- * CAD target for best fit. Triangle walks run in the calculation thread.
- * The page only copies buffers, one short slice at a time, and reuses the packed cloud for the same model.
- */
+/** CAD target for best fit. One copy, one transfer, then the worker samples. Reused for the same model. */
 async function cadTargetPacked(want: number, stop: () => boolean): Promise<Float32Array | null> {
   const faces: { p: Float32Array; ix: Uint32Array }[] = [];
   let trisAll = 0;
@@ -490,55 +487,25 @@ async function cadTargetPacked(want: number, stop: () => boolean): Promise<Float
     trisAll += ix.length / 3;
   }
   const key = `${cad.faces.length}:${cad.faces[0]?.id ?? 0}:${cad.faces[cad.faces.length - 1]?.id ?? 0}:${trisAll}:${want}`;
-  if (cadPackedCache?.key === key) return cadPackedCache.packed;
-  if (trisAll < 4) return null;
-  const step = Math.max(1, Math.floor(trisAll / Math.max(want, 1)));
-  await MW.engine.call({ op: 'cadBegin', want: Math.ceil(want * 1.5) + faces.length });
-  let posParts: Float32Array[] = [];
-  let ixParts: Uint32Array[] = [];
-  let bytes = 0;
-  const flush = async () => {
-    if (!posParts.length) return;
-    let pn = 0, inn = 0;
-    for (const p of posParts) pn += p.length;
-    for (const ix of ixParts) inn += ix.length;
-    const positions = new Float32Array(pn);
-    const indices = new Uint32Array(inn);
-    const spans = new Uint32Array(posParts.length * 4);
-    let po = 0, io = 0;
-    for (let i = 0; i < posParts.length; i++) {
-      positions.set(posParts[i], po);
-      indices.set(ixParts[i], io);
-      spans[4 * i] = po; spans[4 * i + 1] = posParts[i].length;
-      spans[4 * i + 2] = io; spans[4 * i + 3] = ixParts[i].length;
-      po += posParts[i].length; io += ixParts[i].length;
-    }
-    posParts = []; ixParts = []; bytes = 0;
-    await MW.engine.call({ op: 'cadAdd', positions, indices, spans, step }, [positions.buffer, indices.buffer, spans.buffer]);
-  };
-  const sendAlone = async (p: Float32Array, ix: Uint32Array) => {
-    const spans = new Uint32Array([0, p.length, 0, ix.length]);
-    await MW.engine.call({ op: 'cadAdd', positions: p, indices: ix, spans, step }, [p.buffer, ix.buffer, spans.buffer]);
-  };
-  for (let i = 0; i < faces.length; i++) {
-    if (stop()) throw new Error('Cancelled');
-    const copiedP = await cloneTyped(faces[i].p, stop);
-    const copiedI = await cloneTyped(faces[i].ix, stop);
-    progressUpdate({ label: tt('Best fit'), frac: 0.02 + 0.18 * ((i + 1) / faces.length), step: 1, steps: 2 });
-    const faceBytes = copiedP.copy.byteLength + copiedI.copy.byteLength;
-    if (faceBytes > 1_500_000) {
-      await flush();
-      await sendAlone(copiedP.copy, copiedI.copy);
-      continue;
-    }
-    posParts.push(copiedP.copy);
-    ixParts.push(copiedI.copy);
-    bytes += faceBytes;
-    if (bytes > 1_500_000) await flush();
+  if (cadPackedCache?.key === key) {
+    console.info('[perf] bestfit target build 0');
+    console.info('[perf] bestfit transfer 0');
+    return cadPackedCache.packed;
   }
-  await flush();
-  if (stop()) throw new Error('Cancelled');
-  const packed = await MW.engine.call<Float32Array>({ op: 'cadEnd' });
+  if (trisAll < 4 || stop()) return null;
+  const tGather = performance.now();
+  const mesh = gatherCadTarget(faces);
+  const gatherMs = performance.now() - tGather;
+  if (!mesh || stop()) return null;
+  const tSend = performance.now();
+  const res = await MW.engine.call<{ packed: Float32Array; sampleMs: number }>({
+    op: 'cadSample', positions: mesh.positions, indices: mesh.indices, spans: mesh.spans, want,
+  }, [mesh.positions.buffer, mesh.indices.buffer, mesh.spans.buffer]);
+  const roundMs = performance.now() - tSend;
+  const sampleMs = res?.sampleMs ?? 0;
+  console.info(`[perf] bestfit target build ${(gatherMs + sampleMs).toFixed(0)}`);
+  console.info(`[perf] bestfit transfer ${Math.max(0, roundMs - sampleMs).toFixed(0)}`);
+  const packed = res?.packed;
   if (!packed || packed.length < 60) return null;
   cadPackedCache = { key, packed };
   return packed;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clearNominalIndex, facesNear, nominalAtPointer, nominalFromCad, nominalGridBuilds, refitMeasuredCurve, type NominalFaceRef } from '../src/core/cadnominal';
 import { nominalPayloads } from '../src/nominalbus';
-import { cloneTyped, sampleTriangles } from '../src/core/cadtarget';
+import { cloneTyped, gatherCadTarget, sampleTriangles } from '../src/core/cadtarget';
 import { fitOnAssignedPlane } from '../src/core/aux';
 import { reextract } from '../src/core/reextract';
 import { eye, icpPointToPlaneRaw } from '../src/core/align';
@@ -317,4 +317,35 @@ describe('2026.0.91b best fit', () => {
     expect(at / 6).toBeGreaterThan(1000);
     expect(at / 6).toBeLessThanOrEqual(12008);
   }, 30000);
+
+  it('gathers every CAD face in one pass and samples the same points', () => {
+    const faces: { p: Float32Array; ix: Uint32Array }[] = [];
+    for (let i = 0; i < 3702; i++) {
+      const z = i * 0.01;
+      faces.push({
+        p: new Float32Array([0, 0, z, 1, 0, z, 0, 1, z, 1, 1, z]),
+        ix: new Uint32Array([0, 1, 2, 0, 2, 3]),
+      });
+    }
+    const t0 = performance.now();
+    const mesh = gatherCadTarget(faces);
+    const gatherMs = performance.now() - t0;
+    expect(mesh).toBeTruthy();
+    const step = Math.max(1, Math.floor(mesh!.tris / 12000));
+    const bulk = new Float32Array(20000 * 6);
+    let at = 0;
+    const t1 = performance.now();
+    for (let s = 0; s + 3 < mesh!.spans.length; s += 4) {
+      const p0 = mesh!.spans[s], pn = mesh!.spans[s + 1], i0 = mesh!.spans[s + 2], ni = mesh!.spans[s + 3];
+      at = sampleTriangles(mesh!.positions.subarray(p0, p0 + pn), mesh!.indices.subarray(i0, i0 + ni), step, bulk, at, () => false);
+    }
+    const sampleMs = performance.now() - t1;
+    const each = new Float32Array(20000 * 6);
+    let at2 = 0;
+    for (const f of faces) at2 = sampleTriangles(f.p, f.ix, step, each, at2, () => false);
+    expect(at).toBe(at2);
+    expect(Array.from(bulk.subarray(0, at))).toEqual(Array.from(each.subarray(0, at2)));
+    console.log(`[perf] bestfit target build ${(gatherMs + sampleMs).toFixed(0)} (gather ${gatherMs.toFixed(1)}, sample ${sampleMs.toFixed(1)}, ${faces.length} faces)`);
+    expect(gatherMs + sampleMs).toBeLessThan(500);
+  });
 });
