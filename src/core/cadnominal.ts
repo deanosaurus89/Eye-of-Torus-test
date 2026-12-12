@@ -52,8 +52,21 @@ function semicircle(e: CadCurve): boolean {
 
 /** Stadium from two equal arcs and two parallel straight edges of one face (a slot contour). */
 export function detectSlot(edges: CadCurve[]): SlotGeom | null {
-  const lines = edges.filter((e) => e.kind === 'line' && e.a && e.b);
-  const arcs = edges.filter((e) => e.kind === 'circle' && e.center && e.normal && e.radius != null);
+  if (edges.length < 4) return null;
+  let nArc = 0, nLine = 0;
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (e.kind === 'circle' && e.center && e.normal && e.radius != null) nArc++;
+    else if (e.kind === 'line' && e.a && e.b) nLine++;
+  }
+  if (nArc < 2 || nLine < 2) return null;
+  const lines: CadCurve[] = [];
+  const arcs: CadCurve[] = [];
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (e.kind === 'line' && e.a && e.b) lines.push(e);
+    else if (e.kind === 'circle' && e.center && e.normal && e.radius != null) arcs.push(e);
+  }
   for (let i = 0; i < arcs.length; i++) for (let j = i + 1; j < arcs.length; j++) {
     const A = arcs[i], B = arcs[j];
     const r = (A.radius! + B.radius!) / 2;
@@ -66,8 +79,14 @@ export function detectSlot(edges: CadCurve[]): SlotGeom | null {
     if (sep < Math.max(0.5, 0.25 * r)) continue;
     if (!semicircle(A) || !semicircle(B)) continue;
     const dir = unit(sub(d, scale(n, dot(d, n))));
-    const parallel = lines.filter((L) => Math.abs(Math.abs(dot(unit(sub(L.b!, L.a!)), dir)) - 1) < 0.08);
-    if (parallel.length < 2) continue;
+    let parallelCount = 0;
+    for (let k = 0; k < lines.length; k++) {
+      const L = lines[k];
+      if (Math.abs(Math.abs(dot(unit(sub(L.b!, L.a!)), dir)) - 1) < 0.08) {
+        if (++parallelCount >= 2) break;
+      }
+    }
+    if (parallelCount < 2) continue;
     return { center: add(A.center!, scale(dir, sep / 2)), normal: n, direction: canonical(dir), radius: r, width: 2 * r, length: sep + 2 * r };
   }
   return null;
@@ -106,7 +125,7 @@ function edgeTips(e: CadCurve): Vec3[] {
   return e.mid ? [e.mid] : e.center ? [e.center] : [];
 }
 const packCell = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
-type EdgeGrid = { recs: { id: number; e: CadCurve; tips: Vec3[] }[]; near: (p: Vec3, rad: number) => Set<number> };
+type EdgeGrid = { recs: { id: number; e: CadCurve; tips: Vec3[] }[]; hasCircles: boolean; near: (p: Vec3, rad: number) => Set<number> };
 let edgeCache: { stamp: string; grid: EdgeGrid } | null = null;
 let nominalStop: () => boolean = () => false;
 let gridBuilds = 0;
@@ -126,10 +145,11 @@ function edgeGrid(faces: NominalFaceRef[]): EdgeGrid | null {
     if (!a) bins.set(k, [idx]);
     else if (a[a.length - 1] !== idx) a.push(idx);
   };
-  let seen = 0;
+  let seen = 0, circleCount = 0;
   for (const f of faces) for (const e of f.geom?.edges ?? []) {
     if ((++seen & 2047) === 0 && nominalStop()) return null;
     if (e.kind !== 'line' && e.kind !== 'circle') continue;
+    if (e.kind === 'circle') circleCount++;
     const tips = edgeTips(e);
     const idx = recs.length;
     recs.push({ id: f.id, e, tips });
@@ -143,13 +163,13 @@ function edgeGrid(faces: NominalFaceRef[]): EdgeGrid | null {
     const hit = new Set<number>();
     for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) {
       const b = bins.get(packCell(ix + dx, iy + dy, iz + dz));
-      if (b) for (const i of b) hit.add(i);
+      if (b) for (let k = 0; k < b.length; k++) hit.add(b[k]);
     }
     return hit;
   };
-  return { recs, near };
+  return { recs, hasCircles: circleCount >= 2, near };
 }
-const EMPTY_EDGES: EdgeGrid = { recs: [], near: () => new Set() };
+const EMPTY_EDGES: EdgeGrid = { recs: [], hasCircles: false, near: () => new Set() };
 function cachedEdges(faces: NominalFaceRef[]): EdgeGrid {
   const stamp = faceStamp(faces);
   if (edgeCache?.stamp === stamp) return edgeCache.grid;
@@ -165,7 +185,7 @@ export function indexNominalFaces(faces: NominalFaceRef[]) {
 }
 export function slotAcross(faces: NominalFaceRef[], point: Vec3, edgeTol: number): { id: number; pick: NominalPick } | null {
   const g = cachedEdges(faces);
-  if (g.recs.length < 4) return null;
+  if (g.recs.length < 4 || !g.hasCircles) return null;
   const seedTol = Math.max(edgeTol, 1.2);
   let seed = -1, bd = Infinity, seen = 0;
   for (const i of g.near(point, seedTol + 4)) {
@@ -264,50 +284,57 @@ export interface NominalFaceRef { id: number; geom: CadAnalytic | null }
  * Surfaces and curves both return a pick the confirm step can commit.
  */
 const packFace = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
-let faceIndex: { stamp: string; cell: number; bins: Map<number, number[]> } | null = null;
+let faceIndex: { stamp: string; cell: number; bins: Map<number, number[]>; byId: Map<number, NominalFaceRef> } | null = null;
 function faceStamp(faces: NominalFaceRef[]): string {
   const n = faces.length;
   const a = faces[0], b = faces[n - 1];
   return `${n}:${a?.id ?? 0}:${b?.id ?? 0}:${a?.geom?.edges?.length ?? 0}:${b?.geom?.edges?.length ?? 0}`;
 }
 /** Grid of edge and origin samples so a hover does not walk every face. */
-function ensureFaceIndex(faces: NominalFaceRef[]): { cell: number; bins: Map<number, number[]> } {
+function ensureFaceIndex(faces: NominalFaceRef[]): { cell: number; bins: Map<number, number[]>; byId: Map<number, NominalFaceRef> } {
   const stamp = faceStamp(faces);
   if (faceIndex && faceIndex.stamp === stamp) return faceIndex;
   const cell = 8;
   const bins = new Map<number, number[]>();
+  const byId = new Map<number, NominalFaceRef>();
   const add = (id: number, p: Vec3) => {
     const k = packFace(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
     const a = bins.get(k);
     if (!a) bins.set(k, [id]);
     else if (a[a.length - 1] !== id) a.push(id);
   };
-  for (const f of faces) {
+  for (let i = 0; i < faces.length; i++) {
+    const f = faces[i];
+    if (!byId.has(f.id)) byId.set(f.id, f);
     const g = f.geom;
     if (g) add(f.id, g.origin);
   }
-  faceIndex = { stamp, cell, bins };
+  faceIndex = { stamp, cell, bins, byId };
   return faceIndex;
 }
 /** Faces that own an edge or an origin near the pointer, plus the face under the pointer.
  *  The window is the picked face's own size, not a fixed 150 mm (that covers a 140 mm part entirely). */
 export function facesNear(faces: NominalFaceRef[], hitId: number, point: Vec3, tol: number): NominalFaceRef[] {
   if (faces.length < 80) return faces;
-  const hitFace = faces.find((f) => f.id === hitId) ?? null;
+  const ix = ensureFaceIndex(faces);
+  const hitFace = ix.byId.get(hitId) ?? null;
   // Local to the click. A long cylinder's own diagonal is the whole part and must not be the window.
   const reach = Math.max(Math.abs(tol) * 2, 12);
-  const ix = ensureFaceIndex(faces);
   const r = Math.max(1, Math.ceil(reach / ix.cell));
   const hit = new Set<number>();
   if (hitId >= 0) hit.add(hitId);
   const x = Math.floor(point[0] / ix.cell), y = Math.floor(point[1] / ix.cell), z = Math.floor(point[2] / ix.cell);
   for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) {
     const bucket = ix.bins.get(packFace(x + dx, y + dy, z + dz));
-    if (bucket) for (const id of bucket) hit.add(id);
+    if (bucket) for (let k = 0; k < bucket.length; k++) hit.add(bucket[k]);
   }
   const edges = cachedEdges(faces);
   for (const i of edges.near(point, reach)) hit.add(edges.recs[i].id);
-  const near = faces.filter((f) => hit.has(f.id));
+  const near: NominalFaceRef[] = [];
+  for (const id of hit) {
+    const f = ix.byId.get(id);
+    if (f) near.push(f);
+  }
   if (near.length) return near;
   return hitFace ? [hitFace] : [];
 }
@@ -327,12 +354,39 @@ function geomForPick(face: NominalFaceRef, point: Vec3, edgeTol: number, want: G
   }
   return { ...g0, edges };
 }
+function nearestCurveAuto(face: CadAnalytic, point: Vec3, edgeTol: number): { pick: NominalPick; d: number } | null {
+  if (face.type === 'Kugel' || face.type === 'Torus' || !face.edges.length) return null;
+  let bestC: CadCurve | null = null, bestCD = Infinity;
+  let bestL: CadCurve | null = null, bestLD = Infinity;
+  let nCircle = 0, nLine = 0;
+  for (let i = 0; i < face.edges.length; i++) {
+    const e = face.edges[i];
+    if (e.kind === 'circle' && e.center && e.normal && e.radius != null) {
+      nCircle++;
+      const d = distCircle(point, e.center, e.normal, e.radius);
+      if (d < bestCD) { bestCD = d; bestC = e; }
+    } else if (e.kind === 'line' && e.a && e.b) {
+      nLine++;
+      const d = distSeg(point, e.a, e.b);
+      if (d < bestLD) { bestLD = d; bestL = e; }
+    }
+  }
+  const slot = nCircle >= 2 && nLine >= 2 ? detectSlot(face.edges) : null;
+  const slotD = slot ? slotDist(point, slot) : Infinity;
+  const dMin = Math.min(bestCD, bestLD, slotD);
+  if (!(dMin <= edgeTol)) return null;
+  if (slot && slotD <= edgeTol && slotD <= bestCD + 0.5 && slotD <= bestLD + 0.5) return { pick: slotFit(slot), d: dMin };
+  if (bestC && bestCD <= edgeTol && bestCD <= bestLD + 1e-6) return { pick: circleFit(bestC), d: dMin };
+  if (bestL && bestLD <= edgeTol) return { pick: lineFit(bestL), d: dMin };
+  return null;
+}
+
 export function nominalAtPointer(faces: NominalFaceRef[], hitId: number, point: Vec3, want: GeomType | 'auto', edgeTol: number): { id: number; pick: NominalPick } | null {
   const all = faces;
   if (all.length >= 80) indexNominalFaces(all);
   if (nominalStop()) return null;
-  if (faces.length >= 80) faces = facesNear(faces, hitId, point, edgeTol);
-  const hit = faces.find((f) => f.id === hitId) ?? all.find((f) => f.id === hitId) ?? null;
+  const nearFaces = faces.length >= 80 ? facesNear(faces, hitId, point, edgeTol) : faces;
+  const hit = (faceIndex?.byId.get(hitId) ?? nearFaces.find((f) => f.id === hitId) ?? all.find((f) => f.id === hitId)) ?? null;
   const hitGeom = hit ? geomForPick(hit, point, edgeTol, want) : null;
   if (want === 'auto' || want === 'Langloch') {
     const across = slotAcross(all, point, edgeTol < 0 ? 1e6 : edgeTol);
@@ -342,22 +396,22 @@ export function nominalAtPointer(faces: NominalFaceRef[], hitId: number, point: 
     const direct = hitGeom ? nominalFromCad(hitGeom, point, 'auto', edgeTol) : null;
     if (direct && isCurveGeom(direct.fit.type)) return { id: hitId, pick: direct };
     let best: { id: number; pick: NominalPick; d: number } | null = null;
-    for (const f of faces) {
+    for (let i = 0; i < nearFaces.length; i++) {
+      const f = nearFaces[i];
+      if (f.id === hitId) continue;
       const geom = geomForPick(f, point, edgeTol, want);
       if (!geom) continue;
-      const prox = curveProximity(geom, point);
-      const d = Math.min(prox.circle, prox.line, prox.slot);
-      if (!(d <= edgeTol)) continue;
-      const n = nominalFromCad(geom, point, 'auto', edgeTol);
-      if (!n || !isCurveGeom(n.fit.type)) continue;
-      if (!best || d < best.d) best = { id: f.id, pick: n, d };
+      const got = nearestCurveAuto(geom, point, edgeTol);
+      if (!got) continue;
+      if (!best || got.d < best.d) best = { id: f.id, pick: got.pick, d: got.d };
     }
     if (best) return { id: best.id, pick: best.pick };
     return direct && hit ? { id: hit.id, pick: direct } : null;
   }
   if (CURVE_WANT.has(want)) {
     let best: { id: number; pick: NominalPick; d: number } | null = null;
-    for (const f of faces) {
+    for (let i = 0; i < nearFaces.length; i++) {
+      const f = nearFaces[i];
       const geom = geomForPick(f, point, edgeTol, want);
       if (!geom) continue;
       const n = nominalFromCad(geom, point, want, edgeTol);

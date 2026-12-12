@@ -182,10 +182,11 @@ export function wireOversized(loop: Vec3[], meshPos: ArrayLike<number>): boolean
 export function wiresForFace(wires: Vec3[][] | null | undefined, meshPos?: ArrayLike<number> | null, meshIdx?: ArrayLike<number> | null): Vec3[][] {
   const clean = trimLoops(wires);
   if (!meshPos || !meshIdx || meshIdx.length < 3 || meshPos.length < 9) return clean;
+  if (clean.length) {
+    const kept = clean.filter((L) => !wireOversized(L, meshPos));
+    if (kept.length) return kept;
+  }
   const mesh = loopsFromMesh(meshPos, meshIdx).filter((L) => L.length >= 3);
-  if (!clean.length) return mesh;
-  const kept = clean.filter((L) => !wireOversized(L, meshPos));
-  if (kept.length) return kept;
   return mesh.length ? mesh : clean;
 }
 

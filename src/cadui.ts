@@ -14,6 +14,8 @@ import { resolveTess, type TessTol } from './cad/tesspolicy';
 import { assignMwApp } from './app/appapi';
 import { nurbsToAnalytic } from './core/cadnominal';
 import { edgeSegments } from './core/cadedge';
+import { MeshBVH } from 'three-mesh-bvh';
+import { loadNominalModel, resetNominalModel } from './nominalbus';
 const OFFLINE_CAD_NOTE = 'CAD import (OpenCascade) is temporarily unavailable in this offline test version. It will return in the regular web version.';
 
 class CadEngine {
@@ -77,6 +79,65 @@ function recogniseNurbs(f: { type: string; detail: string; geom?: CadAnalytic | 
 }
 const ray = new THREE.Raycaster();
 let activeClip: THREE.Plane[] = [];
+/** Single merged BVH-accelerated picking mesh over all CAD faces (O(log T) instead of O(F) raycasts). */
+let pickMesh: THREE.Mesh | null = null;
+let pickTriToFace: Int32Array | null = null;
+let pickDirty = true;
+
+function invalidateCadPick() {
+  pickDirty = true;
+  if (pickMesh) {
+    pickMesh.geometry.dispose();
+    (pickMesh.material as THREE.Material).dispose();
+    pickMesh = null;
+  }
+  pickTriToFace = null;
+}
+
+function ensureCadPickMesh(): THREE.Mesh | null {
+  if (!pickDirty && pickMesh) return pickMesh;
+  invalidateCadPick();
+  pickDirty = false;
+  let totalPos = 0, totalIdx = 0;
+  for (let i = 0; i < cad.faces.length; i++) {
+    const f = cad.faces[i];
+    if (!f || f.dropped) continue;
+    const tess = f.res ? f.res.tess : f.tess;
+    if (!tess?.positions?.length || !tess?.indices?.length) continue;
+    totalPos += tess.positions.length;
+    totalIdx += tess.indices.length;
+  }
+  if (!totalIdx) return null;
+  const positions = new Float32Array(totalPos);
+  const indices = new Uint32Array(totalIdx);
+  const triToFace = new Int32Array((totalIdx / 3) | 0);
+  let po = 0, io = 0, base = 0, ti = 0;
+  for (let i = 0; i < cad.faces.length; i++) {
+    const f = cad.faces[i];
+    if (!f || f.dropped) continue;
+    const tess = f.res ? f.res.tess : f.tess;
+    if (!tess?.positions?.length || !tess?.indices?.length) continue;
+    const p = tess.positions, ix = tess.indices;
+    positions.set(p, po);
+    for (let k = 0; k < ix.length; k++) indices[io + k] = base + ix[k];
+    const nt = (ix.length / 3) | 0;
+    triToFace.fill(f.id, ti, ti + nt);
+    po += p.length;
+    io += ix.length;
+    base += (p.length / 3) | 0;
+    ti += nt;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  g.setIndex(new THREE.BufferAttribute(indices, 1));
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+  (g as THREE.BufferGeometry & { boundsTree?: MeshBVH }).boundsTree = new MeshBVH(g, { indirect: true });
+  pickMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  pickMesh.updateMatrixWorld(true);
+  pickTriToFace = triToFace;
+  return pickMesh;
+}
 function clipMat(mat: THREE.Material | THREE.Material[] | undefined) {
   const list = Array.isArray(mat) ? mat : mat ? [mat] : [];
   for (const m of list) m.clippingPlanes = activeClip;
@@ -127,10 +188,17 @@ export function cadHighlight(id: number) { cadHighlightIds(id < 0 ? [] : [id]); 
 /** Highlight every face of one shell, not only the face under the pointer. */
 export function cadHighlightIds(ids: number[]) {
   const next = ids.filter((id) => id >= 0);
-  if (next.join(',') === cad.hoverIds.join(',')) return;
+  if (next.length === cad.hoverIds.length && next.every((v, i) => v === cad.hoverIds[i])) return;
+  const prev = cad.hoverIds;
   cad.hoverIds = next;
   cad.hover = next[0] ?? -1;
-  cadPaint();
+  // Repaint only the faces whose hover state changed (O(1) instead of O(3700)).
+  if (prev.length + next.length <= 64) {
+    const dirty = new Set<number>([...prev, ...next]);
+    for (const id of dirty) paintOneFace(id);
+  } else {
+    cadPaint();
+  }
 }
 /** Remove every CAD face, trim and the worker shape. Used by New project. */
 /** Hide one CAD face and drop it from the reference tree. The stored nominals keep their geometry. */
@@ -149,6 +217,8 @@ export function cadCenter(): V3 | null {
   return [c[0] / fs.length, c[1] / fs.length, c[2] / fs.length];
 }
 export function cadClear() {
+  invalidateCadPick();
+  resetNominalModel();
   for (const m of meshes) if (m) { group.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose?.(); }
   for (const g of ghosts) if (g) { group.remove(g); g.geometry.dispose(); (g.material as THREE.Material).dispose?.(); }
   meshes = []; ghosts = [];
@@ -167,26 +237,32 @@ function paintCadMat(mat: THREE.MeshStandardMaterial, opacity: number) {
   mat.side = side;
   mat.needsUpdate = true;
 }
+function paintOneFace(id: number) {
+  const f = cad.faces[id];
+  const m = meshes[id];
+  if (!f || !m) return;
+  const mat = m.material as THREE.MeshStandardMaterial;
+  m.visible = f.visible;
+  const sel = cad.sel.has(f.id);
+  const hov = cad.hover === f.id || cad.hoverIds.includes(f.id);
+  const edge = m.children.find((c) => c.userData.cadEdge) as THREE.LineSegments | undefined;
+  if (hov && !sel) {
+    mat.color.setHex(SURFACE_HIGHLIGHT.color);
+    mat.emissive.setHex(SURFACE_HIGHLIGHT.emissive);
+    mat.emissiveIntensity = 0.95;
+    paintCadMat(mat, Math.max(cadOpacity, SURFACE_HIGHLIGHT.opacity));
+  } else {
+    mat.color.setHex(sel ? 0xffb300 : CAD_COLOR);
+    mat.emissive.setHex(sel ? 0x3a2600 : 0);
+    mat.emissiveIntensity = 1;
+    paintCadMat(mat, cadOpacity);
+  }
+  if (edge) (edge.material as THREE.LineBasicMaterial).color.setHex(hov ? 0x7c2d12 : CAD_EDGE);
+  const g = ghosts[f.id]; if (g) g.visible = f.visible && cad.showRemoved;
+}
 /** Farben/Sichtbarkeit aktualisieren (Typfarbe, Hover, Auswahl, Beschnitt-Rest rot). */
 export function cadPaint() {
-  for (const f of cad.faces) {
-    const m = meshes[f.id]; if (!m) continue; const mat = m.material as THREE.MeshStandardMaterial;
-    m.visible = f.visible; const sel = cad.sel.has(f.id), hov = cad.hoverIds.includes(f.id) || cad.hover === f.id;
-    const edge = m.children.find((c) => c.userData.cadEdge) as THREE.LineSegments | undefined;
-    if (hov && !sel) {
-      mat.color.setHex(SURFACE_HIGHLIGHT.color);
-      mat.emissive.setHex(SURFACE_HIGHLIGHT.emissive);
-      mat.emissiveIntensity = 0.95;
-      paintCadMat(mat, Math.max(cadOpacity, SURFACE_HIGHLIGHT.opacity));
-    } else {
-      mat.color.setHex(sel ? 0xffb300 : CAD_COLOR);
-      mat.emissive.setHex(sel ? 0x3a2600 : 0);
-      mat.emissiveIntensity = 1;
-      paintCadMat(mat, cadOpacity);
-    }
-    if (edge) (edge.material as THREE.LineBasicMaterial).color.setHex(hov ? 0x7c2d12 : CAD_EDGE);
-    const g = ghosts[f.id]; if (g) g.visible = f.visible && cad.showRemoved;
-  }
+  for (const f of cad.faces) paintOneFace(f.id);
 }
 let snapFirst = false;
 /** Screen distance (px) from (x,y) to the first polyline vertex is below 14 → snap/close. */
@@ -212,7 +288,25 @@ function outline(kind: 'circle' | 'rect', a: V3, b: V3): V3[] {
 }
 function setRay(x: number, y: number) { const r = X.viewer.renderer.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), X.viewer.camera); }
 function rayHit(x: number, y: number): { id: number; p: V3; dist: number; normal: V3 } | null {
-  setRay(x, y); const hits = ray.intersectObjects(meshes.filter((m) => m && m.visible), false);
+  setRay(x, y);
+  const pm = ensureCadPickMesh();
+  if (pm && pickTriToFace) {
+    const hits = ray.intersectObject(pm, false);
+    for (let i = 0; i < hits.length; i++) {
+      const h = hits[i];
+      if (h.faceIndex == null) continue;
+      const fid = pickTriToFace[h.faceIndex];
+      const f = cad.faces[fid];
+      if (!f || !f.visible || f.dropped) continue;
+      if (X.viewer.pointClipped(h.point.x, h.point.y, h.point.z)) continue;
+      const n = h.face?.normal;
+      let normal: V3 = n ? [n.x, n.y, n.z] : [0, 0, 1];
+      if (n && ray.ray.direction.dot(n) > 0) normal = [-normal[0], -normal[1], -normal[2]];
+      return { id: fid, p: h.point.toArray() as V3, dist: h.distance, normal };
+    }
+    return null;
+  }
+  const hits = ray.intersectObjects(meshes.filter((m) => m && m.visible), false);
   const h = hits.find((q) => !X.viewer.pointClipped(q.point.x, q.point.y, q.point.z));
   if (!h) return null;
   const n = h.face?.normal;
@@ -237,6 +331,7 @@ async function apply() {
   try {
     const t0 = performance.now(); const r = await eng.call<any>({ op: 'apply', ops: cad.ops }, (t) => X.status(t));
     for (const c of r.changed) { const f = cad.faces[c.id]; f.res = c.reset ? null : { tess: c.tess, area: c.area, pieces: c.pieces }; buildFace(f); }
+    invalidateCadPick();
     cad.errors = r.errors; const bad = r.errors.filter(Boolean).length;
     X.status(`Trim computed (${r.changed.length} faces, ${((performance.now() - t0) / 1000).toFixed(1)} s)${bad ? ` – ${bad} operation(s) failed` : ''}`);
     if (bad) X.toast('⚠ ' + r.errors.filter(Boolean).join(' · '));
@@ -259,6 +354,7 @@ export async function cadRetess(tol: TessTol) {
   try {
     const r = await eng.call<any>({ op: 'retess', tol }, (t) => X.status(t));
     cad.faces.forEach((f, i) => { const m = r.meshes?.[i]; if (m) { f.tess = m; buildFace(f); } });
+    invalidateCadPick();
     cadPaint(); X.status(`Display mesh updated (${tol.relative ? 'relative' : tol.linear.toFixed(2) + ' mm'}, angle ${(tol.angular * 180 / Math.PI).toFixed(0)}°).`);
   } catch (e: any) { X.toast('Tessellation failed: ' + e.message); }
   cad.busy = false; X.renderDialog();
@@ -283,7 +379,15 @@ export async function cadOpen(file: File) {
       if (i % 30 === 0) { progressUpdate({ label: 'Building faces', frac: i / cad.faces.length, step: i + 1, steps: cad.faces.length }); await progressPaint(); }
     }
     const buildMs = performance.now() - tBuild;
+    invalidateCadPick();
     cad.name = file.name;
+    // Pre-warm the nominal worker edge index in the background so the first Auto hover/click is instant.
+    if (cad.faces.length > 40 && typeof Worker !== 'undefined') {
+      const nKey = `${cad.faces.length}:${cad.faces[0]?.id ?? 0}:${cad.faces[cad.faces.length - 1]?.id ?? 0}`;
+      window.setTimeout(() => {
+        if (cad.faces.length > 40) void loadNominalModel(cad.faces.map((f) => ({ id: f.id, geom: f.geom ?? null })), nKey).catch(() => {});
+      }, 50);
+    }
     const tRender = performance.now();
     cadPaint();
     const renderMs = performance.now() - tRender;
@@ -461,7 +565,7 @@ export function initCad(ctx: CadCtx) {
   canvas.addEventListener('pointermove', (e) => {
     if (!cadActive() || e.pointerType !== 'mouse' || e.buttons) return;
     if (cad.tool && cad.tool !== 'offset' && cad.tool !== 'export' && cad.draft.length && cutStage === 'draw') { const sn = nearFirst(e.clientX, e.clientY); if (sn !== snapFirst) { snapFirst = sn; X.viewer.renderer.domElement.style.cursor = sn ? 'pointer' : ''; } drawOverlay(sn ? cad.draft[0] : worldAt(e.clientX, e.clientY)); }
-    const h = pickFace(e.clientX, e.clientY); const id = h?.id ?? -1; if (id !== cad.hover) { cad.hover = id; cadPaint(); canvas.style.cursor = id >= 0 ? 'pointer' : ''; }
+    const h = pickFace(e.clientX, e.clientY); const id = h?.id ?? -1; if (id !== cad.hover) { const prev = cad.hover; cad.hover = id; if (prev >= 0) paintOneFace(prev); if (id >= 0) paintOneFace(id); canvas.style.cursor = id >= 0 ? 'pointer' : ''; }
   });
   window.addEventListener('pointerup', (e) => {
     if (!down || !cadActive()) { down = null; return; }

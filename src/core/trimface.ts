@@ -5,10 +5,51 @@ import { signedDistance } from './fit';
 import { basis, dot, scale, sub, unit, type Vec3 } from './linalg';
 
 type Poly = [number, number][];
+export interface FlatPoly { xs: Float64Array; ys: Float64Array; x0: number; y0: number; x1: number; y1: number }
 export type FaceTrim =
   | { kind: 'none' }
-  | { kind: 'plane'; n: Vec3; c: Vec3; u: Vec3; v: Vec3; polys: Poly[] }
+  | { kind: 'plane'; n: Vec3; c: Vec3; u: Vec3; v: Vec3; polys: Poly[]; flatPolys?: FlatPoly[] }
   | { kind: 'round'; fit: FitResult; a: Vec3; c: Vec3; u: Vec3; v: Vec3; t0: number; t1: number; full: boolean; gap0: number; gap: number };
+
+function buildFlatPoly(P: Poly): FlatPoly {
+  const n = P.length;
+  const xs = new Float64Array(n);
+  const ys = new Float64Array(n);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = P[i][0], y = P[i][1];
+    xs[i] = x; ys[i] = y;
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return { xs, ys, x0, y0, x1, y1 };
+}
+
+function inPolyFlat(x: number, y: number, xs: Float64Array, ys: Float64Array): boolean {
+  const n = xs.length;
+  let c = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const yi = ys[i], yj = ys[j];
+    if ((yi > y) !== (yj > y) && x < ((xs[j] - xs[i]) * (y - yi)) / (yj - yi) + xs[i]) c = !c;
+  }
+  return c;
+}
+
+function distPolySqFlat(x: number, y: number, xs: Float64Array, ys: Float64Array): number {
+  const n = xs.length;
+  let best = Infinity;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = xs[i], yi = ys[i];
+    const dx = xs[j] - xi, dy = ys[j] - yi;
+    const L2 = dx * dx + dy * dy || 1;
+    let t = ((x - xi) * dx + (y - yi) * dy) / L2;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    const ex = x - (xi + t * dx), ey = y - (yi + t * dy);
+    const d2 = ex * ex + ey * ey;
+    if (d2 < best) best = d2;
+  }
+  return best;
+}
 
 function inPoly(x: number, y: number, P: Poly): boolean {
   let c = false;
@@ -65,7 +106,8 @@ export function prepareFaceTrim(fit: FitResult, loops: Vec3[][] | undefined): Fa
       const w = sub(q, c);
       return [dot(w, u), dot(w, v)] as [number, number];
     }));
-    return { kind: 'plane', n, c, u, v, polys };
+    const flatPolys = polys.map(buildFlatPoly);
+    return { kind: 'plane', n, c, u, v, polys, flatPolys };
   }
   if (fit.type === 'Zylinder' || fit.type === 'Kegel') {
     let t0 = Infinity, t1 = -Infinity;
@@ -153,27 +195,55 @@ export function preparePlaneMesh(fit: FitResult, pos?: ArrayLike<number> | null,
   return { n, c, u, v, h, x0, y0, M, W, H: Hg, cells, span: Math.hypot(x1 - x0, y1 - y0) };
 }
 
-/** The point lies within maxDist of the face mesh, in the plane and across it. */
-export function inPlaneMesh(g: PlaneMesh, p: Vec3, maxDist: number): boolean {
-  const w = sub(p, g.c);
-  if (Math.abs(dot(w, g.n)) > maxDist) return false;
-  const i = Math.floor((dot(w, g.u) - g.x0) / g.h) + g.M;
-  const j = Math.floor((dot(w, g.v) - g.y0) / g.h) + g.M;
+/** Allocation-free check for (px, py, pz) against a PlaneMesh. */
+export function inPlaneMeshXYZ(g: PlaneMesh, px: number, py: number, pz: number, maxDist: number): boolean {
+  const wx = px - g.c[0], wy = py - g.c[1], wz = pz - g.c[2];
+  const h = wx * g.n[0] + wy * g.n[1] + wz * g.n[2];
+  if (h < -maxDist || h > maxDist) return false;
+  const i = Math.floor((wx * g.u[0] + wy * g.u[1] + wz * g.u[2] - g.x0) / g.h) + g.M;
+  const j = Math.floor((wx * g.v[0] + wy * g.v[1] + wz * g.v[2] - g.y0) / g.h) + g.M;
   return i >= 0 && j >= 0 && i < g.W && j < g.H && g.cells[j * g.W + i] === 1;
 }
 
-/**
- * A plane point is inside the outer loop, outside every hole, and within maxDist of the plane.
- * `margin` moves that boundary inward. It does not grow the face, and maxDist does not either,
- * so a hole stays open and a point past the edge stays out.
- */
-export function inFaceTrim(t: FaceTrim, p: Vec3, maxDist: number, margin = 0): boolean {
+/** The point lies within maxDist of the face mesh, in the plane and across it. */
+export function inPlaneMesh(g: PlaneMesh, p: Vec3, maxDist: number): boolean {
+  return inPlaneMeshXYZ(g, p[0], p[1], p[2], maxDist);
+}
+
+const pScratch: Vec3 = [0, 0, 0];
+
+/** Allocation-free version of `inFaceTrim` for tight scan-vertex loops. */
+export function inFaceTrimXYZ(t: FaceTrim, px: number, py: number, pz: number, maxDist: number, margin = 0): boolean {
   if (t.kind === 'none') return true;
   if (t.kind === 'plane') {
-    const w = sub(p, t.c);
-    const h = dot(w, t.n);
-    if (Math.abs(h) > maxDist) return false;
-    const x = dot(w, t.u), y = dot(w, t.v);
+    const wx = px - t.c[0], wy = py - t.c[1], wz = pz - t.c[2];
+    const h = wx * t.n[0] + wy * t.n[1] + wz * t.n[2];
+    if (h < -maxDist || h > maxDist) return false;
+    const x = wx * t.u[0] + wy * t.u[1] + wz * t.u[2];
+    const y = wx * t.v[0] + wy * t.v[1] + wz * t.v[2];
+    const fps = t.flatPolys;
+    if (fps) {
+      if (!fps.length) return false;
+      const outer = fps[0];
+      const eps = 1e-4;
+      if (x < outer.x0 - eps || x > outer.x1 + eps || y < outer.y0 - eps || y > outer.y1 + eps) return false;
+      if (!inPolyFlat(x, y, outer.xs, outer.ys)) {
+        if (distPolySqFlat(x, y, outer.xs, outer.ys) > 1e-8) return false;
+      }
+      for (let k = 1; k < fps.length; k++) {
+        const hole = fps[k];
+        if (x >= hole.x0 && x <= hole.x1 && y >= hole.y0 && y <= hole.y1 && inPolyFlat(x, y, hole.xs, hole.ys)) return false;
+      }
+      if (margin > 1e-9) {
+        const m2 = margin * margin;
+        for (let k = 0; k < fps.length; k++) {
+          const fp = fps[k];
+          if (x < fp.x0 - margin || x > fp.x1 + margin || y < fp.y0 - margin || y > fp.y1 + margin) continue;
+          if (distPolySqFlat(x, y, fp.xs, fp.ys) < m2) return false;
+        }
+      }
+      return true;
+    }
     if (!t.polys.length) return false;
     const onOuter = distPoly(x, y, t.polys[0]) <= 1e-4;
     if (!inPoly(x, y, t.polys[0]) && !onOuter) return false;
@@ -185,13 +255,17 @@ export function inFaceTrim(t: FaceTrim, p: Vec3, maxDist: number, margin = 0): b
     }
     return true;
   }
-  const radial = Math.abs(signedDistance(t.fit, p));
-  const w = sub(p, t.c), tp = dot(w, t.a);
+  const wx = px - t.c[0], wy = py - t.c[1], wz = pz - t.c[2];
+  const tp = wx * t.a[0] + wy * t.a[1] + wz * t.a[2];
   const axial = tp < t.t0 ? t.t0 - tp : tp > t.t1 ? tp - t.t1 : 0;
+  if (axial > maxDist) return false;
+  pScratch[0] = px; pScratch[1] = py; pScratch[2] = pz;
+  const radial = Math.abs(signedDistance(t.fit, pScratch));
+  if (radial > maxDist) return false;
   let arc = 0;
   if (!t.full) {
-    const r = sub(w, scale(t.a, tp));
-    const ang = Math.atan2(dot(r, t.v), dot(r, t.u));
+    const rx = wx - t.a[0] * tp, ry = wy - t.a[1] * tp, rz = wz - t.a[2] * tp;
+    const ang = Math.atan2(rx * t.v[0] + ry * t.v[1] + rz * t.v[2], rx * t.u[0] + ry * t.u[1] + rz * t.u[2]);
     const twopi = Math.PI * 2;
     const aa = (ang % twopi + twopi) % twopi;
     let from = aa - t.gap0;
@@ -202,5 +276,14 @@ export function inFaceTrim(t: FaceTrim, p: Vec3, maxDist: number, margin = 0): b
       arc = into * rad;
     }
   }
-  return Math.hypot(radial, axial, arc) <= maxDist;
+  return radial * radial + axial * axial + arc * arc <= maxDist * maxDist;
+}
+
+/**
+ * A plane point is inside the outer loop, outside every hole, and within maxDist of the plane.
+ * `margin` moves that boundary inward. It does not grow the face, and maxDist does not either,
+ * so a hole stays open and a point past the edge stays out.
+ */
+export function inFaceTrim(t: FaceTrim, p: Vec3, maxDist: number, margin = 0): boolean {
+  return inFaceTrimXYZ(t, p[0], p[1], p[2], maxDist, margin);
 }

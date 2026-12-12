@@ -60,11 +60,19 @@ MW.nominalPointerNote = function nominalPointerNote(): string {
 }
 
 MW.creationAim = function creationAim(x: number, y: number, soften = false) {
-  const c = cad.faces.length ? cadPickHit(x, y, soften) : null;
+  const mode = MW.state.opts.side;
+  if (mode === 'soll') {
+    const c = cad.faces.length ? cadPickHit(x, y, soften) : null;
+    return { side: c ? ('soll' as const) : null, cad: c, mesh: null };
+  }
   const mesh = MW.viewer.pick(x, y);
-  const which = nearerTarget(c ? c.dist : null, mesh?.dist ?? null);
-  const side = creationSide({ cad: !!c, mesh: !!mesh, cadCloser: which === 'cad' }, MW.state.opts.side);
-  return { side, cad: c, mesh };
+  if (mesh) {
+    return { side: 'ist' as const, cad: null, mesh };
+  }
+  const c = cad.faces.length ? cadPickHit(x, y, soften) : null;
+  const which = nearerTarget(c ? c.dist : null, null);
+  const side = creationSide({ cad: !!c, mesh: false, cadCloser: which === 'cad' }, mode);
+  return { side, cad: c, mesh: null };
 }
 
 MW.cadTessFaces = function cadTessFaces(): TessFace[] {
@@ -100,25 +108,34 @@ function shellSamples(f: { geom?: { loops?: Vec3[][] } | null; tess?: { position
   return loops.length ? loops.concat(cloud) : cloud;
 }
 
-/** Sample every CAD face once. Yields at least every 50 ms so Cancel stays live. Progress is owned by the caller. */
+let shellBuildPromise: Promise<void> | null = null;
+let shellBuildKey = 0;
+
+/** Sample every CAD face once. Yields at least every 50 ms so Cancel stays live. Never discarded by mouse-move hovers. */
 MW.prepareCadShell = async function prepareCadShell(seq?: number) {
+  void seq;
   const key = shellKey();
   if (shellPacked && shellPacked.key === key) return;
-  const faces = cad.faces.filter((f) => !f.dropped);
-  const rows: { id: number; geom: import('../cad/analytic').CadAnalytic | null; samples: Vec3[] }[] = [];
-  let last = performance.now();
-  for (let i = 0; i < faces.length; i++) {
-    if (performance.now() - last > 50) {
-      if (progressCancelled() || (seq != null && seq !== MW.cadHoverSeq)) return;
-      progressUpdate({ label: tt('Nominal from CAD') });
-      await new Promise((r) => setTimeout(r, 0));
-      last = performance.now();
+  if (shellBuildPromise && shellBuildKey === key) return shellBuildPromise;
+  shellBuildKey = key;
+  shellBuildPromise = (async () => {
+    const faces = cad.faces.filter((f) => !f.dropped);
+    const rows: { id: number; geom: import('../cad/analytic').CadAnalytic | null; samples: Vec3[] }[] = new Array(faces.length);
+    let last = performance.now();
+    for (let i = 0; i < faces.length; i++) {
+      if (performance.now() - last > 50) {
+        if (progressCancelled()) return;
+        progressUpdate({ label: tt('Nominal from CAD') });
+        await new Promise((r) => setTimeout(r, 0));
+        last = performance.now();
+      }
+      const f = faces[i];
+      rows[i] = { id: f.id, geom: f.geom ?? null, samples: shellSamples(f) };
     }
-    const f = faces[i];
-    rows.push({ id: f.id, geom: f.geom ?? null, samples: shellSamples(f) });
-  }
-  if (progressCancelled() || (seq != null && seq !== MW.cadHoverSeq)) return;
-  shellPacked = { key, rows };
+    if (progressCancelled()) return;
+    shellPacked = { key, rows };
+  })().finally(() => { if (shellBuildKey === key) shellBuildPromise = null; });
+  return shellBuildPromise;
 };
 
 /** Full cylinder, cone, sphere or torus from every adjacent half, including an unsewn NURBS neighbour.
@@ -153,20 +170,21 @@ MW.expandShell = function expandShell(faceId: number, fit: FitResult): { ids: nu
 };
 
 async function nominalPick(id: number, point: V3, want: FitMode['type'], tol: number, seq?: number): Promise<{ id: number; pick: { fit: any; aux?: any; freeform?: boolean } } | null | 'local' | 'cancel'> {
-  const halted = () => progressCancelled() || (seq != null && seq !== MW.cadHoverSeq);
+  const stale = () => progressCancelled() || (seq != null && seq !== MW.cadHoverSeq);
   if (cad.faces.length > 40) {
     const key = `${cad.faces.length}:${cad.faces[0]?.id ?? 0}:${cad.faces[cad.faces.length - 1]?.id ?? 0}`;
     try {
-      await loadNominalModel(cad.faces.map((f) => ({ id: f.id, geom: f.geom ?? null })), key, halted);
+      // Model load is model-scoped: only explicit user Cancel stops it, never a mouse-move hover.
+      await loadNominalModel(cad.faces.map((f) => ({ id: f.id, geom: f.geom ?? null })), key, () => progressCancelled());
     } catch (e) {
-      if (halted() || /cancel/i.test(String((e as { message?: string })?.message ?? e))) return 'cancel';
+      if (stale() || /cancel/i.test(String((e as { message?: string })?.message ?? e))) return 'cancel';
       throw e;
     }
   }
-  if (halted()) return 'cancel';
+  if (stale()) return 'cancel';
   if (nominalReady()) {
     await nominalReady();
-    if ((seq != null && seq !== MW.cadHoverSeq) || progressCancelled()) return 'cancel';
+    if (stale()) return 'cancel';
     return queryNominal(id, point, want, tol);
   }
   return 'local';

@@ -154,6 +154,39 @@ function aabbOf(pts: Vec3[]) {
   return { x0, y0, z0, x1, y1, z1 };
 }
 
+type Box3D = { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number };
+type SurfaceMeta = { f: SurfaceFace; samples: Vec3[]; box: Box3D };
+const surfaceMetaCache = new WeakMap<SurfaceFace[], { len: number; meta: SurfaceMeta[]; byId: Map<number, SurfaceMeta> }>();
+
+function boxesAdjacent(A: Box3D, B: Box3D, tol: number): boolean {
+  let gap = 0;
+  if (A.x1 < B.x0) gap = Math.max(gap, B.x0 - A.x1);
+  else if (B.x1 < A.x0) gap = Math.max(gap, A.x0 - B.x1);
+  if (A.y1 < B.y0) gap = Math.max(gap, B.y0 - A.y1);
+  else if (B.y1 < A.y0) gap = Math.max(gap, A.y0 - B.y1);
+  if (A.z1 < B.z0) gap = Math.max(gap, B.z0 - A.z1);
+  else if (B.z1 < A.z0) gap = Math.max(gap, A.z0 - B.z1);
+  return gap <= tol;
+}
+
+function getSurfaceMeta(faces: SurfaceFace[]): { meta: SurfaceMeta[]; byId: Map<number, SurfaceMeta> } {
+  const cached = surfaceMetaCache.get(faces);
+  if (cached && cached.len === faces.length) return cached;
+  const meta: SurfaceMeta[] = new Array(faces.length);
+  const byId = new Map<number, SurfaceMeta>();
+  for (let i = 0; i < faces.length; i++) {
+    const f = faces[i];
+    const samples = faceSamples(f);
+    const m: SurfaceMeta = { f, samples, box: aabbOf(samples) };
+    meta[i] = m;
+    byId.set(f.id, m);
+  }
+  surfaceMetaCache.set(faces, { len: faces.length, meta, byId });
+  return { meta, byId };
+}
+
+const surfaceGridCache = new WeakMap<SurfaceFace[], Map<number, { bins: Map<number, number[]>; big: number[] }>>();
+
 /**
  * Faces of one cylinder, cone, sphere or torus. A click includes every adjacent face of that surface, sewn or not.
  * `budgetMs` stops the search and returns the faces already accepted, so a part with thousands of faces cannot hang the click.
@@ -163,30 +196,38 @@ export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResul
   if (half) return ids;
   if (fit.type !== 'Zylinder' && fit.type !== 'Kegel' && fit.type !== 'Kugel' && fit.type !== 'Torus') return ids;
   const tol = Math.max(4, 0.15 * (fit.radius || 8));
-  const cell = Math.max(tol * 2, 1);
+  // Quantise cell size so repeated clicks on similar radii reuse the spatial grid.
+  const cell = Math.max(Math.round(tol * 2), 1);
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const meta = faces.map((f) => {
-    const samples = faceSamples(f);
-    return { f, samples, box: aabbOf(samples) };
-  });
-  const bins = new Map<number, number[]>();
+  const { meta, byId } = getSurfaceMeta(faces);
   const pack = (ix: number, iy: number, iz: number) => (ix * 73856093 ^ iy * 19349663 ^ iz * 83492791) | 0;
-  const cover = (box: ReturnType<typeof aabbOf>, pad: number, visit: (k: number) => void) => {
+  const cover = (box: Box3D, pad: number, visit: (k: number) => void) => {
     const x0 = Math.floor((box.x0 - pad) / cell), x1 = Math.floor((box.x1 + pad) / cell);
     const y0 = Math.floor((box.y0 - pad) / cell), y1 = Math.floor((box.y1 + pad) / cell);
     const z0 = Math.floor((box.z0 - pad) / cell), z1 = Math.floor((box.z1 + pad) / cell);
     let n = 0;
     for (let ix = x0; ix <= x1 && n < 64; ix++) for (let iy = y0; iy <= y1 && n < 64; iy++) for (let iz = z0; iz <= z1 && n < 64; iz++) { visit(pack(ix, iy, iz)); n++; }
   };
-  const big: number[] = [];
-  meta.forEach((m, i) => {
-    const nx = Math.floor((m.box.x1) / cell) - Math.floor(m.box.x0 / cell) + 1;
-    const ny = Math.floor((m.box.y1) / cell) - Math.floor(m.box.y0 / cell) + 1;
-    const nz = Math.floor((m.box.z1) / cell) - Math.floor(m.box.z0 / cell) + 1;
-    if (nx * ny * nz > 64) { big.push(i); return; }
-    cover(m.box, 0, (k) => { const a = bins.get(k); if (a) a.push(i); else bins.set(k, [i]); });
-  });
-  const byId = new Map(meta.map((m) => [m.f.id, m]));
+  let byCell = surfaceGridCache.get(faces);
+  if (!byCell) { byCell = new Map(); surfaceGridCache.set(faces, byCell); }
+  let grid = byCell.get(cell);
+  if (!grid) {
+    const bins = new Map<number, number[]>();
+    const big: number[] = [];
+    for (let i = 0; i < meta.length; i++) {
+      const m = meta[i];
+      if (!m.samples.length) continue;
+      const nx = Math.floor(m.box.x1 / cell) - Math.floor(m.box.x0 / cell) + 1;
+      const ny = Math.floor(m.box.y1 / cell) - Math.floor(m.box.y0 / cell) + 1;
+      const nz = Math.floor(m.box.z1 / cell) - Math.floor(m.box.z0 / cell) + 1;
+      if (nx * ny * nz > 64) { big.push(i); continue; }
+      cover(m.box, 0, (k) => { const a = bins.get(k); if (a) a.push(i); else bins.set(k, [i]); });
+    }
+    grid = { bins, big };
+    if (byCell.size > 6) byCell.clear();
+    byCell.set(cell, grid);
+  }
+  const { bins, big } = grid;
   const used = new Set<number>([seed]);
   const q = [seed];
   let hint = fit;
@@ -194,16 +235,17 @@ export function sameSurfaceIds(faces: SurfaceFace[], seed: number, fit: FitResul
     if ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0 > budgetMs) break;
     const id = q.pop()!;
     const a = byId.get(id);
-    if (!a) continue;
+    if (!a || !a.samples.length) continue;
     const cand = new Set<number>(big);
-    cover(a.box, tol, (k) => { const hit = bins.get(k); if (hit) for (const i of hit) cand.add(i); });
+    cover(a.box, tol, (k) => { const hit = bins.get(k); if (hit) for (let h = 0; h < hit.length; h++) cand.add(hit[h]); });
     for (const i of cand) {
-      const f = meta[i].f;
-      if (used.has(f.id)) continue;
-      if (!facesAdjacent(a.f, f, tol)) continue;
+      const m = meta[i];
+      const f = m.f;
+      if (used.has(f.id) || !m.samples.length) continue;
+      if (!boxesAdjacent(a.box, m.box, tol)) continue;
       const otherR = f.geom && 'radius' in f.geom ? f.geom.radius : undefined;
       if (hint.radius && otherR && Math.abs(hint.radius - otherR) > Math.max(0.5, 0.12 * hint.radius)) continue;
-      const samples = meta[i].samples;
+      const samples = m.samples;
       const named = !!(f.geom && canJoin(hint, f.geom, tol));
       const cloud = pointsOnShell(hint, samples, 0.5);
       if (!named && !cloud) {

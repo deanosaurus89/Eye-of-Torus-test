@@ -254,42 +254,72 @@ export function averageDistancesAt(positions: Float32Array, dist: Float32Array, 
     const cursor = off.slice();
     for (let i = 0; i < n; i++) if (finite[i]) ids[cursor[pack(ix[i], iy[i], iz[i])]++] = i;
   }
-  const bucket = (a: number, b: number, c: number): ArrayLike<number> | null => {
-    if (flat && off && ids) {
-      const k = pack(a, b, c);
-      if (k < 0) return null;
-      const start = off[k], end = off[k + 1];
-      return start === end ? null : ids.subarray(start, end);
-    }
-    return sparse!.get(hash(a, b, c)) ?? null;
-  };
-  const sigma2 = 2 * (radius / 2) * (radius / 2);
+  const invNegSigma2 = -1 / (2 * (radius / 2) * (radius / 2));
   const r2 = radius * radius;
   const offs: [number, number, number][] = [];
   for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) offs.push([dx, dy, dz]);
   offs.sort((a, b) => a[0] * a[0] + a[1] * a[1] + a[2] * a[2] - (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]));
+  const odx = new Int8Array(27);
+  const ody = new Int8Array(27);
+  const odz = new Int8Array(27);
+  for (let o = 0; o < 27; o++) { odx[o] = offs[o][0]; ody[o] = offs[o][1]; odz[o] = offs[o][2]; }
   const report = Math.max(1, Math.floor(n / 20));
-  for (let i = 0; i < n; i++) {
-    if (onProgress && i % report === 0) onProgress(i / n);
-    if (!finite[i]) continue;
-    const px = positions[3 * i], py = positions[3 * i + 1], pz = positions[3 * i + 2];
-    let sum = dist[i], wsum = 1, used = 0;
-    for (const [dx, dy, dz] of offs) {
-      if (used >= 24) break;
-      const cellPts = bucket(ix[i] + dx, iy[i] + dy, iz[i] + dz);
-      if (!cellPts) continue;
-      const stride = Math.max(1, Math.ceil(cellPts.length / 4));
-      for (let j = 0; j < cellPts.length && used < 24; j += stride) {
-        const id = cellPts[j];
-        if (id === i) continue;
-        const qx = positions[3 * id], qy = positions[3 * id + 1], qz = positions[3 * id + 2];
-        const dd = (px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2;
-        if (dd > r2 || dd === 0) continue;
-        const w = Math.exp(-dd / sigma2);
-        sum += w * dist[id]; wsum += w; used++;
+  if (flat && off && ids) {
+    const nxy = nx * ny;
+    for (let i = 0; i < n; i++) {
+      if (onProgress && i % report === 0) onProgress(i / n);
+      if (!finite[i]) continue;
+      const i3 = i * 3;
+      const px = positions[i3], py = positions[i3 + 1], pz = positions[i3 + 2];
+      const cx0 = ix[i] - x0, cy0 = iy[i] - y0, cz0 = iz[i] - z0;
+      let sum = dist[i], wsum = 1, used = 0;
+      for (let o = 0; o < 27 && used < 24; o++) {
+        const X = cx0 + odx[o], Y = cy0 + ody[o], Z = cz0 + odz[o];
+        if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue;
+        const k = X + nx * Y + nxy * Z;
+        const start = off[k], end = off[k + 1];
+        const len = end - start;
+        if (len === 0) continue;
+        const stride = len > 4 ? ((len + 3) >> 2) : 1;
+        for (let j = start; j < end && used < 24; j += stride) {
+          const id = ids[j];
+          if (id === i) continue;
+          const id3 = id * 3;
+          const dx = px - positions[id3], dy = py - positions[id3 + 1], dz = pz - positions[id3 + 2];
+          const dd = dx * dx + dy * dy + dz * dz;
+          if (dd > r2 || dd === 0) continue;
+          const w = Math.exp(dd * invNegSigma2);
+          sum += w * dist[id]; wsum += w; used++;
+        }
       }
+      if (wsum) out[i] = sum / wsum;
     }
-    if (wsum) out[i] = sum / wsum;
+  } else {
+    for (let i = 0; i < n; i++) {
+      if (onProgress && i % report === 0) onProgress(i / n);
+      if (!finite[i]) continue;
+      const i3 = i * 3;
+      const px = positions[i3], py = positions[i3 + 1], pz = positions[i3 + 2];
+      const axi = ix[i], ayi = iy[i], azi = iz[i];
+      let sum = dist[i], wsum = 1, used = 0;
+      for (let o = 0; o < 27 && used < 24; o++) {
+        const cellPts = sparse!.get(hash(axi + odx[o], ayi + ody[o], azi + odz[o]));
+        if (!cellPts) continue;
+        const len = cellPts.length;
+        const stride = len > 4 ? ((len + 3) >> 2) : 1;
+        for (let j = 0; j < len && used < 24; j += stride) {
+          const id = cellPts[j];
+          if (id === i) continue;
+          const id3 = id * 3;
+          const dx = px - positions[id3], dy = py - positions[id3 + 1], dz = pz - positions[id3 + 2];
+          const dd = dx * dx + dy * dy + dz * dz;
+          if (dd > r2 || dd === 0) continue;
+          const w = Math.exp(dd * invNegSigma2);
+          sum += w * dist[id]; wsum += w; used++;
+        }
+      }
+      if (wsum) out[i] = sum / wsum;
+    }
   }
   onProgress?.(1);
   return out;
@@ -343,6 +373,82 @@ export function scaleColor(scale: string | undefined, d: number, vmin: number, v
   let t = (d - vmin) / Math.max(vmax - vmin, 1e-9);
   if (opt?.steps && opt.steps >= 2) t = (Math.min(opt.steps - 1, Math.floor(Math.min(1, Math.max(0, t)) * opt.steps)) + 0.5) / opt.steps;
   return sampleRamp(stops, t);
+}
+
+/** Zero-allocation batch paint of vertex colours from deviations. Identical colours to `scaleColor`. */
+export function writeScaleColors(
+  colors: Float32Array,
+  dist: ArrayLike<number>,
+  scale: string | undefined,
+  vmin: number,
+  vmax: number,
+  tol: number,
+  opt?: { under?: OutColor; over?: OutColor; steps?: number; ends?: 'limits' },
+): void {
+  const n = Math.min(dist.length, (colors.length / 3) | 0);
+  const useLimits = opt?.ends === 'limits';
+  const uRgb = outRgb(opt?.under ?? 'black');
+  const oRgb = outRgb(opt?.over ?? 'black');
+  const steps = opt?.steps && opt.steps >= 2 ? opt.steps : 0;
+
+  if (!scale || scale === 'classic') {
+    const tolSafe = Math.max(tol, 1e-9);
+    const posDen = Math.max(vmax - tol, 1e-6);
+    const negDen = Math.max(-vmin - tol, 1e-6);
+    for (let i = 0; i < n; i++) {
+      const d = dist[i];
+      if (!Number.isFinite(d)) continue;
+      const o = i * 3;
+      if (useLimits) {
+        if (d < vmin) { if (uRgb) { colors[o] = uRgb[0]; colors[o + 1] = uRgb[1]; colors[o + 2] = uRgb[2]; } continue; }
+        if (d > vmax) { if (oRgb) { colors[o] = oRgb[0]; colors[o + 1] = oRgb[1]; colors[o + 2] = oRgb[2]; } continue; }
+      }
+      const ad = d < 0 ? -d : d;
+      if (ad <= tol) {
+        const t = ad / tolSafe;
+        colors[o] = 0.2 + 0.45 * t; colors[o + 1] = 0.62; colors[o + 2] = 0.28;
+      } else if (d > 0) {
+        let t = (d - tol) / posDen;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        if (steps) t = (Math.min(steps - 1, Math.floor(t * steps)) + 0.5) / steps;
+        colors[o] = 0.75 + 0.2 * t; colors[o + 1] = 0.28 * (1 - t); colors[o + 2] = 0.12;
+      } else {
+        let t = (-d - tol) / negDen;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        if (steps) t = (Math.min(steps - 1, Math.floor(t * steps)) + 0.5) / steps;
+        colors[o] = 0.12; colors[o + 1] = 0.28 * (1 - t); colors[o + 2] = 0.75 + 0.2 * t;
+      }
+    }
+    return;
+  }
+
+  const stops = COLOR_SCALES.find((s) => s.id === scale)?.stops ?? COLOR_SCALES[0].stops;
+  const rgbs = stops.map(hexRgb);
+  const last = rgbs.length - 1;
+  const span = Math.max(vmax - vmin, 1e-9);
+  for (let i = 0; i < n; i++) {
+    const d = dist[i];
+    if (!Number.isFinite(d)) continue;
+    const o = i * 3;
+    if (useLimits) {
+      if (d < vmin) { if (uRgb) { colors[o] = uRgb[0]; colors[o + 1] = uRgb[1]; colors[o + 2] = uRgb[2]; } continue; }
+      if (d > vmax) { if (oRgb) { colors[o] = oRgb[0]; colors[o + 1] = oRgb[1]; colors[o + 2] = oRgb[2]; } continue; }
+    }
+    let t = (d - vmin) / span;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    if (steps) t = (Math.min(steps - 1, Math.floor(t * steps)) + 0.5) / steps;
+    if (last <= 0) {
+      colors[o] = rgbs[0][0]; colors[o + 1] = rgbs[0][1]; colors[o + 2] = rgbs[0][2];
+    } else {
+      const x = t * last;
+      const k = x >= last ? last - 1 : Math.floor(x);
+      const f = x - k;
+      const a = rgbs[k], b = rgbs[k + 1];
+      colors[o] = a[0] + (b[0] - a[0]) * f;
+      colors[o + 1] = a[1] + (b[1] - a[1]) * f;
+      colors[o + 2] = a[2] + (b[2] - a[2]) * f;
+    }
+  }
 }
 
 export function colorStats(dist: ArrayLike<number>, tol: number): { min: number; max: number; mean: number; std: number; inside: number; n: number } {

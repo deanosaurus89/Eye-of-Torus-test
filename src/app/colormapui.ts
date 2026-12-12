@@ -1,8 +1,8 @@
 // Scan-to-CAD color map. Distances are computed once; the color scale only remaps them.
-import { averageDistancesAt, COLOR_SCALES, colorMapPayload, colorStats, deviationHistogram, distributionCurve, scaleColor, type OutColor } from '../core/colormap';
+import { averageDistancesAt, COLOR_SCALES, colorMapPayload, colorStats, deviationHistogram, distributionCurve, scaleColor, writeScaleColors, type OutColor } from '../core/colormap';
 import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate } from '../progress';
 import { buildCadBvh, writeBvhDistances, type CadMesh } from '../core/cmapfast';
-import type { MeshBVH } from 'three-mesh-bvh/src/core/MeshBVH.js';
+import type { MeshBVH, SerializedBVH } from 'three-mesh-bvh';
 import { cad } from '../cadui';
 import { t as tt } from '../i18n';
 import { MW } from './mw';
@@ -35,20 +35,30 @@ function cadMesh(): { sig: string; mesh: CadMesh } | null {
   const sig = cadSignature();
   if (!sig) return null;
   if (cadPack?.sig === sig) return { sig, mesh: cadPack.mesh };
-  const positions: number[] = [];
-  const indices: number[] = [];
-  let base = 0;
+  let totalPos = 0, totalIdx = 0;
+  for (const f of cad.faces) {
+    if (f.dropped) continue;
+    const tess = f.res?.tess ?? f.tess;
+    if (!tess?.positions || !tess?.indices?.length) continue;
+    totalPos += tess.positions.length;
+    totalIdx += tess.indices.length;
+  }
+  if (!totalIdx) return null;
+  const positions = new Float32Array(totalPos);
+  const indices = new Uint32Array(totalIdx);
+  let po = 0, io = 0, base = 0;
   for (const f of cad.faces) {
     if (f.dropped) continue;
     const tess = f.res?.tess ?? f.tess;
     const p = tess?.positions, ix = tess?.indices;
     if (!p || !ix?.length) continue;
-    for (let i = 0; i < p.length; i++) positions.push(p[i]);
-    for (let i = 0; i < ix.length; i++) indices.push(base + ix[i]);
-    base += p.length / 3;
+    positions.set(p, po);
+    for (let i = 0; i < ix.length; i++) indices[io + i] = base + ix[i];
+    po += p.length;
+    io += ix.length;
+    base += (p.length / 3) | 0;
   }
-  if (!indices.length) return null;
-  return { sig, mesh: { positions: new Float32Array(positions), indices: new Uint32Array(indices) } };
+  return { sig, mesh: { positions, indices } };
 }
 
 function ensureBvh(built: { sig: string; mesh: CadMesh }) {
@@ -66,7 +76,8 @@ let querySeq = 1;
 
 function queryWorkers(): Worker[] {
   if (!queryPool) {
-    const n = Math.max(1, Math.min(4, (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2));
+    const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+    const n = Math.max(1, Math.min(8, cores > 2 ? cores - 1 : cores));
     queryPool = Array.from({ length: n }, () => new Worker(new URL('../cmapworker.ts', import.meta.url), { type: 'module' }));
   }
   return queryPool;
@@ -86,28 +97,51 @@ function ask(w: Worker, msg: Record<string, unknown>, transfer: Transferable[] =
   });
 }
 
+function cloneSerializedBvh(data: SerializedBVH): { copy: SerializedBVH; transfer: Transferable[] } {
+  const roots = data.roots.map((buf) => buf.slice(0));
+  const index = data.index ? data.index.slice() : null;
+  const indirectBuffer = data.indirectBuffer ? data.indirectBuffer.slice() : null;
+  const transfer: Transferable[] = [...roots];
+  if (index?.buffer) transfer.push(index.buffer);
+  if (indirectBuffer?.buffer) transfer.push(indirectBuffer.buffer);
+  return { copy: { roots, index, indirectBuffer }, transfer };
+}
+
 async function poolDistances(positions: Float32Array, built: { sig: string; mesh: CadMesh }, maxDist: number, n: number, matrix: number[] | null): Promise<Float32Array> {
   const ws = queryWorkers();
   if (querySig !== built.sig) {
-    await Promise.all(ws.map((w) => ask(w, { op: 'init', positions: built.mesh.positions.slice(), indices: built.mesh.indices.slice() })));
+    // Build the BVH once in worker 0 and transfer serialized buffers to sibling workers (~1 ms deserialize).
+    const p0 = built.mesh.positions.slice(), i0 = built.mesh.indices.slice();
+    const r0 = await ask(ws[0], { op: 'init', positions: p0, indices: i0, share: ws.length > 1 }, [p0.buffer, i0.buffer]);
+    if (ws.length > 1 && r0.data) {
+      const bvhData = r0.data as SerializedBVH;
+      await Promise.all(ws.slice(1).map((w) => {
+        const pw = built.mesh.positions.slice(), iw = built.mesh.indices.slice();
+        const { copy, transfer } = cloneSerializedBvh(bvhData);
+        transfer.push(pw.buffer, iw.buffer);
+        return ask(w, { op: 'initSerialized', positions: pw, indices: iw, bvhData: copy }, transfer);
+      }));
+    }
     querySig = built.sig;
   }
   const full = new Float32Array(n);
   full.fill(Number.NaN);
-  const slices = ws.map((_, k) => {
-    const a = Math.floor(n * k / ws.length);
-    const b = Math.floor(n * (k + 1) / ws.length);
-    return { a, b };
-  });
+  // Dynamic work-stealing in ~65k-point chunks balances uneven CAD density and keeps progress smooth.
+  const chunkSize = Math.max(16384, Math.min(65536, Math.ceil(n / (ws.length * 4))));
+  let nextStart = 0;
   let done = 0;
-  await Promise.all(slices.map(async ({ a, b }, k) => {
-    if (MW.jobCancel || progressCancelled() || b <= a) return;
-    const points = positions.slice(3 * a, 3 * b);
-    const r = await ask(ws[k], { op: 'query', points, maxDist, matrix }, [points.buffer]);
-    const out = r.out as Float32Array;
-    full.set(out, a);
-    done += b - a;
-    progressUpdate({ label: tt('Color map'), frac: done / n });
+  await Promise.all(ws.map(async (w) => {
+    while (nextStart < n) {
+      if (MW.jobCancel || progressCancelled()) return;
+      const a = nextStart;
+      const b = Math.min(n, a + chunkSize);
+      nextStart = b;
+      const points = positions.slice(3 * a, 3 * b);
+      const r = await ask(w, { op: 'query', points, maxDist, matrix }, [points.buffer]);
+      full.set(r.out as Float32Array, a);
+      done += b - a;
+      progressUpdate({ label: tt('Color map'), frac: done / n });
+    }
   }));
   return full;
 }
@@ -281,11 +315,7 @@ MW.recolorActiveMap = function recolorActiveMap() {
   const view = MW.colorView;
   const paint = { under: view.under, over: view.over, steps: view.steps, ends: 'limits' as const };
   const scale = map.scale || 'classic';
-  for (let i = 0; i < dist.length; i++) {
-    const rgb = scaleColor(scale, dist[i], map.vmin, map.vmax, map.tol, paint);
-    if (!rgb) continue;
-    colors[3 * i] = rgb[0]; colors[3 * i + 1] = rgb[1]; colors[3 * i + 2] = rgb[2];
-  }
+  writeScaleColors(colors, dist, scale, map.vmin, map.vmax, map.tol, paint);
   MW.viewer.markColors();
   MW.viewer.commitColors();
   const el = document.getElementById('cad-colorbar');
@@ -333,13 +363,7 @@ MW.applyColorMap = function applyColorMap() {
     return;
   }
   colorPaintKey = key;
-  const next = new Float32Array(colors);
-  for (let i = 0; i < dist.length; i++) {
-    const rgb = scaleColor(scale, dist[i], map.vmin, map.vmax, map.tol, paint);
-    if (!rgb) continue;
-    next[3 * i] = rgb[0]; next[3 * i + 1] = rgb[1]; next[3 * i + 2] = rgb[2];
-  }
-  colors.set(next);
+  writeScaleColors(colors, dist, scale, map.vmin, map.vmax, map.tol, paint);
   MW.viewer.markColors();
   const stats = colorStats(dist, map.tol);
   const nBin = Math.max(8, view.steps || 12);

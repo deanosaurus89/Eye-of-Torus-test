@@ -17,7 +17,7 @@ import { fitInPlane, fitOnAssignedPlane } from './aux';
 import { FrozenBoundary, frozenCells, frozenTester } from './frozen';
 import { inNominalArc, surfaceAxial } from './trim';
 import { fitIndexed } from './fitall';
-import { inFaceTrim, inPlaneMesh, prepareFaceTrim, preparePlaneMesh } from './trimface';
+import { inFaceTrim, inFaceTrimXYZ, inPlaneMesh, inPlaneMeshXYZ, prepareFaceTrim, preparePlaneMesh } from './trimface';
 
 export interface ReexParams {
   /** search distance ± [mm]: normal thickness of the search region (and band for All inside boundary) */
@@ -234,19 +234,49 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
   }
   const wireOk = face.kind === 'plane' && (!mesh || wireSpan <= mesh.span + 4);
   const accept = (q: Vec3) => wireOk ? inFaceTrim(face, q, p.maxDist, planeMargin) : mesh ? inPlaneMesh(mesh, q, p.maxDist) : inFaceTrim(face, q, p.maxDist, planeMargin);
-  // The trimmed face wins. The seed box is only the fallback when the face has neither a wire nor a mesh.
-  const inSearch = (q: Vec3) => (wireOk || mesh || face.kind !== 'none') ? accept(q) : (ft ? ft(q) : inRegion(Rc, q));
+  const useFaceFast = wireOk || !!mesh || face.kind !== 'none';
+  const hasTrims = !!(p.trims && p.trims.length);
   const fromNominal = current.length < 3;
   const cands: number[] = [];
-  if (fset) { for (const v of fset) { if (v >= N) continue; const q = P3(pos, v); if ((ft ? ft(q) : true) && trimPass(p.trims, q) && (face.kind === 'none' || accept(q))) cands.push(v); } cands.sort((a, b) => a - b); }
-  else for (let v = 0; v < N; v++) {
-    if ((v & 511) === 0) {
-      if (stop && stop[0]) throw new Error('Cancelled');
-      if (onProgress) onProgress(v / Math.max(N, 1));
+  if (fset) {
+    for (const v of fset) {
+      if (v >= N) continue;
+      const q = P3(pos, v);
+      if ((ft ? ft(q) : true) && (!hasTrims || trimPass(p.trims, q)) && (face.kind === 'none' || accept(q))) cands.push(v);
     }
-    if (own && !own[v]) continue;
-    const q = P3(pos, v);
-    if (inSearch(q) && trimPass(p.trims, q)) cands.push(v);
+    cands.sort((a, b) => a - b);
+  } else if (useFaceFast) {
+    const qTmp: Vec3 = [0, 0, 0];
+    for (let v = 0; v < N; v++) {
+      if ((v & 4095) === 0) {
+        if (stop && stop[0]) throw new Error('Cancelled');
+        if (onProgress) onProgress(v / Math.max(N, 1));
+      }
+      if (own && !own[v]) continue;
+      const v3 = v * 3;
+      const px = pos[v3], py = pos[v3 + 1], pz = pos[v3 + 2];
+      const ok = wireOk
+        ? inFaceTrimXYZ(face, px, py, pz, p.maxDist, planeMargin)
+        : mesh
+        ? inPlaneMeshXYZ(mesh, px, py, pz, p.maxDist)
+        : inFaceTrimXYZ(face, px, py, pz, p.maxDist, planeMargin);
+      if (!ok) continue;
+      if (hasTrims) {
+        qTmp[0] = px; qTmp[1] = py; qTmp[2] = pz;
+        if (!trimPass(p.trims, qTmp)) continue;
+      }
+      cands.push(v);
+    }
+  } else {
+    for (let v = 0; v < N; v++) {
+      if ((v & 4095) === 0) {
+        if (stop && stop[0]) throw new Error('Cancelled');
+        if (onProgress) onProgress(v / Math.max(N, 1));
+      }
+      if (own && !own[v]) continue;
+      const q = P3(pos, v);
+      if ((ft ? ft(q) : inRegion(Rc, q)) && (!hasTrims || trimPass(p.trims, q))) cands.push(v);
+    }
   }
   onProgress?.(1);
   // Nominal extraction, every type. The nominal is the start value. Filters run against the
@@ -268,48 +298,88 @@ export function reextract(fit0: FitResult, pos: ArrayLike<number>, nrm: ArrayLik
     let idx = new Uint32Array(0);
     let removedAngle = 0, removedSigma = 0, removedDist = 0, it = 0, short = false;
     const limit = Math.min(5, Math.max(1, p.iterations ?? 5));
+    const qTmp: Vec3 = [0, 0, 0];
+    const passBuf = new Uint32Array(cands.length);
+    const resBuf = new Float64Array(cands.length);
     for (; it < limit; it++) {
       if (stop && stop[0]) throw new Error('Cancelled');
-      const pass: number[] = [];
-      const res: number[] = [];
+      let passN = 0;
       let nAng = 0, nDist = 0;
-      for (let k = 0; k < cands.length; k++) {
-        if ((k & 8191) === 0 && stop && stop[0]) throw new Error('Cancelled');
-        const v = cands[k], q = P3(pos, v);
-        if (p.angleOn !== false && nrm && cosA > -1) {
-          const nx = nrm[3 * v], ny = nrm[3 * v + 1], nz = nrm[3 * v + 2];
-          const ln = Math.hypot(nx, ny, nz);
-          if (ln > 1e-8) {
-            const mn = modelNormal(fit, q);
-            const md = Math.hypot(mn[0], mn[1], mn[2]);
-            if (md > 1e-8 && Math.abs((nx * mn[0] + ny * mn[1] + nz * mn[2]) / (ln * md)) < cosA) { nAng++; continue; }
+      const checkAngle = p.angleOn !== false && !!nrm && cosA > -1;
+      if (fit.type === 'Ebene') {
+        const fnx = fit.normal[0], fny = fit.normal[1], fnz = fit.normal[2];
+        const fl = Math.hypot(fnx, fny, fnz) || 1;
+        const ux = fnx / fl, uy = fny / fl, uz = fnz / fl;
+        const cx = fit.center[0], cy = fit.center[1], cz = fit.center[2];
+        const maxD = p.maxDist;
+        for (let k = 0; k < cands.length; k++) {
+          if ((k & 8191) === 0 && stop && stop[0]) throw new Error('Cancelled');
+          const v = cands[k], v3 = v * 3;
+          if (checkAngle) {
+            const nx = nrm![v3], ny = nrm![v3 + 1], nz = nrm![v3 + 2];
+            const ln = Math.hypot(nx, ny, nz);
+            if (ln > 1e-8 && Math.abs((nx * ux + ny * uy + nz * uz) / ln) < cosA) { nAng++; continue; }
           }
+          const d = (pos[v3] - cx) * ux + (pos[v3 + 1] - cy) * uy + (pos[v3 + 2] - cz) * uz;
+          if (d > maxD || d < -maxD) { nDist++; continue; }
+          passBuf[passN] = v;
+          resBuf[passN] = d;
+          passN++;
         }
-        const d = signedDistance(fit, q);
-        if (Math.abs(d) > p.maxDist) { nDist++; continue; }
-        pass.push(v); res.push(d);
+      } else {
+        for (let k = 0; k < cands.length; k++) {
+          if ((k & 8191) === 0 && stop && stop[0]) throw new Error('Cancelled');
+          const v = cands[k], v3 = v * 3;
+          qTmp[0] = pos[v3]; qTmp[1] = pos[v3 + 1]; qTmp[2] = pos[v3 + 2];
+          if (checkAngle) {
+            const nx = nrm![v3], ny = nrm![v3 + 1], nz = nrm![v3 + 2];
+            const ln = Math.hypot(nx, ny, nz);
+            if (ln > 1e-8) {
+              const mn = modelNormal(fit, qTmp);
+              const md = Math.hypot(mn[0], mn[1], mn[2]);
+              if (md > 1e-8 && Math.abs((nx * mn[0] + ny * mn[1] + nz * mn[2]) / (ln * md)) < cosA) { nAng++; continue; }
+            }
+          }
+          const d = signedDistance(fit, qTmp);
+          if (Math.abs(d) > p.maxDist) { nDist++; continue; }
+          passBuf[passN] = v;
+          resBuf[passN] = d;
+          passN++;
+        }
       }
-      let keep = pass, nSig = 0;
-      if (outl && pass.length >= 3) {
-        const sorted = res.slice().sort((a, b) => a - b);
-        const mid = sorted[sorted.length >> 1] ?? 0;
-        const dev = res.map((d) => Math.abs(d - mid)).sort((a, b) => a - b);
-        const mad = dev[dev.length >> 1] ?? 0;
-        const scale = 1.4826 * mad;
-        const cut = scale > 1e-9 ? p.sigma * scale : 0;
+      let keep: number[];
+      let nSig = 0;
+      if (outl && passN >= 3) {
+        const sorted = resBuf.slice(0, passN).sort();
+        const mid = sorted[passN >> 1] ?? 0;
+        const dev = new Float64Array(passN);
+        let anyOff = false;
+        for (let i = 0; i < passN; i++) {
+          const dv = Math.abs(resBuf[i] - mid);
+          dev[i] = dv;
+          if (dv > 1e-6) anyOff = true;
+        }
+        dev.sort();
+        const mad = dev[passN >> 1] ?? 0;
+        const sc = 1.4826 * mad;
+        const cut = sc > 1e-9 ? p.sigma * sc : 0;
         if (cut > 0) {
           keep = [];
-          for (let i = 0; i < pass.length; i++) {
-            if (Math.abs(res[i] - mid) <= cut) keep.push(pass[i]);
+          for (let i = 0; i < passN; i++) {
+            if (Math.abs(resBuf[i] - mid) <= cut) keep.push(passBuf[i]);
             else nSig++;
           }
-        } else if (res.some((d) => Math.abs(d - mid) > 1e-6)) {
+        } else if (anyOff) {
           keep = [];
-          for (let i = 0; i < pass.length; i++) {
-            if (Math.abs(res[i] - mid) <= 1e-6) keep.push(pass[i]);
+          for (let i = 0; i < passN; i++) {
+            if (Math.abs(resBuf[i] - mid) <= 1e-6) keep.push(passBuf[i]);
             else nSig++;
           }
+        } else {
+          keep = Array.from(passBuf.subarray(0, passN));
         }
+      } else {
+        keep = Array.from(passBuf.subarray(0, passN));
       }
       removedAngle = nAng; removedSigma = nSig; removedDist = nDist;
       const nIdx = Uint32Array.from(keep);

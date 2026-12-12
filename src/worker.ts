@@ -7,7 +7,7 @@ import { MeshTopology, brushSelect, gather } from './core/region';
 import { FitCrit, applyCrit, critSupported, formByCrit } from './core/chebyshev';
 import { autoFit, fitType, FitResult, GeomType, modelNormal, normalFilter, NormalFilter, signedDistance } from './core/fit';
 import { setFitAbort } from './core/linalg';
-import { eye, icpPointToPlaneRaw } from './core/align';
+import { eye, icpPointToPlanePacked } from './core/align';
 import { strideIndices } from './core/subsample';
 import { sampleTriangles } from './core/cadtarget';
 import type { Vec3 } from './core/linalg';
@@ -366,11 +366,8 @@ self.onmessage = async (e: MessageEvent<{ id: number; req: Req }>) => {
       const tScan = performance.now();
       const sel = strideIndices(mesh.positions, req.percent);
       console.info(`[perf] bestfit scan sampling ${(performance.now() - tScan).toFixed(0)}`);
-      const tgt: { p: Vec3; n: Vec3 }[] = [];
-      const tp = req.target;
-      for (let i = 0; i + 5 < tp.length; i += 6) tgt.push({ p: [tp[i], tp[i + 1], tp[i + 2]], n: [tp[i + 3], tp[i + 4], tp[i + 5]] });
       const tIcp = performance.now();
-      const fit = await icpPointToPlaneRaw(mesh.positions, sel, eye(), tgt, {
+      const fit = await icpPointToPlanePacked(mesh.positions, sel, eye(), req.target, {
         maxDist: req.maxDist, iters: req.iters ?? 8, lock: req.lock,
         onStep: (frac) => step('Best fit', frac),
       }, () => !!(stopFlag && stopFlag[0]));
