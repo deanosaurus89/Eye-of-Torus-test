@@ -383,8 +383,11 @@ MW.weldLoadDemo = async function weldLoadDemo() {
   MW.weldSel = seam.id;
   MW.weldMode = null;
   MW.computeWeldSeam(seam);
+  const firstFail = seam.sections.findIndex((s) => s.eval?.overall === 'fail');
+  if (firstFail >= 0) seam.activeSection = firstFail;
 
-  MW.centerOn?.(null);
+  MW.setCadTrans?.(true, 35);
+  MW.viewer.setCamera({ position: [125, 115, 145], target: [8, 8, 60], near: 0.5, far: 2000, up: [0, 1, 0] });
   MW.renderAll();
   MW.toast(tt('Weld demo loaded: WS-01 (Fillet a4, ISO 5817-C, 120 mm with gap, thin throat & undercut).'));
 };
