@@ -829,3 +829,49 @@ body.ctx-on #view-gear { z-index:40; }
   }
   body.fb-dialog.show-dialog #dialog-pane { transform:none; }
 }
+
+/* Weld Seam Inspection (Phases A, B, C) */
+.weld-dlg { display:flex; flex-direction:column; gap:8px; }
+.weld-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.weld-head h3 { margin:0; }
+.weld-submeta { font-size:11.5px; color:#526477; margin-top:-4px; }
+.weld-row { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.weld-pick-box { background:#f3f7fb; border:1px solid #d5e0ec; border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:6px; }
+.weld-pick-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.weld-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 8px; }
+.weld-grid label { display:flex; flex-direction:column; gap:2px; font-size:11.5px; color:#334155; }
+.weld-grid input, .weld-grid select { width:100%; box-sizing:border-box; padding:3px 5px; border:1px solid #c5d1de; border-radius:4px; font-size:12px; background:#fff; color:#0f172a; }
+.weld-inline { display:flex; align-items:center; gap:4px; }
+.weld-inline input { flex:1; min-width:0; }
+.weld-chk { display:flex; align-items:center; gap:6px; margin-top:6px; font-size:12px; cursor:pointer; }
+.weld-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+.weld-dot.sm { width:6px; height:6px; }
+.weld-pill, .weld-badge { display:inline-block; padding:1px 6px; border-radius:9px; font-size:10.5px; font-weight:700; letter-spacing:.02em; color:#fff; white-space:nowrap; }
+.weld-pill.pass, .weld-badge.pass { background:#16a34a; }
+.weld-pill.near, .weld-badge.near { background:#d97706; }
+.weld-pill.fail, .weld-badge.fail { background:#dc2626; }
+.weld-pill.gap, .weld-badge.gap { background:#1f2937; }
+.weld-pill.not_evaluable, .weld-badge.not_evaluable { background:#64748b; }
+.weld-pill.info, .weld-badge.info { background:#2563eb; }
+.weld-char-bar { display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; }
+.weld-char-bar label { display:flex; align-items:center; gap:6px; font-size:12px; width:100%; }
+.weld-char-bar select { flex:1; padding:3px 6px; border:1px solid #c5d1de; border-radius:4px; font-size:12px; }
+.weld-svg-wrap { margin-bottom:6px; }
+.weld-strip-svg, .weld-chart-svg, .weld-sec-svg { display:block; border-radius:4px; cursor:pointer; }
+.weld-axis-row { display:flex; justify-content:space-between; font-size:10.5px; color:#526477; margin-top:2px; font-variant-numeric:tabular-nums; }
+.weld-gap-summary { font-size:11.5px; color:#334155; margin-top:4px; background:#f5f8fb; padding:4px 6px; border-radius:4px; }
+.weld-sec-nav { display:flex; align-items:center; gap:6px; margin-top:6px; }
+.weld-sec-stats { display:grid; grid-template-columns:1fr 1fr; gap:3px 8px; margin-top:6px; font-size:11.5px; font-variant-numeric:tabular-nums; background:#f5f8fb; padding:6px; border-radius:4px; }
+.weld-sec-empty { padding:14px; text-align:center; background:#f1f5f9; border-radius:4px; color:#475569; font-size:12px; }
+.weld-counts { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px; }
+.weld-table-wrap { overflow-x:auto; }
+.weld-table { width:100%; border-collapse:collapse; font-size:11px; font-variant-numeric:tabular-nums; }
+.weld-table th, .weld-table td { border-bottom:1px solid #e2e8f0; padding:3px 4px; text-align:left; }
+.weld-table th { background:#f8fafc; font-weight:600; color:#334155; }
+.weld-table td.mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:10.5px; color:#475569; }
+.weld-notes { margin-top:6px; font-size:10.5px; color:#526477; display:flex; flex-direction:column; gap:3px; }
+.weld-notes p { margin:0; line-height:1.35; }
+#weld-hud { position:absolute; left:12px; right:12px; bottom:10px; z-index:12; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding:6px 10px; border-radius:8px; background:rgba(15, 23, 42, .88); color:#e2e8f0; font-size:11.5px; box-shadow:0 4px 14px rgba(0, 0, 0, .28); pointer-events:auto; backdrop-filter:blur(4px); }
+.weld-hud-meta { font-variant-numeric:tabular-nums; color:#f1f5f9; }
+.weld-hud-leg { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:10.5px; color:#cbd5e1; }
+.weld-hud-leg i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:3px; vertical-align:middle; }

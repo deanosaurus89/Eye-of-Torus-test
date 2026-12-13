@@ -252,6 +252,43 @@ export function cadClear() {
   drawOverlay();
   try { eng.reset(); } catch { /* worker already gone */ }
 }
+
+/** Load analytic/tessellated synthetic CAD faces directly into Reference (used by built-in demos). */
+export function cadLoadSyntheticFaces(
+  name: string,
+  faces: Array<{ id: number; geom?: CadAnalytic | null; positions: ArrayLike<number>; indices?: ArrayLike<number> }>,
+) {
+  cadClear();
+  cad.name = name;
+  for (let i = 0; i < faces.length; i++) {
+    const src = faces[i];
+    const pos = src.positions instanceof Float32Array ? src.positions.slice() : new Float32Array(src.positions);
+    const ix = src.indices ? (src.indices instanceof Uint32Array ? src.indices.slice() : new Uint32Array(src.indices)) : new Uint32Array(0);
+    const nrm = new Float32Array(pos.length);
+    const gn = src.geom?.normal ?? [0, 0, 1];
+    for (let k = 0; k < pos.length; k += 3) { nrm[k] = gn[0]; nrm[k + 1] = gn[1]; nrm[k + 2] = gn[2]; }
+    let cx = 0, cy = 0, cz = 0;
+    const nv = Math.max(1, pos.length / 3);
+    for (let k = 0; k < pos.length; k += 3) { cx += pos[k]; cy += pos[k + 1]; cz += pos[k + 2]; }
+    const f: CadFace = {
+      id: i,
+      type: (src.geom?.type as FaceType) ?? 'Ebene',
+      detail: 'Synthetic reference',
+      area: 1,
+      center: [cx / nv, cy / nv, cz / nv],
+      visible: true,
+      tess: { positions: pos, normals: nrm, indices: ix },
+      geom: src.geom ?? null,
+      res: null,
+    };
+    cad.faces.push(f);
+    buildFace(f);
+  }
+  invalidateCadPick();
+  cadPaint();
+  X?.renderTree?.();
+  X?.renderDialog?.();
+}
 function paintCadMat(mat: THREE.MeshStandardMaterial, opacity: number) {
   const spec = materialForOpacity(opacity);
   const side = spec.side === 'double' ? THREE.DoubleSide : THREE.FrontSide;

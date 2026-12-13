@@ -623,6 +623,7 @@ window.addEventListener('pointerup', async (e) => {
   }
   const x = touch ? ox : e.clientX, y = touch ? oy : e.clientY;
   if (MW.alignMode?.kind === 'points') { MW.alignClick(x, y, touch); return; }
+  if (MW.weldMode?.picking) { MW.weldClick(x, y, touch); return; }
   if (MW.state.mode?.kind === 'anchor' && MW.state.mode.src === 'cad') {
     const c = cadPickHit(x, y, touch);
     if (!c) { MW.status(tt('No CAD model under the pointer.')); return; }
@@ -958,7 +959,7 @@ MW.tolLoOf = (x: number | null, raw: string) => (x == null ? 0 : raw.replace(/\s
 MW.kv = (rows: [string, string][]) => `<div class="kv">${rows.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('')}</div>`;
 
 MW.DIALOGS = [
-  { id: 'cad', when: () => cadActive() && !MW.alignMode, render: (d) => cadDialog(d) },
+  { id: 'cad', when: () => cadActive() && !MW.alignMode && !MW.weldMode && MW.weldSel == null, render: (d) => cadDialog(d) },
   { id: 'curve-draw', when: () => MW.pe.tool === 'curve', render: (d) => MW.renderCurveDialog(d) },
   { id: 'curve-opts', when: () => MW.pe.tool === 'curveopts', render: (d) => MW.renderCurveOpts(d) },
   { id: 'mesh-tool', when: () => !!MW.pe.tool, render: (d) => MW.renderPolyDialog(d) },
@@ -966,6 +967,7 @@ MW.DIALOGS = [
   { id: 'construct-mode', when: () => MW.state.mode?.kind === 'con', render: (d) => MW.renderConDialog(d) },
   { id: 'anchor-mode', when: () => MW.state.mode?.kind === 'anchor', render: (d) => MW.renderAnchorDialog(d) },
   { id: 'align-mode', when: () => !!MW.alignMode, render: (d) => MW.renderAlignDialog(d) },
+  { id: 'weld-mode', when: () => !!(MW.weldMode || MW.weldSel != null), render: (d) => MW.renderWeldDialog(d) },
   { id: 'distance-mode', when: () => MW.state.mode?.kind === 'dist', render: (d) => MW.renderDistDialog(d) },
   { id: 'fit-mode', when: () => MW.state.mode?.kind === 'fit', render: (d) => MW.renderFitDialog(d) },
   { id: 'curve', when: () => MW.curveById(MW.state.curveSel) != null, render: (d) => MW.renderCurveSel(d, MW.curveById(MW.state.curveSel)!) },
@@ -1374,7 +1376,8 @@ MW.$('#btn-curve-layout').onclick = async () => { if (!MW.state.curves.length) {
 assignMwApp({ roundtrip: async () => { const bin = writeProject(MW.projectJSON(), MW.localMesh(), MW.featureIndexBlob()); const p = readProject(bin); await MW.applyProject(p.json, p.mesh, p.idx); return bin.length; } });
 
 
-initCad({ viewer: MW.viewer, toast: MW.toast, status: MW.status, renderTree: MW.renderTree, renderDialog: MW.renderDialog, isPhone: MW.isPhone, togglePanel: (p, on) => MW.togglePanel(p, on), eyeBtn: MW.eyeBtn, hasMesh: () => !!MW.state.data, featureTool: () => MW.state.mode?.kind === 'fit' || MW.state.mode?.kind === 'anchor' || !!MW.alignMode, cadOpacity: () => ({ on: MW.cadTrans.on, amt: MW.cadTrans.amt }), setCadOpacityUi: (on, amt) => MW.setCadTrans(on, amt) });
+initCad({ viewer: MW.viewer, toast: MW.toast, status: MW.status, renderTree: MW.renderTree, renderDialog: MW.renderDialog, isPhone: MW.isPhone, togglePanel: (p, on) => MW.togglePanel(p, on), eyeBtn: MW.eyeBtn, hasMesh: () => !!MW.state.data, featureTool: () => MW.state.mode?.kind === 'fit' || MW.state.mode?.kind === 'anchor' || !!MW.alignMode || !!MW.weldMode?.picking, cadOpacity: () => ({ on: MW.cadTrans.on, amt: MW.cadTrans.amt }), setCadOpacityUi: (on, amt) => MW.setCadTrans(on, amt) });
+MW.bindWeldRibbon?.();
 
 window.addEventListener('mw-cad-menu', (ev) => {
   const e = ev as CustomEvent<{ x: number; y: number; id: number | null }>;

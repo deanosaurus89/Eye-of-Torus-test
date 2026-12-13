@@ -19,6 +19,7 @@
     <button class="tab" data-tab="align" title="Alignment: pre-align, best fit, 3-2-1 and N-point">Alignment</button>
     <button class="tab" data-tab="pruef">Controls</button>
     <button class="tab" data-tab="analyze">Analyze</button>
+    <button class="tab" data-tab="weld" title="Weld seam inspection: foot line, cross-sections, gaps and ISO 5817 evaluation">Weld</button>
     <button class="tab" data-tab="re" title="Reverse Engineering"><span class="t-long">Reverse Engineering</span><span class="t-short">RE</span></button>
     <button class="tab" data-tab="nuetz">Tools</button>
     <button class="tab" data-tab="ansicht">View</button>
@@ -127,6 +128,24 @@
         <button class="big" id="btn-an-trans" title="Data object transparency during Analyze. Separate from the CAD model. Same switch as the gear above the cube and View › Data transparent."><span class="ico">◌</span>Transparent</button>
         <button class="big" id="btn-an-set" title="Color scale, legend and whisker settings"><span class="ico">⚙</span>Settings</button>
       </div><div class="glabel">Display</div></div>
+    </div>
+    
+    <div class="panel hidden" data-tab="weld">
+      <div class="group"><div class="btns">
+        <button class="big" data-weld="new" title="Create a new weld seam inspection object"><span class="ico">⚡</span>New Seam</button>
+        <button class="big" data-weld="cad" title="Pick two intersecting CAD faces to compute the weld foot line and nominal bridge surface"><span class="ico">◿</span>From CAD Edges</button>
+        <button class="big" data-weld="draw" title="Click points along the weld root directly on the scan mesh"><span class="ico">✎</span>Draw on Mesh</button>
+      </div><div class="glabel">Seam Definition</div></div>
+      <div class="group"><div class="btns">
+        <button class="big" data-weld="sections" title="Show or hide the active cross-section cutting plane and 3D profile"><span class="ico">║</span>Sections</button>
+        <button class="big" data-weld="eval" title="Re-extract all cross-sections and evaluate against ISO 5817 quality levels B, C or D"><span class="ico">✔</span>Evaluate</button>
+        <button class="big" data-weld="gaps" title="Jump to the first detected weld gap and show effective length"><span class="ico">↔</span>Gaps / Length</button>
+      </div><div class="glabel">Measurement &amp; ISO 5817</div></div>
+      <div class="group"><div class="btns">
+        <button class="big" data-weld="report" title="Open the ISO 5817 inspection report for the selected weld seam"><span class="ico">▤</span>Weld Report</button>
+        <button class="big" data-weld="csv" title="Export the weld inspection report as CSV"><span class="ico">⎙</span>Export CSV</button>
+        <button class="big" data-weld="demo" title="Load a built-in 90-degree T-joint fillet weld demo (CAD + scan with gap, thin throat and undercut)"><span class="ico">▣</span>Weld Demo</button>
+      </div><div class="glabel">Report &amp; Demo</div></div>
     </div>
     
     <div class="panel hidden" data-tab="re">

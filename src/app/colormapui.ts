@@ -166,7 +166,8 @@ async function meshDistances(maxDist: number): Promise<Float32Array> {
   const full = new Float32Array(n);
   full.fill(Number.NaN);
   if (!built) return full;
-  const key = `${MW.activeAlign}|${built.sig}|${maxDist}|${n}`;
+  const maskSig = MW.weldMaskSignature?.() ?? '';
+  const key = `${MW.activeAlign}|${built.sig}|${maxDist}|${n}|${maskSig}`;
   const hit = distCache.get(key);
   if (hit && hit.length === n) {
     MW.colorTimings = { ...(MW.colorTimings ?? {}), queryMs: 0, points: n, tris: built.mesh.indices.length / 3, cached: true };
@@ -192,6 +193,10 @@ async function meshDistances(maxDist: number): Promise<Float32Array> {
     out = full;
   }
   if (MW.jobCancel || progressCancelled()) return out;
+  if (maskSig && MW.applyWeldColorMask) {
+    const world = poseMatrix() ? MW.meshArrays().positions : local;
+    out = MW.applyWeldColorMask(world, out as Float32Array);
+  }
   distCache.set(key, out);
   MW.colorTimings = { ...(MW.colorTimings ?? {}), queryMs: performance.now() - t0, points: n, tris: built.mesh.indices.length / 3, cached: false };
   return out;

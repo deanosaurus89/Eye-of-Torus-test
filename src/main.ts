@@ -31,6 +31,7 @@ import './app/constructui';
 import './app/histui';
 import './app/alignui';
 import './app/colormapui';
+import './app/weldui';
 import './app/boot';
 
 export function registerDialog(p: DialogProvider, before = 'model') {

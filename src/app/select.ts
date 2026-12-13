@@ -46,6 +46,6 @@ MW.selectFeature = function selectFeature(id: number, additive = false) {
   if (MW.state.mode?.kind === 'con') { MW.conPick(id); return; }
   if (additive) MW.state.sel = MW.state.sel.includes(id) ? MW.state.sel.filter((x) => x !== id) : [...MW.state.sel, id].slice(-2);
   else MW.state.sel = [id];
-  MW.state.selModel = false; MW.state.selControl = null; MW.state.addFeat = id; MW.state.csSel = null;
+  MW.state.selModel = false; MW.state.selControl = null; MW.state.addFeat = id; MW.state.csSel = null; MW.weldSel = null;
   MW.renderAll();
 }

@@ -196,6 +196,7 @@ MW.renderTree = function renderTree() {
   dataGroup();
   MW.alignTree(node);
   MW.colorMapTree?.(node);
+  MW.weldTree?.(node);
   const anyVis = feats.some((f) => !MW.state.hidden.has(f.id));
   const featHead = node(`<span class="tw">▾</span>${ICON.folder}${tt(TREE_GROUPS[2].name)} (${feats.length})`, 'indent1 grp-feat', undefined, false, undefined, MW.eyeBtn(feats.length ? anyVis : true, () => {
     if (!feats.length) return; if (anyVis) feats.forEach((f) => MW.state.hidden.add(f.id)); else MW.state.hidden.clear(); MW.renderAll(); }));
@@ -1086,7 +1087,7 @@ MW.emptyProject = function emptyProject() {
   MW.state.mode = null; MW.state.preview = null; MW.state.csys = []; MW.state.activeCs = null; MW.state.csSel = null; MW.state.csEdit = null;
   MW.state.nextId = 1; MW.state.nextCtrl = 1; MW.state.nextReport = 1; MW.state.nextCs = 1; MW.state.typeCount = {}; MW.state.openReport = null; MW.state.addFeat = null;
   MW.state.hidden.clear(); MW.state.hiddenLabels.clear(); MW.state.labelOffsets.clear(); MW.state.usedPts.clear(); MW.state.usedAux.clear(); MW.ptsCache.clear();
-  MW.historyClear(); MW.resetAlign?.();
+  MW.historyClear(); MW.resetAlign?.(); MW.weldReset?.();
   MW.trimCache.clear(); MW.curveCache.clear(); MW.shellCache.clear(); MW.conePrev = null; MW.pvLoops = null;
   MW.viewer.labels.set([]); MW.viewer.clearPrims(); MW.viewer.clearPointMarks();
   document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove();
@@ -1207,7 +1208,7 @@ MW.drawNominalGeom = function drawNominalGeom(fit: FitResult, loops: Vec3[][] | 
 MW.renderScene = function renderScene() {
   MW.applyCadOpacity();
   if (!MW.state.data && !MW.state.features.length && !MW.state.preview && !MW.hoverNominal && !cad.faces.length) {
-    MW.viewer.clearPointMarks(); document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove(); MW.viewer.clearPrims(); MW.viewer.labels.set([]); return;
+    MW.viewer.clearPointMarks(); document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove(); MW.viewer.clearPrims(); MW.viewer.labels.set([]); MW.renderWeldScene?.(); return;
   }
   if (!MW.state.data) { MW.viewer.clearPointMarks(); document.getElementById('pt-legend')?.remove(); document.getElementById('dev-legend')?.remove(); }
   MW.ovm().sync();
@@ -1373,6 +1374,7 @@ MW.renderScene = function renderScene() {
   for (const t of MW.viewer.texts) { const id = MW.textLabelId(t.key);
     specs.push({ id, anchor: t.anchor, color: t.color, offset: MW.state.labelOffsets.get(id) ?? null, selected: false, html: `<div class="lbl-an" style="color:${t.color}">${MW.esc(t.text)}</div>` }); }
   MW.viewer.labels.set(specs);
+  MW.renderWeldScene?.();
 }
 
 MW.textLabelId = function textLabelId(key: string): number { let h = 7; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 1e8; return -1000 - h; }
