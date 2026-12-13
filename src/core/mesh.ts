@@ -17,6 +17,7 @@ export function weld(tri: Float32Array, tol = 1e-5): { positions: Float32Array; 
   let cap = 1024;
   while (cap < Math.max(16, n / 3)) cap <<= 1;
   let mask = cap - 1;
+  let growAt = (cap * 0.65) | 0;
   let qxA = new Int32Array(cap);
   let qyA = new Int32Array(cap);
   let qzA = new Int32Array(cap);
@@ -34,12 +35,13 @@ export function weld(tri: Float32Array, tol = 1e-5): { positions: Float32Array; 
       while (nu[at]) at = (at + 1) & nmask;
       nu[at] = 1; nqx[at] = qxA[i]; nqy[at] = qyA[i]; nqz[at] = qzA[i]; nid[at] = idA[i];
     }
-    cap = ncap; mask = nmask; qxA = nqx; qyA = nqy; qzA = nqz; idA = nid; used = nu;
+    cap = ncap; mask = nmask; growAt = (cap * 0.65) | 0; qxA = nqx; qyA = nqy; qzA = nqz; idA = nid; used = nu;
   };
   for (let i = 0; i < n; i++) {
-    const x = tri[3 * i], y = tri[3 * i + 1], z = tri[3 * i + 2];
+    const i3 = i * 3;
+    const x = tri[i3], y = tri[i3 + 1], z = tri[i3 + 2];
     const qx = Math.round(x * inv), qy = Math.round(y * inv), qz = Math.round(z * inv);
-    if (nv + 1 > cap * 0.65) rehash();
+    if (nv >= growAt) rehash();
     let at = hash(qx, qy, qz) & mask;
     let id = -1;
     while (used[at]) {
@@ -67,12 +69,16 @@ export function computeNormals(m: MeshData): void {
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz);
     fa[t] = 0.5 * l;
-    if (l > 0) { fn[3 * t] = nx / l; fn[3 * t + 1] = ny / l; fn[3 * t + 2] = nz / l; }
-    for (const v of [a, b, c]) { vn[v] += nx; vn[v + 1] += ny; vn[v + 2] += nz; }
+    if (l > 0) { const inv = 1 / l; fn[3 * t] = nx * inv; fn[3 * t + 1] = ny * inv; fn[3 * t + 2] = nz * inv; }
+    vn[a] += nx; vn[a + 1] += ny; vn[a + 2] += nz;
+    vn[b] += nx; vn[b + 1] += ny; vn[b + 2] += nz;
+    vn[c] += nx; vn[c + 1] += ny; vn[c + 2] += nz;
   }
   for (let v = 0; v < nv; v++) {
-    const l = Math.hypot(vn[3 * v], vn[3 * v + 1], vn[3 * v + 2]) || 1;
-    vn[3 * v] /= l; vn[3 * v + 1] /= l; vn[3 * v + 2] /= l;
+    const v3 = v * 3;
+    const l = Math.hypot(vn[v3], vn[v3 + 1], vn[v3 + 2]) || 1;
+    const inv = 1 / l;
+    vn[v3] *= inv; vn[v3 + 1] *= inv; vn[v3 + 2] *= inv;
   }
   m.faceNormals = fn; m.faceAreas = fa; m.vertexNormals = vn;
 }

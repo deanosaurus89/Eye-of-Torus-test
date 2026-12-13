@@ -18,7 +18,16 @@ export function parseSTL(buf: ArrayBuffer, name = 'STL'): MeshData {
     tri = new Float32Array(9 * n);
     for (let i = 0; i < n; i++) {
       const o = 84 + 50 * i + 12;
-      for (let k = 0; k < 9; k++) tri[9 * i + k] = dv.getFloat32(o + 4 * k, true);
+      const d = 9 * i;
+      tri[d] = dv.getFloat32(o, true);
+      tri[d + 1] = dv.getFloat32(o + 4, true);
+      tri[d + 2] = dv.getFloat32(o + 8, true);
+      tri[d + 3] = dv.getFloat32(o + 12, true);
+      tri[d + 4] = dv.getFloat32(o + 16, true);
+      tri[d + 5] = dv.getFloat32(o + 20, true);
+      tri[d + 6] = dv.getFloat32(o + 24, true);
+      tri[d + 7] = dv.getFloat32(o + 28, true);
+      tri[d + 8] = dv.getFloat32(o + 32, true);
     }
   } else {
     const txt = dec.decode(buf);

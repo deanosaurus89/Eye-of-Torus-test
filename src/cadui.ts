@@ -142,10 +142,17 @@ function clipMat(mat: THREE.Material | THREE.Material[] | undefined) {
   const list = Array.isArray(mat) ? mat : mat ? [mat] : [];
   for (const m of list) m.clippingPlanes = activeClip;
 }
+/** Shared line materials across all CAD faces (3 materials instead of thousands). */
+const edgeMatNormal = new THREE.LineBasicMaterial({ color: CAD_EDGE, clippingPlanes: activeClip });
+const edgeMatHover = new THREE.LineBasicMaterial({ color: 0x7c2d12, clippingPlanes: activeClip });
+const wireMat = new THREE.LineBasicMaterial({ color: 0x3d5166, transparent: true, opacity: 0.45, clippingPlanes: activeClip });
 /** Section planes for every CAD face. Back-face hiding does not apply to CAD. */
 export function cadSetClip(planes: THREE.Plane[]) {
   activeClip = planes;
-  for (const m of meshes) if (m) { clipMat(m.material); for (const c of m.children) clipMat((c as THREE.Mesh).material); }
+  edgeMatNormal.clippingPlanes = activeClip;
+  edgeMatHover.clippingPlanes = activeClip;
+  wireMat.clippingPlanes = activeClip;
+  for (const m of meshes) if (m) clipMat(m.material);
   for (const g of ghosts) if (g) clipMat(g.material);
 }
 
@@ -153,11 +160,22 @@ function geo(t: Tess) { const g = new THREE.BufferGeometry(); g.setAttribute('po
 /** CAD-Kanten (Flächenränder/Knicke) ein/aus. */
 export let cadEdgesOn = true;
 export function setCadEdges(on: boolean) { cadEdgesOn = on; for (const m of meshes) if (m) for (const c of m.children) if (c.userData.cadEdge) c.visible = on; }
-/** Triangle wireframe of the CAD display mesh. Off until the view option is switched on. */
+/** Triangle wireframe of the CAD display mesh. Built lazily only when switched on. */
 export let cadMeshWireOn = false;
+function ensureFaceWire(m: THREE.Mesh) {
+  let w = m.children.find((c) => c.userData.cadTri) as THREE.LineSegments | undefined;
+  if (!w) {
+    w = new THREE.LineSegments(new THREE.WireframeGeometry(m.geometry), wireMat);
+    w.raycast = () => {}; w.userData.cadTri = true; m.add(w);
+  }
+  w.visible = cadMeshWireOn && m.visible;
+}
 export function setCadMeshWire(on: boolean) {
   cadMeshWireOn = on;
-  for (const m of meshes) if (m) for (const c of m.children) if (c.userData.cadTri) c.visible = on && m.visible;
+  for (const m of meshes) if (m) {
+    if (on) ensureFaceWire(m);
+    else for (const c of m.children) if (c.userData.cadTri) c.visible = false;
+  }
 }
 /** Rückseite (gegen die Flächennormale) deutlich andersfarbig (ocker) zeichnen – Orientierung sichtbar. */
 function backTint<M extends THREE.Material>(m: M): M {
@@ -170,14 +188,21 @@ function buildFace(f: CadFace) {
   m.userData.face = f.id; meshes[f.id] = m; group.add(m);
   const wires = f.geom?.loops?.filter((L) => L.length >= 2) ?? [];
   if (wires.length) {
-    for (const loop of wires) {
-      const seg = edgeSegments(loop);
-      const e = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(seg, 3)), new THREE.LineBasicMaterial({ color: CAD_EDGE, clippingPlanes: activeClip }));
+    // Merge all boundary loops of one face into a single LineSegments draw call.
+    let totalLen = 0;
+    const parts: Float32Array[] = [];
+    for (const loop of wires) { const seg = edgeSegments(loop); if (seg.length) { parts.push(seg); totalLen += seg.length; } }
+    if (totalLen) {
+      const merged = parts.length === 1 ? parts[0] : new Float32Array(totalLen);
+      if (parts.length > 1) { let o = 0; for (const p of parts) { merged.set(p, o); o += p.length; } }
+      const e = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(merged, 3)), edgeMatNormal);
       e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn; m.add(e);
     }
+  } else {
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 50), edgeMatNormal);
+    e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn; m.add(e);
   }
-  { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 50), new THREE.LineBasicMaterial({ color: CAD_EDGE, clippingPlanes: activeClip })); e.raycast = () => {}; e.userData.cadEdge = true; e.visible = cadEdgesOn && !wires.length; m.add(e); }
-  { const w = new THREE.LineSegments(new THREE.WireframeGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x3d5166, transparent: true, opacity: 0.45, clippingPlanes: activeClip })); w.raycast = () => {}; w.userData.cadTri = true; w.visible = cadMeshWireOn; m.add(w); }
+  if (cadMeshWireOn) ensureFaceWire(m);
   if (f.res) { const g = new THREE.Mesh(geo(f.tess), new THREE.MeshBasicMaterial({ color: 0xe53935, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 3, clippingPlanes: activeClip })); g.raycast = () => {}; g.renderOrder = 1; ghosts[f.id] = g; group.add(g); }
 }
 let cadOpacity = 1;
@@ -257,7 +282,7 @@ function paintOneFace(id: number) {
     mat.emissiveIntensity = 1;
     paintCadMat(mat, cadOpacity);
   }
-  if (edge) (edge.material as THREE.LineBasicMaterial).color.setHex(hov ? 0x7c2d12 : CAD_EDGE);
+  if (edge) edge.material = hov ? edgeMatHover : edgeMatNormal;
   const g = ghosts[f.id]; if (g) g.visible = f.visible && cad.showRemoved;
 }
 /** Farben/Sichtbarkeit aktualisieren (Typfarbe, Hover, Auswahl, Beschnitt-Rest rot). */
@@ -371,12 +396,17 @@ export async function cadOpen(file: File) {
     cad.faces = r.faces.map((f: any) => ({ ...f, visible: true, res: null })); cad.sel.clear(); cad.ops = []; cad.undo = []; cad.redo = []; cad.errors = []; cad.tool = null; cad.draft = [];
     const tBuild = performance.now();
     progressUpdate({ label: 'Building faces', frac: 0 });
+    let lastPaint = performance.now();
     for (let i = 0; i < cad.faces.length; i++) {
       if (progressCancelled()) break;
       const f = cad.faces[i];
       if (f.type === 'NURBS') recogniseNurbs(f);
       buildFace(f);
-      if (i % 30 === 0) { progressUpdate({ label: 'Building faces', frac: i / cad.faces.length, step: i + 1, steps: cad.faces.length }); await progressPaint(); }
+      if (performance.now() - lastPaint > 40) {
+        progressUpdate({ label: 'Building faces', frac: i / cad.faces.length, step: i + 1, steps: cad.faces.length });
+        await progressPaint();
+        lastPaint = performance.now();
+      }
     }
     const buildMs = performance.now() - tBuild;
     invalidateCadPick();

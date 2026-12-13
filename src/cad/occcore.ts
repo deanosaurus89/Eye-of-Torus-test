@@ -440,21 +440,37 @@ export function sampleByChord(at: (u: number) => V3, u0: number, u1: number, tol
   const R = sampleByChord(at, um, u1, tol, depth + 1);
   return L.length ? [...L.slice(0, -1), ...R] : R;
 }
+let edgeOnFaceCtor: string | null | undefined;
+
 /** Edge curve on the face (pcurve) when the binding has that overload, else the 3D curve. */
 function adaptEdge(oc: OC, edge: any, face?: any) {
   if (face) {
-    for (const name of ['BRepAdaptor_Curve_3', 'BRepAdaptor_Curve_4']) {
-      const Ctor = oc[name];
-      if (!Ctor) continue;
-      try { return new Ctor(edge, face); } catch { /* not the (edge, face) overload */ }
+    if (edgeOnFaceCtor === undefined) {
+      edgeOnFaceCtor = null;
+      for (const name of ['BRepAdaptor_Curve_3', 'BRepAdaptor_Curve_4']) {
+        const Ctor = oc[name];
+        if (!Ctor) continue;
+        try { const c = new Ctor(edge, face); edgeOnFaceCtor = name; return c; } catch { /* not the (edge, face) overload */ }
+      }
+    } else if (edgeOnFaceCtor) {
+      try { return new oc[edgeOnFaceCtor](edge, face); } catch { /* fall through */ }
     }
   }
   return new oc.BRepAdaptor_Curve_2(edge);
 }
 function pcurveSamples(oc: OC, edge: any, face: any, surf: any): { p: V3; uv: [number, number] }[] {
-  let c3: any;
-  try { c3 = new oc.BRepAdaptor_Curve_3(edge, face); }
-  catch { try { c3 = new oc.BRepAdaptor_Curve_4(edge, face); } catch { return []; } }
+  let c3: any = null;
+  if (edgeOnFaceCtor === undefined) {
+    edgeOnFaceCtor = null;
+    for (const name of ['BRepAdaptor_Curve_3', 'BRepAdaptor_Curve_4']) {
+      const Ctor = oc[name];
+      if (!Ctor) continue;
+      try { c3 = new Ctor(edge, face); edgeOnFaceCtor = name; break; } catch { /* try next */ }
+    }
+  } else if (edgeOnFaceCtor) {
+    try { c3 = new oc[edgeOnFaceCtor](edge, face); } catch { c3 = null; }
+  }
+  if (!c3) return [];
   try {
     if (!c3.IsCurveOnSurface?.()) return [];
     const on = c3.CurveOnSurface();
@@ -466,7 +482,7 @@ function pcurveSamples(oc: OC, edge: any, face: any, surf: any): { p: V3; uv: [n
       const f = c2.FirstParameter?.(), l = c2.LastParameter?.();
       if (Number.isFinite(f) && Number.isFinite(l) && Math.abs(l - f) < 1e6 && Math.abs(l - f) > 1e-12) { a = f; b = l; }
     } catch { /* the 3D edge range is the pcurve range on analytic faces */ }
-    const at = (u: number) => {
+    const at = (u: number): { p: V3; uv: [number, number] } => {
       const q = c2.Value(u);
       const uv: [number, number] = [q.X(), q.Y()];
       q.delete?.();
@@ -475,8 +491,25 @@ function pcurveSamples(oc: OC, edge: any, face: any, surf: any): { p: V3; uv: [n
       r.delete?.();
       return { p, uv };
     };
-    const params = sampleParams(a, b, (u) => at(u).p);
-    return params.map(at);
+    // Straight 3D line on an analytic face needs only its two endpoints (avoids redundant midpoint WASM calls).
+    if (c3.GetType?.() === oc.GeomAbs_CurveType.GeomAbs_Line) {
+      return [at(a), at(b)];
+    }
+    // Evaluate once per parameter instead of twice (sampling + map).
+    const pa = at(a), pb = at(b);
+    const rec = (u0: number, s0: { p: V3; uv: [number, number] }, u1: number, s1: { p: V3; uv: [number, number] }, depth: number): { p: V3; uv: [number, number] }[] => {
+      const chord = Math.hypot(s0.p[0] - s1.p[0], s0.p[1] - s1.p[1], s0.p[2] - s1.p[2]);
+      const mid = (u0 + u1) / 2;
+      let sm: { p: V3; uv: [number, number] };
+      try { sm = at(mid); } catch { return [s0, s1]; }
+      const sag = Math.hypot(sm.p[0] - (s0.p[0] + s1.p[0]) / 2, sm.p[1] - (s0.p[1] + s1.p[1]) / 2, sm.p[2] - (s0.p[2] + s1.p[2]) / 2);
+      const limit = Math.min(0.05, Math.max(1e-4, 0.012 * Math.max(chord, 1e-3)));
+      if (sag <= 1e-5 || depth > 12) return [s0, s1];
+      if (sag <= limit && Math.abs(u1 - u0) <= 6 * Math.PI / 180) return [s0, s1];
+      const L = rec(u0, s0, mid, sm, depth + 1), R = rec(mid, sm, u1, s1, depth + 1);
+      return [...L.slice(0, -1), ...R];
+    };
+    return rec(a, pa, b, pb, 0);
   } catch { return []; }
   finally { c3?.delete?.(); }
 }
