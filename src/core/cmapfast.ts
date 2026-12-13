@@ -146,6 +146,21 @@ export function serializeCadBvh(bvh: MeshBVH, cloneBuffers = false): SerializedB
   return MeshBVH.serialize(bvh, { cloneBuffers });
 }
 
+/**
+ * Clone a SerializedBVH for zero-copy transfer to another worker thread.
+ * Preserves all metadata (especially `version`, which `MeshBVH.deserialize` checks so it does not
+ * corrupt v1 node offsets with legacy v0 fixup).
+ */
+export function cloneSerializedCadBvh(data: SerializedBVH): { copy: SerializedBVH; transfer: Transferable[] } {
+  const roots = data.roots.map((buf) => buf.slice(0));
+  const index = data.index ? data.index.slice() : null;
+  const indirectBuffer = data.indirectBuffer ? data.indirectBuffer.slice() : null;
+  const transfer: Transferable[] = [...roots];
+  if (index?.buffer) transfer.push(index.buffer);
+  if (indirectBuffer?.buffer) transfer.push(indirectBuffer.buffer);
+  return { copy: { ...data, roots, index, indirectBuffer }, transfer };
+}
+
 /** Deserialize a CAD BVH inside a worker thread. */
 export function deserializeCadBvh(data: SerializedBVH, mesh: CadMesh): MeshBVH {
   const g = makeGeo(mesh);
@@ -229,6 +244,8 @@ export function writeBvhDistances(pts: Float32Array, bvh: MeshBVH, mesh: CadMesh
         } else {
           const left = n32 + UINT32_PER_NODE;
           const right = n32 + u32[n32 + 6] * UINT32_PER_NODE;
+          // Defensive bounds/cycle guard so malformed node offsets can never infinite-loop.
+          if (right <= n32 || left >= f32.length || right >= f32.length || sp + 2 > stackNode.length) continue;
           const ld = distSqPointBox(f32, left, px, py, pz);
           const rd = distSqPointBox(f32, right, px, py, pz);
           // Push farther child first so closer child is visited first (tightens bestD2 immediately).

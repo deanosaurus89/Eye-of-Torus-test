@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildKdTree3, KdQuery3 } from '../src/core/kdtree3';
-import { buildCadBvh, deserializeCadBvh, serializeCadBvh, writeBvhDistances } from '../src/core/cmapfast';
+import { buildCadBvh, cloneSerializedCadBvh, deserializeCadBvh, serializeCadBvh, writeBvhDistances } from '../src/core/cmapfast';
 import { COLOR_SCALES, scaleColor, signedDistances, writeScaleColors, type Tri } from '../src/core/colormap';
 import { inFaceTrim, inFaceTrimXYZ, prepareFaceTrim } from '../src/core/trimface';
 import type { FitResult } from '../src/core/fit';
@@ -65,7 +65,9 @@ describe('performance engine mathematical exactness', () => {
     const mesh = { positions: new Float32Array(pos), indices: new Uint32Array(ix) };
     const bvh = buildCadBvh(mesh);
     const ser = serializeCadBvh(bvh, true);
-    const deser = deserializeCadBvh(ser, mesh);
+    const { copy: cloned } = cloneSerializedCadBvh(ser);
+    expect((cloned as { version?: number }).version).toBe((ser as { version?: number }).version);
+    const deser = deserializeCadBvh(cloned, mesh);
 
     const nPts = 600;
     const ptsF = new Float32Array(nPts * 3);

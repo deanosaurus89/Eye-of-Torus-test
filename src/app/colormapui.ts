@@ -1,7 +1,7 @@
 // Scan-to-CAD color map. Distances are computed once; the color scale only remaps them.
 import { averageDistancesAt, COLOR_SCALES, colorMapPayload, colorStats, deviationHistogram, distributionCurve, scaleColor, writeScaleColors, type OutColor } from '../core/colormap';
-import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate } from '../progress';
-import { buildCadBvh, writeBvhDistances, type CadMesh } from '../core/cmapfast';
+import { progressBegin, progressCancelled, progressEnd, progressPaint, progressUpdate, setProgressCancel } from '../progress';
+import { buildCadBvh, cloneSerializedCadBvh, writeBvhDistances, type CadMesh } from '../core/cmapfast';
 import type { MeshBVH, SerializedBVH } from 'three-mesh-bvh';
 import { cad } from '../cadui';
 import { t as tt } from '../i18n';
@@ -73,12 +73,31 @@ function ensureBvh(built: { sig: string; mesh: CadMesh }) {
 let queryPool: Worker[] | null = null;
 let querySig = '';
 let querySeq = 1;
+const activeRejects = new Set<(err: Error) => void>();
 
-function queryWorkers(): Worker[] {
+function abortColorWorkers() {
+  if (queryPool) {
+    for (const w of queryPool) { try { w.terminate(); } catch { /* ignore */ } }
+    queryPool = null;
+  }
+  querySig = '';
+  const err = new Error('Cancelled');
+  for (const rej of [...activeRejects]) rej(err);
+  activeRejects.clear();
+}
+
+function queryWorkers(cadTris = 0): Worker[] {
+  const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+  // Cap worker count on huge CAD meshes to keep total worker RAM comfortable.
+  const cap = cadTris > 150000 ? 4 : 6;
+  const want = Math.max(1, Math.min(cap, cores > 2 ? cores - 1 : cores));
+  if (queryPool && queryPool.length !== want) {
+    for (const w of queryPool) { try { w.terminate(); } catch { /* ignore */ } }
+    queryPool = null;
+    querySig = '';
+  }
   if (!queryPool) {
-    const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
-    const n = Math.max(1, Math.min(8, cores > 2 ? cores - 1 : cores));
-    queryPool = Array.from({ length: n }, () => new Worker(new URL('../cmapworker.ts', import.meta.url), { type: 'module' }));
+    queryPool = Array.from({ length: want }, () => new Worker(new URL('../cmapworker.ts', import.meta.url), { type: 'module' }));
   }
   return queryPool;
 }
@@ -86,38 +105,46 @@ function queryWorkers(): Worker[] {
 function ask(w: Worker, msg: Record<string, unknown>, transfer: Transferable[] = []): Promise<any> {
   const id = querySeq++;
   return new Promise((res, rej) => {
-    const on = (e: MessageEvent) => {
+    const cleanup = () => {
+      w.removeEventListener('message', onMsg);
+      w.removeEventListener('error', onErr);
+      w.removeEventListener('messageerror', onMsgErr);
+      activeRejects.delete(fail);
+    };
+    const fail = (err: Error) => { cleanup(); rej(err); };
+    const onMsg = (e: MessageEvent) => {
       if (e.data?.id !== id) return;
-      w.removeEventListener('message', on);
+      cleanup();
       if (e.data.error) rej(new Error(e.data.error));
       else res(e.data);
     };
-    w.addEventListener('message', on);
-    w.postMessage({ ...msg, id }, transfer);
+    const onErr = (e: ErrorEvent) => fail(new Error(e.message || 'Color map worker crashed'));
+    const onMsgErr = () => fail(new Error('Color map worker message error'));
+    activeRejects.add(fail);
+    w.addEventListener('message', onMsg);
+    w.addEventListener('error', onErr);
+    w.addEventListener('messageerror', onMsgErr);
+    try {
+      w.postMessage({ ...msg, id }, transfer);
+    } catch (e) {
+      fail(e instanceof Error ? e : new Error(String(e)));
+    }
   });
 }
 
-function cloneSerializedBvh(data: SerializedBVH): { copy: SerializedBVH; transfer: Transferable[] } {
-  const roots = data.roots.map((buf) => buf.slice(0));
-  const index = data.index ? data.index.slice() : null;
-  const indirectBuffer = data.indirectBuffer ? data.indirectBuffer.slice() : null;
-  const transfer: Transferable[] = [...roots];
-  if (index?.buffer) transfer.push(index.buffer);
-  if (indirectBuffer?.buffer) transfer.push(indirectBuffer.buffer);
-  return { copy: { roots, index, indirectBuffer }, transfer };
-}
-
 async function poolDistances(positions: Float32Array, built: { sig: string; mesh: CadMesh }, maxDist: number, n: number, matrix: number[] | null): Promise<Float32Array> {
-  const ws = queryWorkers();
+  const cadTris = (built.mesh.indices.length / 3) | 0;
+  const ws = queryWorkers(cadTris);
   if (querySig !== built.sig) {
-    // Build the BVH once in worker 0 and transfer serialized buffers to sibling workers (~1 ms deserialize).
+    // Build the BVH once in worker 0 and transfer serialized buffers (with version intact) to sibling workers.
     const p0 = built.mesh.positions.slice(), i0 = built.mesh.indices.slice();
     const r0 = await ask(ws[0], { op: 'init', positions: p0, indices: i0, share: ws.length > 1 }, [p0.buffer, i0.buffer]);
+    if (MW.jobCancel || progressCancelled()) throw new Error('Cancelled');
     if (ws.length > 1 && r0.data) {
       const bvhData = r0.data as SerializedBVH;
       await Promise.all(ws.slice(1).map((w) => {
         const pw = built.mesh.positions.slice(), iw = built.mesh.indices.slice();
-        const { copy, transfer } = cloneSerializedBvh(bvhData);
+        const { copy, transfer } = cloneSerializedCadBvh(bvhData);
         transfer.push(pw.buffer, iw.buffer);
         return ask(w, { op: 'initSerialized', positions: pw, indices: iw, bvhData: copy }, transfer);
       }));
@@ -126,8 +153,8 @@ async function poolDistances(positions: Float32Array, built: { sig: string; mesh
   }
   const full = new Float32Array(n);
   full.fill(Number.NaN);
-  // Dynamic work-stealing in ~65k-point chunks balances uneven CAD density and keeps progress smooth.
-  const chunkSize = Math.max(16384, Math.min(65536, Math.ceil(n / (ws.length * 4))));
+  // Dynamic work-stealing in ~32k-point chunks balances uneven CAD density and keeps progress + cancel responsive.
+  const chunkSize = Math.max(8192, Math.min(32768, Math.ceil(n / (ws.length * 6))));
   let nextStart = 0;
   let done = 0;
   await Promise.all(ws.map(async (w) => {
@@ -138,6 +165,7 @@ async function poolDistances(positions: Float32Array, built: { sig: string; mesh
       nextStart = b;
       const points = positions.slice(3 * a, 3 * b);
       const r = await ask(w, { op: 'query', points, maxDist, matrix }, [points.buffer]);
+      if (MW.jobCancel || progressCancelled()) return;
       full.set(r.out as Float32Array, a);
       done += b - a;
       progressUpdate({ label: tt('Color map'), frac: done / n });
@@ -177,8 +205,14 @@ async function meshDistances(maxDist: number): Promise<Float32Array> {
   let out: Float32Array<ArrayBufferLike> = full;
   if (n >= 20000 && typeof Worker !== 'undefined') {
     try { out = await poolDistances(local, built, maxDist, n, poseMatrix()) as Float32Array; }
-    catch { out = full; }
+    catch {
+      if (MW.jobCancel || progressCancelled()) return full;
+      // Reset broken pool before single-threaded fallback
+      abortColorWorkers();
+      out = full;
+    }
   }
+  if (MW.jobCancel || progressCancelled()) return full;
   if (out === full) {
     const pack = ensureBvh(built);
     const world = poseMatrix() ? MW.meshArrays().positions : local;
@@ -212,13 +246,14 @@ MW.createColorMap = async function createColorMap() {
   const t0 = performance.now();
   MW.jobCancel = false;
   progressBegin(tt('Color map'));
+  setProgressCancel(() => { MW.jobCancel = true; abortColorWorkers(); });
   await progressPaint();
-  if (progressCancelled()) { progressEnd(); MW.status(tt('Cancelled.')); return; }
+  if (progressCancelled()) { setProgressCancel(() => {}); progressEnd(); MW.status(tt('Cancelled.')); return; }
   try {
     MW.status(tt('Color map…'));
     await new Promise((r) => setTimeout(r, 0));
     const dist = await meshDistances(maxDist);
-    if (MW.jobCancel) { MW.status(tt('Cancelled.')); return; }
+    if (MW.jobCancel || progressCancelled()) { MW.status(tt('Cancelled.')); return; }
     const stats = colorStats(dist, 0.1);
     const rec: ColorMapRec = { id: MW.nextColorMap++, name: tt('Color map {0}', MW.colorMaps.length + 1), visible: true, maxDist, tol: 0.1, vmin: Math.min(-1, stats.min), vmax: Math.max(1, stats.max), scale: 'classic', dist };
     MW.checkpoint(tt('Color map {0}', rec.name));
@@ -229,7 +264,7 @@ MW.createColorMap = async function createColorMap() {
     void ensureShown(rec).then(() => { if (rec.visible) MW.renderScene(); });
     MW.colorTimings = { ...(MW.colorTimings ?? {}), e2eMs: performance.now() - t0 };
     MW.status(tt('Color map: {0} points, mean {1} mm.', stats.n, stats.mean.toFixed(3)));
-  } finally { progressEnd(); }
+  } finally { setProgressCancel(() => {}); progressEnd(); }
 };
 
 /** Test hook: use the loaded scan triangles as a CAD shell so a colour-map timing needs no extra file. */
@@ -286,7 +321,9 @@ MW.recomputeColorMaps = async function recomputeColorMaps() {
   const maps = MW.colorMaps as ColorMapRec[];
   const align = MW.activeAlign;
   MW.colorBusy = true;
+  MW.jobCancel = false;
   progressBegin(tt('Color map'));
+  setProgressCancel(() => { MW.jobCancel = true; abortColorWorkers(); });
   await progressPaint();
   try {
     if (progressCancelled()) return;
@@ -295,13 +332,14 @@ MW.recomputeColorMaps = async function recomputeColorMaps() {
     if (!maps.length || !MW.state.data || !cad.faces.some((f) => !f.dropped)) return;
     for (const m of maps) {
       const dist = await meshDistances(m.maxDist);
-      if (MW.activeAlign !== align) return;
+      if (MW.activeAlign !== align || MW.jobCancel || progressCancelled()) return;
       const same = m.dist === dist && (m as { shownFor?: Float32Array }).shownFor === dist && (m as { shownAlign?: number }).shownAlign === align && (m as { shownRadius?: number }).shownRadius === MW.colorView.radius;
       m.dist = dist;
       MW.colorDist.set(m.id, dist);
       if (!same) (m as { shown?: Float32Array }).shown = undefined;
     }
   } finally {
+    setProgressCancel(() => {});
     MW.colorBusy = false;
     progressEnd();
   }
